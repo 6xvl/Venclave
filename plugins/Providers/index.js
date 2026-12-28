@@ -186,13 +186,16 @@ const plugin = definePlugin({
     await count();
     if (over()) return;
 
-    const askProvider = async (model, text) => {
+    const askProvider = async (model, messages, signal) => {
+      let size = 0;
+      if (!Array.isArray(messages) || messages.length % 2 !== 1 || messages.some((m, i) =>
+        m?.role !== (i % 2 ? 'assistant' : 'user') || typeof m.content !== 'string' || !m.content.trim() || (size += m.content.length + 40) > 8000)) throw new Error('Invalid voice messages.');
       const provider = providerOf(model);
       if (!provider) throw new Error('Not a provider model.');
       const reply = await fetch(`http://127.0.0.1:${kept.port}/${provider}/v1/messages`, {
-        method: 'POST',
+        method: 'POST', signal,
         headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', authorization: 'Bearer ' + kept.secret },
-        body: JSON.stringify({ model, max_tokens: 1024, messages: [{ role: 'user', content: text }] }),
+        body: JSON.stringify({ model, max_tokens: 1024, messages }),
       });
       const data = await reply.json().catch(() => ({}));
       if (!reply.ok) throw new Error((data.error && data.error.message) || `Provider error ${reply.status}`);
@@ -258,23 +261,58 @@ function pages(ctx, turn, shown, ask) {
     if (!claude) return Promise.reject(new Error('not a Claude page'));
     return wc.executeJavaScript(code, true);
   };
-  const voiceLoop = async wc => {
-    while (true) {
-      let request;
-      try { request = await run(wc, 'window.__VenclaveVoice ? window.__VenclaveVoice.next() : null'); } catch { return; }
-      if (!request) return;
-      let text = '', error = '';
-      try { text = await ask(request.model, request.text); } catch (e) { error = e.message; }
-      try { await run(wc, `window.__VenclaveVoice && window.__VenclaveVoice.answer(${JSON.stringify(request.id)}, ${JSON.stringify(text)}, ${JSON.stringify(error)});0`); } catch { return; }
+  const voiceLoop = async (wc, signal) => {
+    let latest;
+    const cancel = () => latest?.abort();
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      while (!signal.aborted) {
+        const request = await run(wc, 'window.__VenclaveVoice?.version === 10 ? window.__VenclaveVoice.next(10) : null');
+        if (!request || signal.aborted) return;
+        cancel();
+        if (request.cancel) continue;
+        const work = latest = new AbortController();
+        const answer = async () => {
+          let text = '', error = '';
+          const requestSignal = AbortSignal.any([work.signal, AbortSignal.timeout(20000)]);
+          try { text = await ask(request.model, request.messages, requestSignal); } catch (e) { error = e.message; }
+          if (requestSignal.aborted) error = requestSignal.reason.message;
+          if (!work.signal.aborted) await run(wc, `window.__VenclaveVoice?.answer(${JSON.stringify(request.id)}, ${JSON.stringify(text)}, ${JSON.stringify(error)});0`);
+        };
+        answer().catch(() => {});
+      }
+    } finally {
+      signal.removeEventListener('abort', cancel);
+      cancel();
     }
   };
-  const track = wc => { const ready = () => run(wc, script()).then(() => voiceLoop(wc)).catch(() => {}); tracked.set(wc, ready); wc.on('dom-ready', ready); wc.once('destroyed', () => tracked.delete(wc)); ready(); };
+  const track = wc => {
+    if (tracked.has(wc)) return;
+    const page = { ready, gone, loop: null };
+    async function ready() {
+      page.loop?.abort();
+      const { signal } = page.loop = new AbortController();
+      try {
+        await run(wc, 'window.__VenclaveVoice?.leave?.();0');
+        if (!signal.aborted) await run(wc, script());
+        if (!signal.aborted) await voiceLoop(wc, signal);
+      } catch {}
+    }
+    function gone() { page.loop?.abort(); tracked.delete(wc); }
+    tracked.set(wc, page); wc.on('dom-ready', ready); wc.once('destroyed', gone); ready();
+  };
   const made = (_e, wc) => track(wc);
   app.on('web-contents-created', made);
   webContents.getAllWebContents().forEach(track);
   turn.undo.push(() => {
     app.removeListener('web-contents-created', made);
-    for (const [wc, ready] of tracked) { if (wc.isDestroyed()) continue; wc.removeListener('dom-ready', ready); run(wc, 'window.__VenclaveProviders && window.__VenclaveProviders.leave();0'); }
+    for (const [wc, { ready, gone }] of tracked) {
+      gone();
+      if (wc.isDestroyed()) continue;
+      wc.removeListener('dom-ready', ready);
+      wc.removeListener('destroyed', gone);
+      run(wc, 'window.__VenclaveVoice?.leave?.();window.__VenclaveProviders?.leave();0').catch(() => {});
+    }
   });
   return { refresh: () => { const next = shown(); if (next === now) return; now = next; for (const wc of tracked.keys()) run(wc, script()); } };
 }

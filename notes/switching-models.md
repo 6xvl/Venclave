@@ -167,3 +167,11 @@ With the installed Claude Code 2.1.358 and dummy servers, history of about 455k:
 - Rooms: Codex from its `models_cache.json` (258,400 or 475,000), DeepSeek from its list (1,048,576), llama.cpp from `/props`, Ollama from `/api/ps`, else 32,000.
 - Only a room that a provider names as a number in a refusal is remembered, until its list says something else. One that refuses without a number costs a second request each time.
 - Not proven: the real limits, and how much of the cache really holds at Codex and DeepSeek.
+
+## Routed voice calls
+
+A routed call keeps text in the page. The next WebRTC initialization after a Talk click claims the pending model once. The existing loopback `/v1/messages` route sends that model's provider the latest spoken text and recent same-call exchanges. The budget is 8,000 UTF-16 units, charging 40 per message for structure. It drops oldest exchanges first and keeps at most the last 7,960 units of an oversized message. This allows more short exchanges without another read or request. Successful replies enter memory after replay; errors do not. The existing speech path can still send reply text to Claude's speech service. Memory adds no storage, logging or destinations.
+
+The Talk click can identify the chat pane through `data-session-id`, but there is no existing ordered transcript reader for this path, so pre-call chat is not sent. A new WebRTC initialization on the active socket clears its history and needs a new routed click. An abandoned click stays pending until the next Talk click or WebRTC initialization; there is no timeout. A WebRTC initialization without another click can therefore claim the abandoned target. Stand-in tests cover delayed handoff and migration from v9 on new sockets; existing v9 sockets stay native. Old anonymous listeners cannot be detached retroactively.
+
+An interruption before an assistant `agent_chat_line` cancels the provider request and passes native events through until the next such marker. The first user line after it routes again. This uses the same assistant marker the original code used to end buffering; it is not proof that the marker belongs to a specific sentence. Live ordering, including whether another end marker can arrive after that next user line, audio playback, and latency were not tested.
