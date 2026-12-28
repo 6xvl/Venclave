@@ -142,6 +142,7 @@ func unregisterRepairTask() error {
 }
 
 func cleanupLegacyRepair() error {
+	logStep("remove the old repair task")
 	if err := unregisterRepairTask(); err != nil {
 		return err
 	}
@@ -215,7 +216,9 @@ func asarBackupExists() bool {
 func runTool(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	logStep("run %s %s", name, strings.Join(args, " "))
 	out, err := cmd.CombinedOutput()
+	logEnd(name, err)
 	if err != nil {
 		return fmt.Errorf("%s: %v %s", name, err, strings.TrimSpace(string(out)))
 	}
@@ -311,8 +314,10 @@ func applyAsarAt(p asarPaths) error {
 			return err
 		}
 	}
+	logStep("check app.asar")
 	appOriginal := validOriginalAsar(p.asar) && validateAsarPayload(p.asar) == nil
 	if appOriginal {
+		logStep("back up app.asar")
 		_ = grantFile(p.backup)
 		if err := atomicCopyFile(p.asar, p.backup, 0o644); err != nil {
 			return fmt.Errorf("back up original app.asar: %w", err)
@@ -340,10 +345,12 @@ func applyAsarAt(p asarPaths) error {
 		return err
 	}
 	if appOriginal {
+		logStep("prepare Claude.exe")
 		if err := setExeHash(p.exe, origHash, stubHash); err != nil {
 			return fmt.Errorf("prepare Claude.exe: %w", err)
 		}
 	}
+	logStep("remove leftovers")
 	_ = removeAsarTree(p.legacyUnpacked)
 	temp := p.extracted + ".tmp-" + fmt.Sprintf("%d", os.Getpid())
 	_ = removeAsarTree(temp)
@@ -353,6 +360,7 @@ func applyAsarAt(p asarPaths) error {
 	if err := grantTree(temp); err != nil {
 		return err
 	}
+	logStep("unpack app.asar")
 	if err := extractAsar(p.backup, p.unpacked, temp); err != nil {
 		_ = removeAsarTree(temp)
 		return err
@@ -361,16 +369,19 @@ func applyAsarAt(p asarPaths) error {
 		_ = removeAsarTree(temp)
 		return errors.New("extracted app is incomplete")
 	}
+	logStep("swap in the unpacked app")
 	if err := replaceExtracted(p, temp); err != nil {
 		_ = removeAsarTree(temp)
 		return err
 	}
+	logStep("check the unpacked app")
 	if err := validateExtractedAsar(p.backup, p.extracted); err != nil {
 		return err
 	}
 	if err := setExeHash(p.exe, stubHash, origHash); err != nil {
 		return err
 	}
+	logStep("write app.asar")
 	wasStub := validStubAsar(p.asar)
 	if err := atomicWriteFile(p.asar, stub, 0o644); err != nil {
 		if !wasStub {
@@ -378,6 +389,7 @@ func applyAsarAt(p asarPaths) error {
 		}
 		return err
 	}
+	logStep("check the result")
 	if !validStubAsar(p.asar) || !exeContainsHash(p.exe, stubHash) || !extractedAppValid(p.extracted) {
 		return errors.New("app.asar installation could not be verified after write")
 	}
@@ -536,7 +548,9 @@ func runElevatedAsar(flag string) error {
 } catch {
   Write-Output ("ERR:" + $_.Exception.Message)
 }`
+	logStep("ask for administrator rights and wait for %s", flag)
 	out := runHidden("powershell", "-NoProfile", "-Command", script)
+	logStep("%s came back: %q", flag, out)
 	if !strings.HasPrefix(out, "EXIT:0") {
 		if out == "" {
 			out = "administrator permission was not granted"

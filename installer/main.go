@@ -215,7 +215,7 @@ func refreshStatus() {
 }
 
 func removeRuntime() {
-	for _, name := range []string{"loader", "tools", "hook", "door.js", "app", "VenclaveInstaller.exe", "asar-result.txt", "asar-error.txt", "asar-repair.log", ".runtime-stage", ".runtime-old"} {
+	for _, name := range []string{"loader", "tools", "hook", "door.js", "app", "VenclaveInstaller.exe", "asar-result.txt", "asar-error.txt", "asar-repair.log", "install.log", ".runtime-stage", ".runtime-old"} {
 		_ = os.RemoveAll(filepath.Join(venclaveDir(), name))
 	}
 }
@@ -401,6 +401,7 @@ Loaders | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`
 }
 
 func install() error {
+	logStep("install: look for Node.js and Claude")
 	node := findNode()
 	if node == "" {
 		return errors.New("Node.js not found. Install Node.js 22 or newer first.")
@@ -412,24 +413,30 @@ func install() error {
 	if err != nil {
 		return err
 	}
+	logStep("stop old loaders")
 	stopLoaders()
+	logStep("unpack Venclave")
 	stage, err := stageRuntime()
 	if err != nil {
 		return err
 	}
+	logStep("close Claude")
 	stopClaudeForAsar()
+	logStep("put Venclave in place")
 	if err := swapRuntime(stage); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(venclaveDir(), 0o755); err != nil {
 		return err
 	}
+	logStep("copy the plugins")
 	if err := copyEmbeddedDir("dist/plugins", pluginsDir(), map[string]bool{
 		"custom_system_prompt.txt": true,
 		"settings.json":            true,
 	}); err != nil {
 		return err
 	}
+	logStep("write the settings")
 	cfg["mode"] = "asar"
 	if err := writeConfig(cfg, node); err != nil {
 		return err
@@ -503,6 +510,7 @@ func runCLI(args []string) bool {
 		return false
 	}
 	if strings.HasPrefix(args[0], "--asar-") {
+		logStep("administrator part starts: %s", args[0])
 		if v := cliOption(args, "--claude"); v != "" {
 			claudePathOverride = v
 		}
@@ -554,6 +562,7 @@ func runCLI(args []string) bool {
 		if err == nil {
 			err = applyAsar()
 		}
+		logEnd("--asar-apply", err)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "FAIL:", err)
 			os.Exit(1)
@@ -565,6 +574,7 @@ func runCLI(args []string) bool {
 		if err == nil {
 			err = cleanupLegacyRepair()
 		}
+		logEnd("--asar-restore", err)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "FAIL:", err)
 			os.Exit(1)
@@ -584,6 +594,7 @@ func runCLI(args []string) bool {
 		if err == nil {
 			err = repairAsar()
 		}
+		logEnd("--asar-repair", err)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "FAIL:", err)
 			os.Exit(1)
