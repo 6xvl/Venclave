@@ -2,52 +2,51 @@
 // The call keeps its native microphone/speech-to-text and event stream. We only buffer the native
 // assistant events, put the selected model's text into their existing text fields, and replay them.
 (function () {
-  var VERSION = 9;
+  var VERSION = 10;
   if (window.__VenclaveVoice && window.__VenclaveVoice.version === VERSION) {
     window.__VenclaveVoice.models = MODELS;
-    document.addEventListener('click', function (event) {
-      var node = event.target;
-      var button = node && node.closest ? node.closest('button') : null;
-      if (!button || (button.getAttribute('aria-label') || '') !== 'Talk to Claude') return;
-      var pane = button.closest('[data-session-id]') || button.closest('.epitaxy-prompt');
-      var selector = pane && pane.querySelector('[data-testid=epitaxy-cds-model-selector]');
-      var label = selector && selector.getAttribute('aria-label');
-      var name = label && label.replace(/^Model:\s*/, '');
-      var list = window.__VenclaveVoice.models || [];
-      for (var i = 0; i < list.length; i++) {
-        if (name && (name === list[i].name || name.indexOf(list[i].name) === 0)) {
-          window.__VenclaveVoice.target = list[i].id;
-          return;
-        }
-      }
-    }, true);
     return;
   }
-  if (window.__VenclaveVoice) {
-    var base = window.WebSocket;
-    while (base && base.__venclaveVoice) base = Object.getPrototypeOf(base);
-    if (base) window.WebSocket = base;
+
+  var old = window.__VenclaveVoice;
+  if (old) {
+    old.route = old.capture = false;
+    if (old.current && old.current.readyState === 1) old.buffered.forEach(function (m) { emitNative(old.current, m); });
+    old.current = old.target = null;
+    old.models = old.pending = old.buffered = [];
+    if (old.waiter) old.waiter(null);
+    old.waiter = null;
+    while (window.WebSocket.__venclaveVoice) window.WebSocket = Object.getPrototypeOf(window.WebSocket);
     delete window.__VenclaveVoice;
   }
 
+  var listeners = new AbortController();
   var state = window.__VenclaveVoice = {
     version: VERSION,
     models: MODELS,
     current: null,
-    target: null,
-    route: false,
-    userUuid: null,
-    pending: [],
+    target: undefined,
+    model: null,
+    seen: new Set(),
+    history: [],
+    pending: null,
     waiter: null,
     seq: 0,
+    turn: 0,
     capture: false,
+    draining: false,
     buffered: [],
     turnEnded: false,
     answerText: null,
     answerUsed: false,
     tts: null,
-    next: function () {
-      if (this.pending.length) return Promise.resolve(this.pending.shift());
+    next: function (version) {
+      if (version !== VERSION) return null;
+      if (this.pending) {
+        var request = this.pending;
+        this.pending = null;
+        return Promise.resolve(request);
+      }
       var self = this;
       return new Promise(function (resolve) { self.waiter = resolve; });
     },
@@ -57,14 +56,13 @@
         this.waiter = null;
         wake(request);
       } else {
-        this.pending.push(request);
+        this.pending = request;
       }
     },
     answer: function (id, text, error) {
-      var answer = error ? 'Voice routing failed: ' + error : text;
-      if (!answer) answer = 'The selected model returned no text.';
-      this.answerText = answer;
-      this.answerUsed = false;
+      if (!this.capture || id !== this.turn) return;
+      this.success = !error && typeof text === 'string' && !!text.trim();
+      this.answerText = error ? 'Voice routing failed: ' + error : this.success ? text : 'The selected model returned no text.';
       if (this.turnEnded) this.flush();
     },
     flush: function () {
@@ -75,6 +73,8 @@
       this.capture = false;
       this.turnEnded = false;
       var answer = this.answerText;
+      if (this.success) remember('assistant', answer);
+      this.success = false;
       for (var i = 0; i < events.length; i++) {
         replaceAnswer(events[i], this.answerText, this.answerUsed);
         if (messageType(events[i]) === 'message_sse') {
@@ -87,16 +87,6 @@
         emitNative(ws, events[i]);
       }
       speakNative(answer);
-    },
-    simulate: function (text) {
-      if (!this.target) return false;
-      this.capture = true;
-      this.buffered = [];
-      this.turnEnded = false;
-      this.answerText = null;
-      this.answerUsed = false;
-      this.queue({ id: ++this.seq, text: text, model: this.target });
-      return true;
     },
     testNative: function (events, text) {
       this.capture = true;
@@ -112,6 +102,36 @@
       this.flush();
     },
   };
+
+  function remember(role, text) {
+    var history = state.history;
+    var last = history[history.length - 1];
+    if (last && last.role === role) text = history.pop().content + '\n' + text;
+    text = text.slice(-7960).replace(/^[\uDC00-\uDFFF]/, '').trim();
+    if (text) history.push({ role: role, content: text });
+    for (var size = history.reduce(function (n, m) { return n + m.content.length + 40; }, 0); size > 8000;) {
+      size -= history.shift().content.length + 40;
+      if (history.length && history[0].role === 'assistant') size -= history.shift().content.length + 40;
+    }
+  }
+
+  function releaseNative() {
+    var ws = state.current;
+    if (!ws || ws.readyState >= 2) return;
+    if (state.nativeMode) emitNative(ws, state.nativeMode);
+    state.buffered.forEach(function (message) { emitNative(ws, message); });
+  }
+
+  function resetCall() {
+    if (state.current) state.queue({ cancel: true });
+    state.nativeMode = null;
+    state.current = state.model = state.answerText = null;
+    state.capture = state.draining = state.turnEnded = state.success = false;
+    state.buffered = [];
+    state.history = [];
+    state.seen.clear();
+    stopNative();
+  }
 
   function messageType(message) { return message && message.type; }
 
@@ -282,25 +302,51 @@
     if (!message || typeof message !== 'object') return;
 
     if (message.type === 'session_server_initialized' && message.data && message.data.media === 'webrtc') {
-      state.current = ws;
-      state.route = !!state.target;
-      if (!state.route) return;
+      if (state.current === ws || state.target !== undefined) {
+        releaseNative();
+        resetCall();
+        if (state.target) { state.current = ws; state.model = state.target; }
+        state.target = undefined;
+      }
+      return;
     }
-    if (!state.current || state.current !== ws || !state.route) return;
+    if (state.current !== ws || !state.model) return;
 
+    if (state.draining && isTurnEnd(message)) {
+      state.draining = false;
+      return;
+    }
     if (message.type === 'voice_output_mode_changed' && message.mode === 'speech') {
+      state.nativeMode = message;
+      if (state.draining) return;
       event.stopImmediatePropagation();
       emitNative(ws, { type: 'voice_output_mode_changed', mode: 'text', source: 'client' });
       return;
     }
     if (message.type === 'agent_chat_line' && message.data && message.data.speaker === 'user') {
-      state.userUuid = message.data.message_uuid || null;
+      var text = typeof message.data.text === 'string' && message.data.text.trim();
+      var uuid = message.data.message_uuid;
+      if (!text || (uuid && state.seen.has(uuid))) return;
+      if (uuid) state.seen.add(uuid);
+      remember('user', text);
+      if (state.draining) return;
+      // Without a proven user ID on assistant events, pass through until the next end marker.
+      if (state.capture && !state.turnEnded) {
+        state.capture = false;
+        state.draining = true;
+        state.queue({ cancel: true });
+        releaseNative();
+        state.buffered = [];
+        return;
+      }
+      if (state.nativeMode) emitNative(ws, { type: 'voice_output_mode_changed', mode: 'text', source: 'client' });
       state.capture = true;
       state.buffered = [];
       state.turnEnded = false;
       state.answerText = null;
-      state.answerUsed = false;
-      if (message.data.text) state.queue({ id: ++state.seq, text: message.data.text, model: state.target });
+      state.answerUsed = state.success = false;
+      state.turn = 'v10:' + (++state.seq);
+      state.queue({ id: state.turn, messages: state.history.slice(), model: state.model });
       return;
     }
     if (!state.capture || !isAssistantEvent(message)) return;
@@ -312,34 +358,27 @@
   }
 
   var NativeWS = window.WebSocket;
-  if (NativeWS && !NativeWS.__venclaveVoice) {
-    class VoiceWebSocket extends NativeWS {
-      constructor() {
-        super(...arguments);
-        var ws = this;
-        this.addEventListener('message', function (event) { interceptMessage(ws, event); });
-        this.addEventListener('close', function () {
-          if (state.current === ws) {
-            state.current = null;
-            state.route = false;
-            state.capture = false;
-            stopNative();
-            try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (error) {}
-          }
-        });
-      }
+  class VoiceWebSocket extends NativeWS {
+    constructor() {
+      super(...arguments);
+      var ws = this;
+      var message = function (event) { interceptMessage(ws, event); };
+      ws.addEventListener('message', message, { signal: listeners.signal });
+      ws.addEventListener('close', function () {
+        ws.removeEventListener('message', message);
+        if (state.current === ws) resetCall();
+      }, { once: true, signal: listeners.signal });
     }
-    VoiceWebSocket.__venclaveVoice = true;
-    window.WebSocket = VoiceWebSocket;
   }
-
-  document.addEventListener('click', rememberTarget, true);
-  if (window.__VenclaveProviders) {
-    var oldLeave = window.__VenclaveProviders.leave;
-    window.__VenclaveProviders.leave = function () {
-      document.removeEventListener('click', rememberTarget, true);
-      stopNative();
-      if (oldLeave) oldLeave.call(window.__VenclaveProviders);
-    };
-  }
+  window.WebSocket = VoiceWebSocket;
+  document.addEventListener('click', rememberTarget, { capture: true, signal: listeners.signal });
+  state.leave = function () {
+    releaseNative();
+    resetCall();
+    listeners.abort();
+    if (window.WebSocket === VoiceWebSocket) window.WebSocket = NativeWS;
+    if (state.waiter) state.waiter(null);
+    state.waiter = null;
+    delete window.__VenclaveVoice;
+  };
 })();
