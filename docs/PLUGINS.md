@@ -40,6 +40,7 @@ Every language has the same calls, from the module or table `venclave`:
 | `setting(name)` | what you chose in the panel, see `plugin.json` below |
 | `every(seconds, function)` | calls it again and again |
 | `notify(text)` | a Windows notification |
+| `notice({ type, title, text, buttons }, function)` | a note, question or problem in Claude's window, see [Notices](#notices) |
 | `on("page", function)` | when Claude's page has loaded |
 | `on("stop", function)` | right before the plugin stops (not in JavaScript: use `stop`) |
 
@@ -74,9 +75,50 @@ change it. Your choices are kept in `data\<Name>.settings.json`.
 | `color` | text like `#d97757` | |
 | `choice` | one of the options | `options`: a list of texts |
 
-`uses` lists which of `css`, `js` and `notify` calls the plugin may make through Venclave. For JavaScript, TypeScript,
+`uses` lists which of `css`, `js`, `notice` and `notify` calls the plugin may make through Venclave. For JavaScript, TypeScript,
 Python and external programs this is a capability declaration, not a sandbox; those languages can access the PC
 directly.
+
+## Notices
+
+A notice shows at the top right beside the chat. There are three types, for three purposes:
+
+| `type` | For | Stays | `buttons` |
+|---|---|---|---|
+| `note` | something happened | 4 seconds and longer for longer text, not while the mouse or focus is on it | none |
+| `question` | the person decides | until it is answered | 1 to 3, the last one is the main one |
+| `problem` | something needs attention | until it is closed | none or 1 |
+
+```js
+await venclave.notice({ type: 'note', title: 'Backup done', text: '12 files in 3 seconds.' });
+await venclave.notice({ type: 'question', title: 'Tidy up now?', buttons: ['Later', 'Tidy up'] }, answer => venclave.log(answer));
+await venclave.notice({ type: 'problem', title: 'The disk is full', text: 'Nothing was saved.', buttons: ['Try again'] }, answer => {});
+```
+
+```python
+venclave.notice({"type": "question", "title": "Tidy up now?", "buttons": ["Later", "Tidy up"]}, lambda answer: print(answer))
+```
+
+```lua
+venclave.notice({ type = "question", title = "Tidy up now?", buttons = { "Later", "Tidy up" } }, function(answer) print(answer) end)
+```
+
+```rust
+venclave.note("Backup done", "12 files in 3 seconds.")
+venclave.question(1, "Tidy up now?", "", ["Later", "Tidy up"])         // Blood: `answer(1)` is called,
+venclave.problem(2, "The disk is full", "Nothing was saved.", [])      // and venclave.event("button") is what was pressed
+```
+
+- The function gets the text of the button, or `closed`: also when the plugin stops first. The call itself doesn't wait for the answer.
+  A note has no answer, so its function is never called.
+- `title` has up to 80 characters, `text` 400, a button 30. Everything is shown as plain text, and a long one scrolls. A field it doesn't know is refused.
+- The plugin's name is on every notice. Only Venclave's own say "Venclave" alone.
+- Three show at once. The others wait, questions and problems before notes; those also take the place of a note, which waits then.
+- The same one again counts up and gets no more time. It is still one notice with one answer, which goes to the latest function.
+- **A plugin can have 5 at a time and call this 20 times a minute.** Past that the call fails and says so.
+- They come back when the page is loaded anew, and move to the Claude window that is in front. They wait while the Venclave panel is open.
+- `examples/HelloNotices` shows all three in Blood. `_core/Notices` has the parts: `shape.js` checks, `queue.js` decides what shows,
+  `index.js` finds the window and `page.js` draws. Venclave's own parts call `show` in `queue.js`. `node tests/noticetest.js` tries it in Edge.
 
 ## JavaScript and TypeScript
 
@@ -94,7 +136,8 @@ module.exports = {
 
 ## Blood
 
-Export `start`, `page`, `timer` and `stop` as needed; `venclave.every(seconds, id)` calls `timer(id)`. The compiler is
+Export `start`, `page`, `timer` and `stop` as needed; `venclave.every(seconds, id)` calls `timer(id)`, and the answer to a
+notice calls `answer(id)`. The compiler is
 found on PATH or at `"blood"` in `config.json`. Without one, an `index.wasm` next to the source is used.
 
 ## WebAssembly and programs
@@ -131,7 +174,7 @@ you. Turn "Look by itself" off on its card to stop that; **Check now** in the ta
 - **Yours stays**: your own plugins, extra files, settings, and every plugin with a file that no release had. The card says so.
   Plugins change only with a release. What was replaced is in `updates\backup`. If you changed a file that plugins share, or
   Venclave's own part, the plugins wait too, because the new ones may need it.
-- `plugins.js` and `release.js` do the work, `rules.js` decides, `shapes.js` checks what comes in, `lock.js` lets one Claude work at a time.
+- `plugins.js` and `release.js` do the work, `rules.js` decides, `ask.js` asks through a notice, `shapes.js` checks what comes in, `lock.js` lets one Claude work at a time.
   `swap.js` puts files in place. While it does, and until the next start for Venclave's own part, `tools\plugin-host.js` is a small
   script that finishes the rest, or takes it back, at that start. `node tests/updatestest.js` cuts it off at every step.
 
@@ -237,7 +280,7 @@ a second press calls it off. The restart is Claude's own (`_core/chats.js`). `_c
 ## Motion
 
 `plugins/_core/motion.js` is for everything that moves in Claude's page, so it all moves alike. Put its text in front of your page
-script, as Providers does, and use `Motion.enter`, `change`, `glide`, `anchor` and `aim`; what each does is at the top of the file.
+script, as Providers does, and use `Motion.enter`, `leave`, `change`, `glide`, `anchor` and `aim`; what each does is at the top of the file.
 A move that is interrupted goes on from where it is, and nothing moves for those who turned that off.
 
 ## Plugins that stay on your PC

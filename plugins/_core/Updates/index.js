@@ -1,5 +1,5 @@
-// Looks on GitHub for new and removed plugins and for releases. The panel (PluginsV2) shows `status` and calls the rest.
-// plugins.js and release.js do the work, rules.js decides, swap.js puts files in place. All it keeps is in
+// Looks on GitHub for new and removed plugins and for releases. The panel (PluginsV2) shows `status` and calls the rest,
+// ask.js asks beside the chat. plugins.js and release.js do the work, rules.js decides, swap.js puts files in place. All it keeps is in
 // %APPDATA%\Venclave\updates:
 //   state.json   what came from GitHub, and what was found      new\     plugins that nobody has turned on yet
 //   backup\      whatever was replaced or removed               stage\   the release being installed
@@ -12,6 +12,7 @@ const record = require('./record');
 const plugins = require('./plugins');
 const release = require('./release');
 const lock = require('./lock');
+const ask = require('./ask');
 
 const FIRST = 5000, EVERY = 30 * 60 * 1000;
 const RUN = Symbol.for('venclave.updates');
@@ -19,7 +20,12 @@ let active = null;
 
 // What holds until Claude is started again, also when this file is replaced.
 const run = () => globalThis[RUN] || (globalThis[RUN] = { rev: 0, checked: 0, later: null, done: null, stuck: new Set() });
-const changed = () => { run().rev++; };
+const changed = () => { run().rev++; if (active) ask(module.exports.status(), act); };
+
+function act(what) {
+  if (what === 'page') { const url = module.exports.page(); if (url) active.open(url); changed(); }   // the question stays
+  else module.exports[what]();
+}
 
 const JOBS = {
   offer: { go: st => release.offer(st, run().done), failed() {} },
@@ -85,7 +91,7 @@ module.exports = definePlugin({
   settings: { auto: { type: 'switch', label: 'Look by itself', default: true } },
   async start(ctx) {
     const st = {
-      root: ctx.userDir, dir: path.join(ctx.userDir, 'updates'), log: ctx.log, auto: await ctx.venclave.setting('auto'), state: null,
+      root: ctx.userDir, dir: path.join(ctx.userDir, 'updates'), log: ctx.log, open: url => ctx.electron.shell.openExternal(url), auto: await ctx.venclave.setting('auto'), state: null,
       stop: new AbortController(), work: Promise.resolve(), click: null, timer: null, locked: false,
       busy: null, offer: null, failed: '', quiet: false, unfinished: swap.unfinished(ctx.userDir),
     };

@@ -57,8 +57,8 @@ globalThis.fetch = async (url, { headers, redirect, signal } = {}) => {
 globalThis.ran = [];
 const plugin = (name, v, on = true) => `globalThis.ran.push('${name} ${v} read');\nmodule.exports = { name: '${name}', description: 'It\\'s ${name}, ${v}.', defaultEnabled: ${on}, start() { globalThis.ran.push('${name} ${v} on'); }, stop() { globalThis.ran.push('${name} ${v} off'); } };\n`;
 const real = {};
-for (const [from, to] of [['src/tools', 'src/tools/'], ['plugins/_core/Updates', 'plugins/_core/Updates/'], ['plugins/PluginsV2', 'plugins/PluginsV2/']]) for (const f of walk(path.join(REPO, from))) real[to + f] = fs.readFileSync(path.join(REPO, from, f));
-real['plugins/_api.js'] = fs.readFileSync(path.join(REPO, 'plugins/_api.js'));
+for (const [from, to] of [['src/tools', 'src/tools/'], ['plugins/_core/Updates', 'plugins/_core/Updates/'], ['plugins/_core/Notices', 'plugins/_core/Notices/'], ['plugins/PluginsV2', 'plugins/PluginsV2/']]) for (const f of walk(path.join(REPO, from))) real[to + f] = fs.readFileSync(path.join(REPO, from, f));
+for (const p of ['plugins/_api.js', 'plugins/_core/motion.js']) real[p] = fs.readFileSync(path.join(REPO, p));
 const ONE = {
   ...real, 'src/door.js': 'door 1\n', 'src/hook/a.dll': 'dll 1', 'installer/asar_index.js': 'stub 1\n', 'docs/PLUGINS.md': 'guide 1\n', 'plugins/_core/shared.js': 'module.exports = 1;\n',
   'plugins/Alpha/index.js': plugin('Alpha', 1), 'plugins/Alpha/old.js': 'old\n', 'plugins/Alpha/part.js': 'a\nb\n', 'plugins/Beta/index.js': plugin('Beta', 1), 'plugins/Gone/index.js': plugin('Gone', 1), 'plugins/Kept/index.js': plugin('Kept', 1),
@@ -85,7 +85,7 @@ function install(files) {
 }
 const host = () => globalThis.__claudePlugins, mod = () => host().entries.get('Updates').module, status = () => mod().status();
 async function boot() {
-  delete globalThis[RUN]; ran.length = 0;
+  delete globalThis[RUN]; delete globalThis[Symbol.for('venclave.notices')]; ran.length = 0;
   for (const k of Object.keys(require.cache)) if (k.startsWith(HOME)) delete require.cache[k];
   await new Function('require', '__venclaveRoot', read('tools/plugin-host.js'))(require, ROOT);
   assert(host().entries.get('Updates') && host().entries.get('Updates').started, 'Updates runs: ' + host().lastErrors.get('Updates'));
@@ -451,8 +451,8 @@ const tests = {
       await cleaning(async () => {
         await page.ev('window.errors=[];onerror=m=>{errors.push(m)};box.focus();0');
         await boot(); await mod().check();
-        const card = '#venclave-ask', text = s => page.ev(`(document.querySelector('${s}')||{}).textContent||''`), press = label => until(label, async () => {   // a button that is drawn anew in between is looked for again
-          if (!await page.ev(`(b=>{if(b)b.id='press';return !!b})([...document.querySelectorAll('${card} button, .v-updates button')].find(b=>b.textContent==='${label}'))`)) return false;
+        const card = '#venclave-notices .n-card', text = s => page.ev(`(document.querySelector('${s}')||{}).textContent||''`), press = label => until(label, async () => {   // a button that is drawn anew in between is looked for again
+          if (!await page.ev(`(b=>{if(b)b.id='press';return !!b})([...document.querySelectorAll('${card} button, .v-updates button')].find(b=>b.textContent==='${label}'&&b.checkVisibility()))`)) return false;
           return page.click('#press').then(() => true, e => { if (/not there/.test(e.message)) return false; throw e; });
         });
         await until('the question', async () => /0\.2\.0 is out/.test(await text(card)));
@@ -470,14 +470,14 @@ const tests = {
         await page.key('Escape', 27); await until('what happened', async () => /next start of Claude/.test(await text(card))); await page.nap(1800); await page.shot('question-done-' + mode);
         await press('OK'); await until('it goes', async () => !await text(card));
         // Only the part inside Claude changed: the release page is all there is to press.
-        await page.ev(`__ClaudePluginsV2.updates(${JSON.stringify({ ...status(), done: null, unfinished: false, later: false, offer: { version: '0.3.0', files: false, installer: true, kept: 0, held: 0 } })})`);
-        assert.equal(await page.ev(`[...document.querySelectorAll('${card} button')].map(b=>b.textContent).join()`), 'Later,Open release page'); await page.shot('question-installer-' + mode);
+        const told = mod().status, say = more => { const now = { ...told(), done: null, ...more }; mod().status = () => now; return mod().check(); };
+        await say({ unfinished: false, later: false, offer: { version: '0.3.0', files: false, installer: true, kept: 0, held: 0 } });
+        await until('the installer', async () => await page.ev(`[...document.querySelectorAll('${card} .n-buttons button')].map(b=>b.textContent).join()`) === 'Later,Open release page'); await page.shot('question-installer-' + mode);
         opened.length = 0; await press('Open release page'); await until('the page opens', () => opened.length); assert.deepEqual(opened, ['https://github.com/6xvl/Venclave/releases/tag/v0.2.0']);
         // An update that is neither in nor taken back, and one that some plugins wait for.
-        const say = more => page.ev(`__ClaudePluginsV2.updates(${JSON.stringify({ ...status(), done: null, ...more })})`);
-        await say({ failed: 'EPERM', unfinished: true }); assert.match(await text(card), /not finished.*EPERM.*next start/); assert(!/Try again/.test(await text(card)));
+        await say({ failed: 'EPERM', unfinished: true }); await until('unfinished', async () => /not finished.*EPERM.*next start/s.test(await text(card))); assert(!/Try again/.test(await text(card)));
         await say({ unfinished: false, parts: ['the files plugins share'], notes: { alpha: 'Not updated: it may need them.' } }); await page.ev('__ClaudePluginsV2.open()');
-        assert.match(await text('.v-updates'), /changed or linked something there: the files plugins share/); assert.match(await text('[data-plugin=Alpha]'), /Not updated/); await page.shot('tab-held-' + mode); await page.key('Escape', 27);
+        await until('the held ones', async () => /changed or linked something there: the files plugins share/.test(await text('.v-updates'))); assert.match(await text('[data-plugin=Alpha]'), /Not updated/); await page.shot('tab-held-' + mode); await page.key('Escape', 27);
         // The panel's plugin is replaced: the page's part is taken out and comes back.
         put('plugins/PluginsV2/mark.js', real['plugins/PluginsV2/mark.js'] + '\n'); await until('it is back', () => page.ev(`!!document.querySelector('[data-plugins-v2]')`)); assert.equal(await page.ev(`document.querySelectorAll('[data-plugins-v2]').length`), 1);
         assert.deepEqual(await page.ev('errors'), []);

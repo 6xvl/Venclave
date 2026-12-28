@@ -30,7 +30,7 @@ module.exports = async function edge(html, { width = 1100, height = 900, shots }
   // The empty page before it is complete too.
   while (!await ev(`document.readyState === 'complete' && location.href.includes('venclave-test.html')`)) await nap(50);
   return {
-    home, ev, nap, over,
+    home, ev, nap, over, send,
     async click(sel, button = 'left') { const p = await over(sel); await mouse('mousePressed', p, button); await mouse('mouseReleased', p, button); await nap(60); },
     // From the middle of an element over some points, and let go at the last one.
     async drag(sel, points) {

@@ -1,0 +1,5 @@
+{
+  "description": "Shows the three kinds of notices, in Blood.",
+  "defaultEnabled": false,
+  "uses": ["notice"]
+}

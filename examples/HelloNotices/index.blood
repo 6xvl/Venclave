@@ -1,0 +1,22 @@
+/// Shows the three kinds of notices.
+namespace plugin
+
+const TEA: i32 = 1
+const KETTLE: i32 = 2
+
+@export("start") pub fn start() {
+    provide { venclave.Claude } {
+        venclave.note("Good to see you", "A note says what happened and leaves by itself.")
+        venclave.question(TEA, "Time for tea?", "A question stays until you decide.", ["Not now", "Make tea"])
+    }
+}
+
+@export("answer") pub fn answer(id: i32) {
+    provide { venclave.Claude } {
+        let button = venclave.event("button")
+        venclave.log("answer ${id}: ${button}")
+        if id == TEA && button == "Make tea" {
+            venclave.problem(KETTLE, "The kettle is empty", "A problem stays until you close it.", ["Fill it"])
+        }
+    }
+}

@@ -46,6 +46,14 @@ class Gate {
       this.on('timer', which => { if (which === id) return fn(); });
       return this.call('every', [seconds, id]);
     };
+    const asked = new Map();
+    let last = 0;
+    this.on('answer', ({ id, button }) => { const fn = asked.get(id); asked.delete(id); if (fn) return fn(button); });
+    this.api.notice = async (about, fn) => {
+      const id = ++last;
+      if (fn) asked.set(id, fn);
+      try { await this.call('notice', [about, id]); } catch (e) { asked.delete(id); throw e; }
+    };
   }
 
   pages() { return this.electron.webContents.getAllWebContents().filter(isPage); }

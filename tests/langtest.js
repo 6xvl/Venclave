@@ -31,7 +31,7 @@ const src = fs.readFileSync(TOOLS + '/src/tools/plugin-host.js', 'utf8');
   const on = async n => { await host.setEnabled(n, true); return host.status(n); };
   const tests = {
     async 'every language: page, css, saved value, title, off again'() {
-      const all = fs.readdirSync(X); for (const n of all) fs.cpSync(path.join(X, n), path.join(P, n), { recursive: true });
+      const all = fs.readdirSync(X).filter(n => n !== 'HelloNotices'); for (const n of all) fs.cpSync(path.join(X, n), path.join(P, n), { recursive: true });
       const T = Date.now();
       for (const n of all) {
         const t = Date.now(), s = await on(n), took = Date.now() - t; assert(s.started && !s.error, n + ': ' + s.error); assert(s.description, n + ' has no description');

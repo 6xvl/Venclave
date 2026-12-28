@@ -23,7 +23,6 @@
   var panel = null;   // { overlay, list, error, count, tabs } while open
   var opener = null;
   var updates = null;   // what the Updates plugin says, see its status
-  var ask = null;       // { card, mark, said } while the question about a release is shown
 
   // Lucide icons (ISC licence).
   var ICONS = {
@@ -42,7 +41,7 @@
 
   // Colours are Claude's own theme values, so light and dark mode both follow the app.
   var CSS = `
-    #venclave,#venclave-ask{--v-text:var(--cds-text-primary,#ffffffed);--v-dim:var(--cds-text-secondary,#ffffff91);--v-line:var(--cds-border-line,#ffffff1f);--v-hover:var(--cds-fill-ghost-hover,#ffffff13);--v-accent:var(--cds-fill-accent,#257de0);--v-bad:var(--cds-text-danger,#f49090)}
+    #venclave{--v-text:var(--cds-text-primary,#ffffffed);--v-dim:var(--cds-text-secondary,#ffffff91);--v-line:var(--cds-border-line,#ffffff1f);--v-hover:var(--cds-fill-ghost-hover,#ffffff13);--v-accent:var(--cds-fill-accent,#257de0);--v-bad:var(--cds-text-danger,#f49090)}
     #venclave{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.5);transition:opacity .14s ease-out;font:400 14px/1.45 var(--cds-font-sans,system-ui,"Segoe UI",sans-serif);color:var(--v-text)}
     #venclave.v-enter{opacity:0}
     #venclave *{box-sizing:border-box}
@@ -76,17 +75,6 @@
     #venclave .v-new{flex:none;margin-right:auto;padding:1px 7px;border-radius:6px;font-size:12px;font-weight:500;color:var(--v-text);background:color-mix(in srgb,var(--cds-clay,#d97757) 32%,transparent)}
     #venclave .v-name:has(+.v-new){flex:0 1 auto}
     #venclave .v-note{margin:0 6px 8px 0;padding-left:9px;border-left:2px solid var(--v-line);font-size:12px;color:var(--v-dim)}
-    /* The question lies beside the chat and takes no focus: nobody is stopped in the middle of a word. */
-    #venclave-ask{position:fixed;top:56px;right:16px;z-index:2147482999;box-sizing:border-box;width:min(360px,calc(100vw - 32px));padding:16px;border-radius:14px;background:var(--cds-surface-popover,#303030);box-shadow:0 0 0 1px var(--v-line),0 16px 40px rgba(0,0,0,.3);font:400 14px/1.45 var(--cds-font-sans,system-ui,"Segoe UI",sans-serif);color:var(--v-text);transition:opacity .16s ease-out,transform .16s ease-out}
-    #venclave-ask.v-enter{opacity:0;transform:translateY(-6px)}
-    #venclave-ask .v-title{display:flex;align-items:center;gap:10px;font-weight:600}
-    #venclave-ask p{margin:8px 0 0;font-size:13px;color:var(--v-dim);overflow-wrap:anywhere}
-    #venclave-ask .v-answers{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
-    #venclave-ask .v-answers:empty{display:none}
-    #venclave-ask button{height:32px;padding:0 14px;border:0;border-radius:8px;margin:0;font:inherit;font-weight:500;color:var(--v-text);background:var(--v-hover);cursor:pointer}
-    #venclave-ask button.v-main{background:var(--v-accent);color:var(--cds-on-accent,#fff)}
-    #venclave-ask button:hover{filter:brightness(1.1)}
-    #venclave-ask button:focus-visible{outline:2px solid var(--v-accent);outline-offset:2px}
     #venclave .v-error{margin:0 22px 14px;padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--v-bad) 12%,transparent);color:var(--v-bad);white-space:pre-wrap;overflow-wrap:anywhere}
     #venclave .v-error:empty{display:none}
     #venclave .v-list{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));grid-auto-rows:min-content;gap:12px;padding:2px 22px 22px}
@@ -135,7 +123,7 @@
     #venclave .v-busy svg{animation:v-turn .8s linear infinite}
     @keyframes v-turn{to{transform:rotate(360deg)}}
     @media (max-width:600px){#venclave .v-tools{flex-wrap:wrap}#venclave .v-search{flex-basis:100%}}
-    @media (prefers-reduced-motion:reduce){#venclave,#venclave-ask,#venclave *,#venclave *::after{transition:none!important;animation:none!important}}
+    @media (prefers-reduced-motion:reduce){#venclave,#venclave *,#venclave *::after{transition:none!important;animation:none!important}}
   `;
 
   function el(tag, cls, text) {
@@ -349,59 +337,6 @@
     buttons.forEach(function (b) { var n = el('button', '', b[0]); n.addEventListener('click', tell(b[1])); line.appendChild(n); });
   }
 
-  // What the card beside the chat says: { mood, title, text, answers: [[label, what]] }, the last answer being the main one.
-  function question(u) {
-    if (!u) return null;
-    if (u.busy === 'update') return { mood: 'work', title: 'Updating Venclave', text: ['You can go on working.'], answers: [] };
-    if (u.failed && u.unfinished) return { mood: 'sad', title: 'The update is not finished', text: [u.failed, 'The next start of Claude finishes it or takes it back.'], answers: [['OK', 'later']] };
-    if (u.failed) return { mood: 'sad', title: 'The update did not work', text: ['Venclave works on as before. ' + u.failed], answers: [['Later', 'later'], ['Try again', 'update']] };
-    var installer = 'The part inside Claude changed too. For that you need the new installer.';
-    if (u.done) {
-      if (u.done.seen) return null;
-      var text = [u.done.restart ? 'Your plugins are up to date now. The rest works from the next start of Claude.' : 'Your plugins are up to date now.'];
-      return { mood: 'cheer', title: 'Venclave ' + u.done.version + ' is installed', text: u.done.installer ? text.concat(installer) : text, answers: u.done.installer ? [['OK', 'later'], ['Open release page', 'page']] : [['OK', 'later']] };
-    }
-    if (!u.offer || u.later || u.unfinished) return null;
-    var says = [], kept = u.offer.kept;
-    if (u.offer.files) says.push('Do you want to update? Your settings and own files stay.' + (kept ? ' So ' + (kept === 1 ? 'does 1 part' : 'do ' + kept + ' parts') + ' of Venclave that you changed.' : '') + (u.offer.held ? ' Because of that ' + (u.offer.held === 1 ? '1 more waits.' : u.offer.held + ' more wait.') : ''));
-    if (u.offer.installer) says.push(installer);
-    return { mood: 'ask', title: 'Venclave ' + u.offer.version + ' is out', text: says, answers: [['Later', 'later']].concat(u.offer.installer ? [['Open release page', 'page']] : [], u.offer.files ? [['Update', 'update']] : []) };
-  }
-
-  function drawQuestion() {
-    // Not in Claude's small windows, and not over the open panel, which says the same.
-    var q = !panel && window.innerWidth >= 500 && window.innerHeight >= 400 ? question(updates) : null;
-    if (!q) { if (ask) { ask.card.remove(); ask = null; } return; }
-    var now = JSON.stringify(q);
-    if (ask && ask.said === now && ask.card.isConnected) return;
-    if (!ask || !ask.card.isConnected) {
-      ensureStyle();
-      ask = { card: el('div', 'v-enter'), mark: VenclaveMark.create(34, true) };
-      ask.card.id = 'venclave-ask';
-      ask.card.setAttribute('role', 'region');
-      ask.card.setAttribute('aria-label', TITLE + ' update');
-      ask.card.setAttribute('aria-live', 'polite');
-      document.body.appendChild(ask.card);
-      var card = ask.card;
-      requestAnimationFrame(function () { card.classList.remove('v-enter'); });
-    }
-    ask.said = now;
-    ask.card.textContent = '';
-    var title = el('div', 'v-title');
-    title.appendChild(ask.mark.el);
-    title.appendChild(el('div', '', q.title));
-    ask.card.appendChild(title);
-    q.text.forEach(function (t) { ask.card.appendChild(el('p', '', t)); });
-    var answers = el('div', 'v-answers');
-    q.answers.forEach(function (a, i) {
-      var b = el('button', i === q.answers.length - 1 ? 'v-main' : '', a[0]);
-      b.addEventListener('click', tell(a[1]));
-      answers.appendChild(b);
-    });
-    ask.card.appendChild(answers);
-    ask.mark.play(q.mood);
-  }
-
   function shownAny() { return !!panel.list.querySelector('.v-card'); }
 
   // It turns toward the pointer, likes what switches on, and is wary of what switches off.
@@ -542,7 +477,6 @@
     panel = null;
     if (opener && opener.focus) opener.focus();
     opener = null;
-    drawQuestion();
   }
 
   // Keys stay in the panel: Escape would otherwise also reach Claude, where it can stop a running answer.
@@ -643,7 +577,6 @@
 
     panel = { overlay: overlay, list: list, error: err, count: count, tabs: tabButtons, views: viewButtons, tools: tools, updates: news, lost: null, mark: mark, mood: 'rest' };
     draw();
-    drawQuestion();
     queue.push({ type: 'refresh' });
     requestAnimationFrame(function () { overlay.classList.remove('v-enter'); });
     mark.play('rest');
@@ -714,7 +647,6 @@
   observer.observe(document.documentElement, { childList: true, subtree: true });
   var timer = setInterval(ensure, 2000);
   window.addEventListener('keydown', onKey, true);
-  window.addEventListener('resize', drawQuestion);
   ensure();
 
   window.__ClaudePluginsV2 = {
@@ -724,7 +656,6 @@
     updates: function (now) {
       updates = now;
       if (panel) { draw(); queue.push({ type: 'refresh' }); }   // a plugin may have gone, or have new files
-      drawQuestion();
     },
     poll: function () { return queue.length ? queue.shift() : null; },
     uninstall: function () {
@@ -733,9 +664,6 @@
       clearTimeout(later);
       window.removeEventListener('keydown', onKey, true);
       closePanel();
-      window.removeEventListener('resize', drawQuestion);
-      updates = null;
-      drawQuestion();
       var style = document.getElementById('venclave-style');
       if (style) style.remove();
       document.querySelectorAll('[' + KEY + ']').forEach(function (n) { n.remove(); });
