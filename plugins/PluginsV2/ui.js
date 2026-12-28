@@ -5,6 +5,7 @@
   var SELF = 'PluginsV2';
   var TITLE = 'Venclave';
   var THEMES = 'Themes';   // it has a tab of its own instead of a card
+  var PROVIDERS = 'Providers';   // it has both: the card switches all of it
   var KEY = 'data-plugins-v2';
 
   var queue = [];
@@ -32,6 +33,7 @@
     reload: ['M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8', 'M21 3v5h-5'],
     pen: ['M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z', 'm15 5 4 4'],
     back: ['m15 18-6-6 6-6'],
+    next: ['m9 18 6-6-6-6'],
     copy: ['M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z', 'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'],
     plus: ['M5 12h14', 'M12 5v14'],
     sun: ['M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z', 'M12 2v2', 'M12 20v2', 'm4.93 4.93 1.41 1.41', 'm17.66 17.66 1.41 1.41', 'M2 12h2', 'M20 12h2', 'm6.34 17.66-1.41 1.41', 'm19.07 4.93-1.41 1.41'],
@@ -122,7 +124,7 @@
     #venclave .v-switch:disabled{opacity:.45}
     #venclave .v-busy svg{animation:v-turn .8s linear infinite}
     @keyframes v-turn{to{transform:rotate(360deg)}}
-    @media (max-width:600px){#venclave .v-tools{flex-wrap:wrap}#venclave .v-search{flex-basis:100%}}
+    @media (max-width:600px){#venclave .v-tools{flex-wrap:wrap}#venclave .v-search{flex-basis:100%}#venclave .v-head{gap:4px;padding:14px 10px 10px 14px}#venclave .v-head h2,#venclave .v-head .v-count{display:none}#venclave .v-views button{padding:0 9px!important}}
     @media (prefers-reduced-motion:reduce){#venclave,#venclave *,#venclave *::after{transition:none!important;animation:none!important}}
   `;
 
@@ -160,7 +162,7 @@
 
   function ensureStyle() {
     if (document.getElementById('venclave-style')) return;
-    var style = el('style', '', CSS + VenclaveThemes.css);
+    var style = el('style', '', CSS + VenclaveThemes.css + VenclaveProviders.css);
     style.id = 'venclave-style';
     document.head.appendChild(style);
   }
@@ -308,7 +310,7 @@
 
   function drawUpdates() {
     var line = panel.updates, u = updates;
-    line.hidden = !u || view === 'themes';
+    line.hidden = !u || view !== 'plugins';
     if (line.hidden) return;
     var said = [], buttons = [];
     if (u.busy === 'update') said.push('Updating Venclave.');
@@ -399,8 +401,9 @@
     var cards = withNew().filter(function (p) { return p.name !== THEMES; });
     panel.count.textContent = loaded && view === 'plugins' ? cards.filter(function (p) { return p.enabled; }).length + ' of ' + cards.length + ' on' : '';
     panel.views.forEach(function (t) { t.setAttribute('aria-pressed', String(t.value === view)); });
-    panel.tools.hidden = view === 'themes';
+    panel.tools.hidden = view !== 'plugins';
     list.classList.toggle('v-themes', view === 'themes');
+    list.classList.toggle('v-providers', view === 'providers');
     panel.tabs.forEach(function (t) { t.setAttribute('aria-pressed', String(t.value === filter)); });
 
     var words = query.trim().toLowerCase();
@@ -413,13 +416,14 @@
     list.textContent = '';
     redrawing = false;
     if (view === 'themes') drawThemes(list);
+    else if (view === 'providers') drawProviders(list);
     else shown.forEach(function (p) { list.appendChild(card(p)); });
     if (view === 'plugins' && !shown.length) list.appendChild(el('div', 'v-empty', !loaded ? 'Loading plugins' : plugins.length ? 'No plugins match.' : 'No plugins found.'));
 
     list.scrollTop = scroll;
     fade(list);
     if (focus && focus.control) {
-      var again = list.querySelector('[data-plugin="' + CSS_escape(focus.plugin) + '"] [data-control="' + focus.control + '"]');
+      var again = list.querySelector('[data-plugin="' + CSS_escape(focus.plugin) + '"] [data-control="' + CSS_escape(focus.control) + '"]');
       if (again && !again.disabled) again.focus({ preventScroll: true });
     }
   }
@@ -452,6 +456,20 @@
     list.appendChild(box);
   }
 
+  function drawProviders(list) {
+    var p = plugins.filter(function (x) { return x.name === PROVIDERS; })[0], box = el('div');
+    box.setAttribute('data-plugin', PROVIDERS + ' tab');
+    list.appendChild(box);
+    VenclaveProviders.fill(box, {
+      el: el, icon: icon, iconButton: iconButton, when: when, redraw: function () { draw(); }, redrawing: function () { return redrawing; },
+      top: function () { panel.list.scrollTop = 0; react('blink'); },
+      push: function (command) { queue.push(command); react('nod'); },
+      say: function (text) { if (panel) panel.heard.textContent = text; },
+      off: { busy: !!pending[PROVIDERS], error: p && p.error },
+      turnOn: function () { pending[PROVIDERS] = { text: 'Turning on', enabled: true }; queue.push({ type: 'set', name: PROVIDERS, enabled: true }); react('work'); draw(); },
+    });
+  }
+
   function CSS_escape(s) { return window.CSS && window.CSS.escape ? window.CSS.escape(s) : s; }
 
   function render(payload) {
@@ -473,6 +491,7 @@
 
   function closePanel() {
     if (!panel) return;
+    VenclaveProviders.reset();
     panel.overlay.remove();
     panel = null;
     if (opener && opener.focus) opener.focus();
@@ -486,6 +505,7 @@
     if (e.isComposing) return;
     if (menuOpen()) return;   // the menu's own keys
     if (e.key === 'Escape') { e.preventDefault(); closePanel(); return; }
+    if (e.key === 'Enter' && e.target.venEnter) { e.preventDefault(); e.target.venEnter(); return; }   // it never gets as far as the field
     if (e.key !== 'Tab') return;
     var all = panel.overlay.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled)');
     var edge = e.shiftKey ? all[0] : all[all.length - 1];
@@ -503,6 +523,7 @@
     filter = 'all';
     view = 'plugins';
     VenclaveThemes.reset();
+    VenclaveProviders.reset();
 
     var overlay = el('div', 'v-enter');
     overlay.id = 'venclave';
@@ -523,7 +544,7 @@
     head.appendChild(el('h2', '', TITLE));
     head.appendChild(count);
     var views = el('div', 'v-views');
-    var viewButtons = [['plugins', 'Plugins'], ['themes', 'Themes']].map(function (t) {
+    var viewButtons = [['plugins', 'Plugins'], ['providers', 'Providers'], ['themes', 'Themes']].map(function (t) {
       var b = el('button', '', t[1]);
       b.value = t[0];
       b.addEventListener('click', function () {
@@ -531,7 +552,7 @@
         panel.list.scrollTop = 0;
         react('blink');
         draw();
-        if (view === 'themes') queue.push({ type: 'refresh' });   // their files may have changed
+        if (view !== 'plugins') queue.push({ type: 'refresh' });   // their files may have changed
       });
       views.appendChild(b);
       return b;
@@ -570,12 +591,14 @@
     sizes.observe(list);
     // What is in it can grow later too, with a bigger font.
     new MutationObserver(function () { Array.from(list.children).forEach(function (n) { sizes.observe(n); }); fade(list); }).observe(list, { childList: true });
-    [head, tools, news, err, list].forEach(function (n) { box.appendChild(n); });
+    var heard = el('div', 'v-heard');   // what a screen reader is told: it has to be there before there is something to say
+    heard.setAttribute('role', 'status');
+    [head, tools, news, err, list, heard].forEach(function (n) { box.appendChild(n); });
     overlay.appendChild(box);
     overlay.addEventListener('mousedown', function (e) { if (e.target === overlay) closePanel(); });
     document.body.appendChild(overlay);
 
-    panel = { overlay: overlay, list: list, error: err, count: count, tabs: tabButtons, views: viewButtons, tools: tools, updates: news, lost: null, mark: mark, mood: 'rest' };
+    panel = { overlay: overlay, list: list, error: err, count: count, tabs: tabButtons, views: viewButtons, tools: tools, updates: news, heard: heard, lost: null, mark: mark, mood: 'rest' };
     draw();
     queue.push({ type: 'refresh' });
     requestAnimationFrame(function () { overlay.classList.remove('v-enter'); });
@@ -657,6 +680,7 @@
       updates = now;
       if (panel) { draw(); queue.push({ type: 'refresh' }); }   // a plugin may have gone, or have new files
     },
+    providers: function (now, answer) { VenclaveProviders.take(now, answer); if (panel && view === 'providers') draw(); },
     poll: function () { return queue.length ? queue.shift() : null; },
     uninstall: function () {
       observer.disconnect();

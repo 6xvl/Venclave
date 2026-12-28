@@ -1,7 +1,7 @@
 // Venclave's row in Claude's sidebar: there when Claude's own row is, and cheap to look for when it isn't.   node rowtest.js
 const fs = require('fs'), path = require('path'), assert = require('assert'), edge = require('./edge');
 const P = path.join(__dirname, '../plugins/PluginsV2/');
-const ui = '(function(){' + ['mark.js', 'themes.js', 'ui.js'].map(f => fs.readFileSync(P + f, 'utf8')).join('\n') + '\n})();';
+const ui = '(function(){' + ['mark.js', 'themes.js', 'providers.js', 'ui.js'].map(f => fs.readFileSync(P + f, 'utf8')).join('\n') + '\n})();';
 const row = '<li><button>Plugins</button></li>';
 (async () => {
   const page = await edge(`<!doctype html><meta charset=utf8><body><ul id=side></ul><div id=chat>${'<button>Copy</button>'.repeat(300)}</div>`);

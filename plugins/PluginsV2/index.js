@@ -14,6 +14,12 @@ function themesPlugin() {
 }
 function themesNow() { try { return themesPlugin().status(); } catch (e) { return { themes: [], fonts: [] }; } }
 
+// Null while it is off or starting.
+function providersTab() {
+  const host = globalThis.__claudePlugins, entry = host && host.entries.get('Providers');
+  return entry && entry.started && typeof entry.module.tab === 'function' && entry.module.tab() || null;
+}
+
 function updatesPlugin() {
   const host = globalThis.__claudePlugins;
   const entry = host && host.entries.get('Updates');
@@ -32,12 +38,13 @@ module.exports = definePlugin({
   start(ctx) {
     if (active) return;
     const { app, webContents } = ctx.electron;
-    const script = '(function () {' + ['mark.js', 'themes.js', 'ui.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();';
-    const st = { wcs: new Map(), onWcCreated: null, timer: null, busy: new Set(), told: new Map() };
+    const script = '(function () {' + ['mark.js', 'themes.js', 'providers.js', 'ui.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();';
+    const st = { wcs: new Map(), onWcCreated: null, timer: null, busy: new Set(), told: new Map(), toldProviders: new Map() };
 
     const inject = wc => {
       if (!isClaudePage(wc)) return;
       st.told.delete(wc);
+      st.toldProviders.delete(wc);
       try { const p = wc.executeJavaScript(script, true); if (p && p.catch) p.catch(() => {}); } catch (e) {}
     };
 
@@ -61,8 +68,24 @@ module.exports = definePlugin({
       }
     };
 
+    // The Providers tab hears of every change, and at once of what came of a command.
+    const tellProviders = (wc, answer) => {
+      const tab = providersTab(), rev = tab ? tab.rev() : 'off';
+      if (active !== st || !isClaudePage(wc) || (!answer && st.toldProviders.get(wc) === rev)) return;
+      st.toldProviders.set(wc, rev);
+      const now = tab ? tab.status() : { off: true }, again = () => { st.toldProviders.delete(wc); };
+      const js = `(function(){ try { window.__ClaudePluginsV2.providers(${JSON.stringify(now)}, ${JSON.stringify(answer || null)}); return true; } catch (e) { return false; } })()`;
+      try { wc.executeJavaScript(js, true).then(ok => { if (!ok) again(); }, again); } catch (e) { again(); }
+    };
+
     const handleCommand = async (wc, cmd) => {
       if (!cmd || !cmd.type) return;
+      if (cmd.type === 'provider') {   // it can have a key in it, so it goes nowhere else
+        const { type, n, ...rest } = cmd, tab = providersTab();
+        tellProviders(wc, { n, ...(tab ? await tab.run(rest) : { ok: false, error: 'Providers is not running.' }) });
+        return;
+      }
+      if (cmd.type === 'refresh') { st.toldProviders.delete(wc); tellProviders(wc); }
       if (cmd.type === 'folder') { ctx.electron.shell.openPath(path.dirname(ctx.pluginDir)); return; }
       const host = globalThis.__claudePlugins;
       if (!host) { sendRender(wc, [], 'Plugin host not running.'); return; }
@@ -117,7 +140,7 @@ module.exports = definePlugin({
       if (!wc || st.wcs.has(wc)) return;
       const onLoad = () => { if (active === st) inject(wc); };
       for (const ev of ['dom-ready', 'did-finish-load', 'did-navigate-in-page']) wc.on(ev, onLoad);
-      wc.once('destroyed', () => { st.wcs.delete(wc); st.busy.delete(wc); st.told.delete(wc); });
+      wc.once('destroyed', () => { st.wcs.delete(wc); st.busy.delete(wc); st.told.delete(wc); st.toldProviders.delete(wc); });
       st.wcs.set(wc, onLoad);
       inject(wc);
     };
@@ -127,7 +150,7 @@ module.exports = definePlugin({
     for (const wc of webContents.getAllWebContents()) track(wc);
     st.timer = setInterval(() => {
       if (active !== st) return;
-      for (const wc of st.wcs.keys()) pollWc(wc);
+      for (const wc of st.wcs.keys()) { pollWc(wc); tellProviders(wc); }
       tellUpdates();
     }, POLL_MS);
     if (st.timer.unref) st.timer.unref();
@@ -147,6 +170,7 @@ module.exports = definePlugin({
     st.wcs.clear();
     st.busy.clear();
     st.told.clear();
+    st.toldProviders.clear();
   },
   status() {
     return { pagesTracked: active ? active.wcs.size : 0, watching: !!active };

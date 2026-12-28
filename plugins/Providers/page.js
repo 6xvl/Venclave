@@ -19,7 +19,7 @@ function findClient() {
 }
 
 function entry(like, m) {
-  var made = Object.assign({}, like, { id: m.id, name: m.name, short_name: m.name, description: m.provider, venProvider: m.provider, venTag: m.version, venNote: m.note, venRoom: m.room });
+  var made = Object.assign({}, like, { id: m.id, name: m.name, short_name: m.name, description: m.provider, venProvider: m.provider, venTag: m.version, venNote: m.note, venRoom: m.room, venOwn: m.own, venGone: m.gone });
   delete made.safeguard_fallback_notices;
   if (like.thinking && like.thinking.effort_options) {
     made.thinking = { type: 'effort', description: 'Higher effort thinks longer.', effort_options: like.thinking.effort_options
@@ -32,9 +32,10 @@ function entry(like, m) {
 function arranged(given) {
   // The client can still hold ours from before a reload of this plugin.
   var models = given.filter(function (m) { return !m.venProvider; });
-  // One that Claude has turned off stays where Claude has it.
+  // One that Claude has turned off stays where Claude has it. One of ours that is gone is only a name for the chats still on it.
   var off = function (m) { return m.section === 'deprecated' || m.disabled; };
-  var all = models.filter(function (m) { return !off(m); }).concat(MODELS.filter(function (m) { return !models.some(function (c) { return c.id === m.id; }); }).map(function (m) { return entry(models[0], m); }));
+  var gone = MODELS.filter(function (m) { return m.gone; }).map(function (m) { return Object.assign(entry(given[0], m), { section: 'deprecated' }); });
+  var all = models.filter(function (m) { return !off(m); }).concat(MODELS.filter(function (m) { return !m.gone && !models.some(function (c) { return c.id === m.id; }); }).map(function (m) { return entry(models[0], m); }));
   var used = TOP.concat(models.filter(function (m) { return m.section === 'main'; }).map(function (m) { return m.id; }));
   var top = used.filter(function (id, i) { return used.indexOf(id) === i && all.some(function (m) { return m.id === id; }); }).slice(0, MOST);
   var place = function (m) { return Object.assign({}, m, top.indexOf(m.id) >= 0 ? { section: 'main' } : { section: 'overflow', quick_select: false }); };
@@ -44,7 +45,7 @@ function arranged(given) {
   // ones, but still knows their names.
   var spare = placed.filter(function (m) { return m.section === 'overflow' && mine(m) && m.id !== wanted; }).reverse();
   var out = spare.slice(0, Math.max(0, placed.length - ROOM));
-  return placed.map(function (m) { return out.indexOf(m) < 0 ? m : Object.assign({}, m, { section: 'deprecated', venWaits: true }); }).concat(models.filter(off));
+  return placed.map(function (m) { return out.indexOf(m) < 0 ? m : Object.assign({}, m, { section: 'deprecated', venWaits: true }); }).concat(models.filter(off), gone);
 }
 
 // The same data back when there is nothing to change, so this doesn't answer itself.

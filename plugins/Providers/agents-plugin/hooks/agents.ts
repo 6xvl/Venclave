@@ -4,7 +4,7 @@
 // one of ours alone, and should Claude Code ever stop to show its requests here.
 import type { EngineInterface, Register, TurnStepChunk } from 'claude-code'
 
-type Provider = { name: string; calls: string[]; model: string | null; models: string[]; env: Record<string, string>; args: string[]; native?: boolean }
+type Provider = { name: string; calls: string[]; model: string | null; models: string[]; env: Record<string, string>; args: string[]; native?: boolean; gone?: string }
 type Line = { type: string; subtype?: string; session_id?: string; is_error?: boolean; result?: string; usage?: Record<string, number>; message?: { content: Block[] } }
 type Block = { type: string; text?: string; name?: string; input?: Record<string, unknown> }
 
@@ -41,7 +41,7 @@ async function calledIn($: EngineInterface, text: string): Promise<{ name: strin
   const bare = own.replace(new RegExp(files), '') // the app puts attached files in front, like @"C:/a.txt"
   const all = await providers($)
   const ids = { ...Object.fromEntries(Object.entries(all).flatMap(([id, p]) => p.calls.map(c => [c, id]))), ...names }
-  const [, name, rest] = new RegExp(call.replace('NAMES', Object.keys(ids).join('|')), 'i').exec(bare) ?? []
+  const [, name, rest] = new RegExp(call.replace('NAMES', Object.keys(ids).sort((a, b) => b.length - a.length).join('|')), 'i').exec(bare) ?? []
   if (!name) return undefined
   const id = ids[name.toLowerCase()]!
   return { name, id, at: all[id], text: rest!.trim(), files: bare !== own }
@@ -115,6 +115,7 @@ export const register: Register = on => {
     const call = e.command || !BY_PERSON.includes(e.origin.kind) ? undefined : await calledIn($, e.text)
     if (!call) return next(e)
     const { at } = call
+    if (at?.gone) return { drop: `${at.gone} Nothing was sent, also not to Claude.` }
     if (!at) return { drop: `@${call.name} can't be reached now. Nothing was sent, also not to Claude.` }
     if (e.attachments?.length || call.files) return { drop: `${at.name} can't get pictures or files this way. Nothing was sent, also not to Claude.` }
     if (!call.text) return { drop: `Write your message after the name. Nothing was sent.` }
@@ -149,6 +150,7 @@ export const register: Register = on => {
     let usage = { ...NOTHING, model: kind }
     try {
       const at = (await providers($))[kind]
+      if (at?.gone) throw new Error(at.gone)
       if (at?.native && shown) return yield* next({ ...e, model: await modelOf($, e.agentId, at, e.index === 0) })
       const done = yield* work($, e.agentId, kind, e.effort)
       said = done.said

@@ -4,7 +4,8 @@ const http = require('http'), fs = require('fs'), os = require('os'), path = req
 const { spawn } = require('child_process');
 const { open, signed } = require('../plugins/Providers/router.js');
 const { keyIn, look, shortNames, calledBy, senders, helpers, writeAgents } = require('../plugins/Providers/index.js');
-const { chats, mostUsed, engines, untitled, titleModule } = require('../plugins/Providers/app.js');
+const { mostUsed, untitled, titleModule } = require('../plugins/Providers/app.js');
+const { chats, engines } = require('../plugins/_core/engines');
 
 const LONG_NAME = 'mcp__' + 'x'.repeat(80);
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'providertest-'));

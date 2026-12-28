@@ -24,7 +24,7 @@ const claude = (cssDir ? fs.readdirSync(cssDir).filter(f => f.endsWith('.css')).
      .bg-surface-popover{background-color:var(--cds-surface-popover)}`)
   // A colour that nobody has heard of, a red, and one inside a layer and a width.
   + '\n:root{--brand-new:#191919;--brand-red:#e5484d;--brand-hsl:0 0% 9.8%}\n:root{--x-mud:#d97757;--x-mud-deep:#ba5b3c;--x-fill-brand:var(--x-mud-deep);--x-fill-brand-hover:var(--x-mud);--x-fill-brand-off:var(--brand-red);--x-on-brand:#fff;--x-tint-orange:#d25f25}@layer later{@media (min-width:1px){.part{--deep:#1f1f1f}}}';
-const ui = '(function(){' + ['mark.js', 'themes.js', 'ui.js'].map(f => fs.readFileSync(P + f, 'utf8')).join('\n') + '\n})();';
+const ui = '(function(){' + ['mark.js', 'themes.js', 'providers.js', 'ui.js'].map(f => fs.readFileSync(P + f, 'utf8')).join('\n') + '\n})();';
 fs.writeFileSync(home + '/themes-tab.html', `<!doctype html><html class="cds-root" data-mode="dark"><meta charset=utf8><style id=claude>${claude}</style>
 <body style="margin:0;background:var(--cds-surface-1);color:var(--cds-text-primary);font-family:var(--cds-font-sans)"><div class="dframe-root" data-variant=web data-collapsed style="display:flex;height:100vh"><div class="dframe-sidebar" style="position:static;width:230px;background:var(--df-web-sidebar-bg)"><button>Plugins</button></div><p class="part" style="padding:30px">Some text</p><div id=menu class="bg-surface-popover">Menu</div></div><script>${ui}</script>`);
 
