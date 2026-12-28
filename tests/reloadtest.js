@@ -7,7 +7,7 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
   const chat = more => ({ query: {}, model: 'claude-opus-5-6', backend: { kind: 'local' }, ...more });
   const calls = [], sessions = new Map();
   const app = {
-    sessions, canRestartForModelNow: c => !c.isRunning, restartLosesWorkKind: c => c.background ? 'background_task' : c.kind,
+    sessions, canRestartForModelNow: c => !c.isRunning, restartLosesWorkKind: (c, _now, how) => c.background ? 'background_task' : c.kind || (how?.asWait && c.answersSoon ? 'turn' : undefined),
     async applyModelByRestart(id, model) { calls.push([id, model]); if (sessions.get(id).late) { sessions.get(id).late = false; return 'busy'; } if (sessions.get(id).breaks) throw new Error('no'); return 'restarted'; },
   };
   assert.equal(manager({ a: { get exports() { throw new Error('x'); } }, b: { exports: { claudeCodeSessionManager: app } } }), app);
@@ -25,6 +25,10 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
     assert.deepEqual(whys[why], [why === 'isRunning' ? 'answer' : 'background']);   // says once what it waits for
   }
   for (const [kind, why] of [['turn', 'answer'], ['loop', 'loop'], ['held_input', 'other']]) { sessions.set(kind, chat({ kind })); const stop = go(kind); await nap(15); stop(); assert.deepEqual(whys[kind], [why]); }
+  // Background work is over and Claude is about to answer to it: that answer is not cut off, also when asked only then.
+  calls.length = 0; const soon = chat({ answersSoon: true }); sessions.set('soon', soon); go('soon'); await nap(40);
+  assert(!calls.length, 'not in the gap before the answer'); assert.deepEqual(whys.soon, ['answer']);
+  soon.answersSoon = false; await nap(40); assert.equal(said.soon, 'now');
   // Busy after all when Claude looks: again later.
   sessions.set('late', chat({ late: true })); go('late'); await nap(60); assert.equal(said.late, 'now');
   // Called off.
