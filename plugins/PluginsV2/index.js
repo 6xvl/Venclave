@@ -14,6 +14,13 @@ function themesPlugin() {
 }
 function themesNow() { try { return themesPlugin().status(); } catch (e) { return { themes: [], fonts: [] }; } }
 
+function updatesPlugin() {
+  const host = globalThis.__claudePlugins;
+  const entry = host && host.entries.get('Updates');
+  if (!entry || !entry.started) throw new Error('Updates is not running');
+  return entry.module;
+}
+
 function isClaudePage(wc) {
   try { return !wc.isDestroyed() && /^https:\/\/claude\.ai\//.test(wc.getURL()); } catch (e) { return false; }
 }
@@ -26,10 +33,11 @@ module.exports = definePlugin({
     if (active) return;
     const { app, webContents } = ctx.electron;
     const script = '(function () {' + ['mark.js', 'themes.js', 'ui.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();';
-    const st = { wcs: new Map(), onWcCreated: null, timer: null, busy: new Set() };
+    const st = { wcs: new Map(), onWcCreated: null, timer: null, busy: new Set(), told: new Map() };
 
     const inject = wc => {
       if (!isClaudePage(wc)) return;
+      st.told.delete(wc);
       try { const p = wc.executeJavaScript(script, true); if (p && p.catch) p.catch(() => {}); } catch (e) {}
     };
 
@@ -38,6 +46,19 @@ module.exports = definePlugin({
       const payload = JSON.stringify({ plugins: list || [], ...themesNow(), error: err || null, answered: answered || null });
       const js = `(function(){ try { if (window.__ClaudePluginsV2 && window.__ClaudePluginsV2.render) window.__ClaudePluginsV2.render(${payload}); } catch (e) {} })()`;
       try { const p = wc.executeJavaScript(js, true); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+    };
+
+    // Each page hears once about every change in what Updates knows. While Updates is loaded anew the pages keep the last.
+    const tellUpdates = () => {
+      let now;
+      try { now = updatesPlugin().status(); } catch (e) { return; }
+      const js = `(function(){ try { window.__ClaudePluginsV2.updates(${JSON.stringify(now)}); return true; } catch (e) { return false; } })()`;
+      for (const wc of st.wcs.keys()) {
+        if (st.told.get(wc) === now.rev || !isClaudePage(wc)) continue;
+        st.told.set(wc, now.rev);
+        const again = () => { if (st.told.get(wc) === now.rev) st.told.delete(wc); };
+        try { wc.executeJavaScript(js, true).then(ok => { if (!ok) again(); }, again); } catch (e) { again(); }
+      }
     };
 
     const handleCommand = async (wc, cmd) => {
@@ -53,7 +74,14 @@ module.exports = definePlugin({
           const id = themesPlugin().save(cmd.id, cmd.theme);
           await host.setSetting('Themes', cmd.mode === 'light' ? 'light' : 'dark', id);
         }
+        if (cmd.type === 'updates') {
+          const updates = updatesPlugin();
+          if (cmd.what === 'page') { const url = updates.page(); if (url) ctx.electron.shell.openExternal(url); }
+          else if (['check', 'update', 'later'].includes(cmd.what)) await updates[cmd.what]();
+          return;
+        }
         if (cmd.type === 'set') {
+          if (cmd.enabled && !host._catalog().has(cmd.name)) await updatesPlugin().accept(cmd.name);
           list = await host.setEnabled(cmd.name, !!cmd.enabled);
         } else if (cmd.type === 'setting') {
           await host.setSetting(cmd.name, cmd.key, cmd.value);
@@ -89,7 +117,7 @@ module.exports = definePlugin({
       if (!wc || st.wcs.has(wc)) return;
       const onLoad = () => { if (active === st) inject(wc); };
       for (const ev of ['dom-ready', 'did-finish-load', 'did-navigate-in-page']) wc.on(ev, onLoad);
-      wc.once('destroyed', () => { st.wcs.delete(wc); st.busy.delete(wc); });
+      wc.once('destroyed', () => { st.wcs.delete(wc); st.busy.delete(wc); st.told.delete(wc); });
       st.wcs.set(wc, onLoad);
       inject(wc);
     };
@@ -100,6 +128,7 @@ module.exports = definePlugin({
     st.timer = setInterval(() => {
       if (active !== st) return;
       for (const wc of st.wcs.keys()) pollWc(wc);
+      tellUpdates();
     }, POLL_MS);
     if (st.timer.unref) st.timer.unref();
     active = st;
@@ -117,6 +146,7 @@ module.exports = definePlugin({
     }
     st.wcs.clear();
     st.busy.clear();
+    st.told.clear();
   },
   status() {
     return { pagesTracked: active ? active.wcs.size : 0, watching: !!active };
