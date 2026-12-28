@@ -360,8 +360,12 @@ func applyAsar() error {
 	return applyAsarAt(p)
 }
 
+func asarPermissionTargets(p asarPaths) []string {
+	return []string{p.res, filepath.Dir(p.exe), p.asar, p.exe}
+}
+
 func applyAsarAt(p asarPaths) error {
-	for _, target := range []string{p.res, p.asar, p.exe} {
+	for _, target := range asarPermissionTargets(p) {
 		if err := grantFile(target); err != nil {
 			return err
 		}
@@ -480,7 +484,7 @@ func restoreAsar() error {
 }
 
 func restoreAsarAt(p asarPaths) error {
-	for _, target := range []string{p.res, p.asar, p.exe} {
+	for _, target := range asarPermissionTargets(p) {
 		if err := grantFile(target); err != nil {
 			return err
 		}

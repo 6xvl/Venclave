@@ -33,4 +33,5 @@ try { windres venclave.rc -O coff -o rsrc_windows_amd64.syso } finally { Pop-Loc
 if ($LASTEXITCODE -ne 0) { throw 'icon build failed' }
 go -C $here build -ldflags '-s -w -H windowsgui' -o (Join-Path $here 'VenclaveInstaller.exe') .
 if ($LASTEXITCODE -ne 0) { throw 'installer build failed' }
+Remove-Item -LiteralPath (Join-Path $here 'rsrc_windows_amd64.syso') -Force
 Write-Output "built $(Join-Path $here 'VenclaveInstaller.exe')"
