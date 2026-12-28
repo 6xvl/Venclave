@@ -4,7 +4,7 @@ const http = require('node:http');
 const { randomBytes } = require('node:crypto');
 const { definePlugin } = require('../_api');
 const { choose, sizes, jobs, defaults } = require('./choose');
-const { wallet, reader, claude, unloadedPlan, codex, codexLimits, loaded, gpu, gpuReady } = require('./limits');
+const { wallet, reader, claude, planReader, codex, codexLimits, loaded, gpu, gpuReady } = require('./limits');
 
 const { attach, inventory } = require('./engine');
 
@@ -21,12 +21,11 @@ function providersEnabled(userDir) {
   catch { return false; }
 }
 
-function sources(modules, providers, home, load) {
+function sources(findPlan, providers, home) {
   const has = id => providers().find(p => p.id === id);
-  let search;   // one search, also when it takes longer than an answer may
   return {
     claude: async () => {
-      const windows = await claude(modules, () => search ??= unloadedPlan(modules, load).finally(() => { search = null; }));
+      const windows = await claude(findPlan);
       return { windows, ready: windows.some(w => w.label === '5-hour limit' || w.label === 'Weekly · all models'), why: windows.length ? 'desktop plan' : 'unknown' };
     },
     codex: async signal => {
@@ -75,13 +74,14 @@ module.exports = Object.assign(definePlugin({
     const providers = () => inventory(home).filter(p => p.id !== 'deepseek' || providersEnabled(ctx.userDir));
     const app = process.mainModule;
     const modules = ctx.modules || app?.require('module')._cache || {};
-    const read = reader(sources(modules, providers, home, file => app.require(file)));
+    const findPlan = planReader(modules, file => app.require(file));
+    const read = reader(sources(findPlan, providers, home));
     const token = randomBytes(32).toString('hex');
     const server = state.server = http.createServer(async (req, res) => {
       if (req.method !== 'POST' || req.headers.authorization !== `Bearer ${token}`) { res.writeHead(404).end(); return; }
       try {
         const url = new URL(req.url, 'http://127.0.0.1');
-        if (url.pathname === '/ready') { res.writeHead(204).end(); return; }
+        if (url.pathname === '/ready') { res.writeHead(204).end(); findPlan().catch(() => {}); return; }   // a chat opens: found before its first question
         if (url.pathname !== '/route') { res.writeHead(404).end(); return; }
         res.end(await advise(url.searchParams.get('size'), url.searchParams.get('job'), read, shares, providers));
       } catch { res.writeHead(503).end(); }
