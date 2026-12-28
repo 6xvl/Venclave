@@ -5,12 +5,34 @@ const { definePlugin } = require('../_api');
 
 let active = null;
 
+function requestUrl(input) {
+  if (typeof input === 'string') return input;
+  if (input && typeof input === 'object') {
+    if (typeof input.url === 'string') return input.url;
+    if (typeof input.href === 'string') return input.href;
+  }
+  return String(input || '');
+}
+
+function safeUrl(input) {
+  const raw = requestUrl(input);
+  try {
+    const parsed = new URL(raw);
+    const pathname = parsed.pathname.split('/').map((part) => /^[A-Za-z0-9_-]{24,}$/.test(part) ? '[redacted]' : part).join('/');
+    return parsed.origin + pathname;
+  } catch (e) {
+    return raw.split(/[?#]/, 1)[0];
+  }
+}
+
 function appendLog(file, event) {
   try {
+    const safe = { ...event };
+    if (typeof safe.url === 'string') safe.url = safeUrl(safe.url);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const stat = fs.statSync(file, { throwIfNoEntry: false });
     if (stat && stat.size > 16 * 1024 * 1024) fs.truncateSync(file, 0);
-    fs.appendFileSync(file, JSON.stringify(event) + '\n', 'utf8');
+    fs.appendFileSync(file, JSON.stringify(safe) + '\n', 'utf8');
   } catch (e) {}
 }
 
@@ -30,7 +52,7 @@ module.exports = definePlugin({
     const log = (event) => appendLog(file, event);
     const wrapped = async function fetch(input, init) {
       const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-      const url = String(typeof input === 'string' ? input : (input && input.url) || '');
+      const url = requestUrl(input);
       const started = Date.now();
       try {
         const response = await original.apply(this, arguments);

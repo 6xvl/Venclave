@@ -50,12 +50,25 @@ const givenBack = () => !flags.essential && !flags.nonessential && upload && sen
       fetchCalls = 0;
       const blocked = await electron.net.fetch('https://claude.ai/device_check_token', { method: 'POST' });
       assert.equal(blocked.status, 403); assert.equal(fetchCalls, 0);
+      const blockedObject = await electron.net.fetch(new URL('https://claude.ai/device_check_token?x=1'));
+      assert.equal(blockedObject.status, 403); assert.equal(fetchCalls, 0);
       const allowed = await electron.net.fetch('https://example.com/ok');
       assert.equal(allowed.status, 200); assert.equal(fetchCalls, 1);
     },
     async 'a normal stop gives everything back, also after restarts'() {
       opened.length = 0; await stop();
       assert(givenBack()); assert.equal(electron.net.fetch, baseFetch); assert(opened.includes('rum'));
+    },
+    async 'stop releases the block even when another wrapper is outside it'() {
+      await host.sync(); await nap();
+      const inner = electron.net.fetch;
+      const outer = (...args) => inner(...args);
+      electron.net.fetch = outer;
+      fetchCalls = 0;
+      await stop();
+      const result = await electron.net.fetch('https://claude.ai/device_check_token');
+      assert.equal(result.status, 200); assert.equal(fetchCalls, 1);
+      electron.net.fetch = baseFetch;
     },
     async 'a second start'() {
       await host.sync(); assert(off()); assert.notEqual(electron.net.fetch, baseFetch);

@@ -36,16 +36,20 @@ function blockPrivacyRequests(ctx) {
   const net = ctx.electron && ctx.electron.net;
   if (!net || typeof net.fetch !== 'function') return null;
   const original = net.fetch;
+  let blocking = true;
   const wrapped = function fetch(input, init) {
-    const url = typeof input === 'string' ? input : (input && input.url) || '';
-    if (/device[_-]?check/i.test(url)) {
-      try {
-        if (typeof globalThis.__venclaveNetworkLog === 'function') {
-          globalThis.__venclaveNetworkLog({ method: String((init && init.method) || (input && input.method) || 'POST').toUpperCase(), url, status: 403, blocked: true });
-        }
-      } catch (e) {}
-      if (typeof Response === 'function') return Promise.resolve(new Response('', { status: 403, statusText: 'Blocked' }));
-      return Promise.reject(new Error('Venclave: request blocked'));
+    if (blocking) {
+      const url = typeof input === 'string' ? input
+        : (input && (input.url || input.href)) || String(input || '');
+      if (/device[_-]?check/i.test(url)) {
+        try {
+          if (typeof globalThis.__venclaveNetworkLog === 'function') {
+            globalThis.__venclaveNetworkLog({ method: String((init && init.method) || (input && input.method) || 'POST').toUpperCase(), url, status: 403, blocked: true });
+          }
+        } catch (e) {}
+        if (typeof Response === 'function') return Promise.resolve(new Response('', { status: 403, statusText: 'Blocked' }));
+        return Promise.reject(new Error('Venclave: request blocked'));
+      }
     }
     return original.apply(this, arguments);
   };
@@ -56,6 +60,7 @@ function blockPrivacyRequests(ctx) {
     return null;
   }
   return () => {
+    blocking = false;
     try { if (net.fetch === wrapped) net.fetch = original; } catch (e) {}
   };
 }
@@ -175,7 +180,7 @@ module.exports = definePlugin({
       ctx.log('cfgflags enable failed: ' + e.message);
     }
 
-    ctx.log('enabled; privacy requests blocked');
+    ctx.log(st.blockRestore ? 'enabled; privacy requests blocked' : 'enabled; privacy request block unavailable');
   },
   async stop(ctx) {
     if (!active) return;
