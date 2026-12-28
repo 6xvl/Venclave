@@ -342,5 +342,6 @@ Undo (off by default): `undo({back, apply, redo})` previews checkpointed edits i
 
 Off by default. Enable alongside Providers, then open a new chat; Opus stays in charge.
 `who_should_do_it` checks usage on demand and recommends a helper and task size. Shares are weights, not probabilities.
+Small work stays in the chat, because a handoff costs more than a few steps. Reviews always go to a helper, and small work does too once Claude's usage reaches the `orchestrate` setting.
 Qwen is only suggested for large reads with spare GPU capacity; DeepSeek shows its wallet by currency and is suggested only with an available positive balance, fresh subscription limits, and a share above zero.
 At 80% Claude and 90% Codex usage, SmartRouter advises waiting, regardless of your settings.

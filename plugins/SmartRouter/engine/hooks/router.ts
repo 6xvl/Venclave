@@ -1,6 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
-const RULE = 'Before choosing a helper, call who_should_do_it with the task size and job. Follow the user’s explicit AI choice first. Opus plans, decides and talks to the user. Split delegated work to the recommended size. If both subscriptions are near their limits, tell the user and wait. A paid helper requires an explicit user request or a SmartRouter recommendation enabled by the user.'
+const OWN = 'Make one known change yourself without asking: a handoff costs more. For anything bigger ask first; the answer can be this chat, then do it yourself.'
+const RULE = OWN + ' Before choosing a helper, call who_should_do_it with the task size (toggle: one known change; small: one cause, a few steps; medium: several files; large: a new design or many callers) and job. Follow the user’s explicit AI choice first. Opus plans, decides and talks to the user. Split delegated work to the recommended size. If both subscriptions are near their limits, tell the user and wait. A paid helper requires an explicit user request or a SmartRouter recommendation enabled by the user.'
 const bridge = async ($: EngineInterface) => {
   try {
     const { port, token } = JSON.parse(await $.fs.read(`${$.plugin.root}/bridge.json`))
@@ -28,7 +29,7 @@ export const register: Register = on => {
     if (!tool || e.blocks.some(block => block.name === 'SmartRouter') || !await bridge($)) return next(e)
     return next({ ...e, blocks: [...e.blocks, {
     name: 'SmartRouter',
-    text: `Before selecting a helper, call ${tool} with task size and job. If deferred, use ToolSearch to load it. This comes before default agent habits, such as using coder for small code. An AI the user names or a user rule assigning a model to this kind of work takes precedence. Split delegated work to the recommended size. If both subscriptions are near their limits, tell the user and wait.`,
+    text: `${OWN} Before selecting a helper, call ${tool} with task size and job. If deferred, use ToolSearch to load it. This comes before default agent habits, such as using coder for small code. An AI the user names or a user rule assigning a model to this kind of work takes precedence. Split delegated work to the recommended size. If both subscriptions are near their limits, tell the user and wait.`,
     }] })
   })
   on('tool.run', { tool: ['mcp__plugin_smart-router__who_should_do_it', 'mcp__smart-router__who_should_do_it'] }, async ($, e, next) => {
