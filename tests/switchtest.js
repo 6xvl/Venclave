@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { open, plain } = require('../plugins/Providers/router');
+const { open, plain, views } = require('../plugins/Providers/router');
 const { tokens } = require('../plugins/Providers/view');
 const { look } = require('../plugins/Providers');
 const user = content => ({ role: 'user', content });
@@ -125,7 +125,137 @@ async function run() {
     const tiny = { ...fits, model: 'wide', max_tokens: 393216, messages: [user('hi')] };
     await post(tiny);
     assert.equal(JSON.parse(sent.at(-1)).max_tokens, 393216, 'what fits is not made smaller');
+    provider.rooms.small = 32000;
+    const spoken = { model:'small', max_tokens:1024, messages:[user('voice'), {role:'assistant',content:'yes'}, user('again')] };
+    for (const model of ['small','claude-haiku']) {
+      assert.equal((await post({ ...spoken, model })).status, 200);
+      assert.equal(sent.at(-1), JSON.stringify({ ...spoken, model:'dir/small.gguf' }));
+    }
+    const overflow = { ...request, max_tokens:32000, messages:[user('first'),
+      { role:'assistant',content:'old '.repeat(50000) },user('newest')] };
+    assert.equal((await post(overflow)).status,200);
+    const packed = JSON.parse(sent.at(-1));
+    assert.match(sent.at(-1),/Earlier chat data/);
+    assert.equal(packed.max_tokens,8000);
+    assert.ok(tokens(packed)+packed.max_tokens <= 32000);
+    assert.equal((await (await post(overflow,true)).json()).input_tokens,tokens(packed));
+    const inline = { ...overflow, messages: [user('start'), { role:'assistant', content:'A'.repeat(55000) }, user('end')] };
+    const beforeFailure = sent.length;
+    const compacter = require('../plugins/Providers/brief'), saved = compacter.brief;
+    try {
+      compacter.brief = () => { throw new Error('internal'); };
+      assert.match((await (await post(inline)).json()).error.message,/Could not prepare/);
+      compacter.brief = () => 'large '.repeat(50000);
+      assert.match((await (await post(inline)).json()).error.message,/more room/);
+      assert.equal(sent.length,beforeFailure);
+    } finally { compacter.brief = saved; }
+    await workerCases(provider);
     console.log('switchtest passed');
   } finally { router.close(); }
 }
 server.listen(0, '127.0.0.1', () => run().finally(() => server.close()));
+
+async function workerCases(provider) {
+  const threads = require('node:worker_threads'), Real = threads.Worker, later = global.setTimeout;
+  let mode, started = 0, terminated = 0, transferred = 0, idle, began;
+  threads.Worker = class extends Real {
+    constructor(...args) { super(...args); started++; }
+    terminate() { terminated++; return super.terminate(); }
+    postMessage(job, list) {
+      if (job.raw) {
+        assert.ok(job.raw instanceof ArrayBuffer && list[0] === job.raw);
+        if (mode === 'die') return this.terminate();
+        if (mode === 'throw') throw new Error('worker fault');
+        if (mode === 'hang') { began?.(); return; }
+      }
+      super.postMessage(job, list);
+      if (job.raw) { assert.equal(job.raw.byteLength, 0); transferred++; }
+    }
+  };
+  const deadlines = [];
+  let expire, submitted;
+  global.setTimeout = (fn, ms, ...args) => {
+    if (mode === 'hang' && ms === 15000) { deadlines.push(fn); submitted?.(); }
+    if (mode === 'hang' && ms === 5000) expire = fn;
+    if (ms === 180000) idle = fn;
+    return later(fn, ms === 5000 && mode === 'hang' ? 150 : ms === 15000 && mode === 'hang' ? 700 : ms, ...args);
+  };
+  const r = await open({ test: provider }, null, {}, () => {}), env = r.env('test', 'small');
+  const send = (text, chat, signal, large = true) => fetch(env.ANTHROPIC_BASE_URL + '/v1/messages', {
+    method:'POST', signal, headers: { authorization:'Bearer ' + env.ANTHROPIC_AUTH_TOKEN, 'x-claude-code-session-id':chat },
+    body:JSON.stringify({ ...request, metadata:large ? 'x'.repeat(90000) : '', messages:[user(text)] }),
+  });
+  try {
+    await send('inline','a',undefined,false);
+    assert.equal(started,0);
+    await Promise.all([send('first','a'),send('other','b'),send('second','a',undefined,false)]);
+    assert.equal(started,1);
+    assert.equal(transferred,2);
+    const recent = sent.slice(-3).map(x => JSON.parse(x).messages[0].content);
+    assert.ok(recent.includes('other') && recent.indexOf('first') < recent.indexOf('second'));
+    assert.equal(sent.at(-3),JSON.stringify({ ...request, model:'dir/small.gguf', messages:[user(recent[0])] }));
+    idle();
+    assert.equal(terminated,1);
+    for (mode of ['die','throw','hang']) {
+      const n = sent.length, answer = await send('blocked','a');
+      assert.equal(answer.status,400);
+      if (mode === 'hang') assert.match((await answer.clone().json()).error.message,/\b5 seconds/);
+      assert.match((await answer.json()).error.message,/Nothing was sent/);
+      assert.equal(sent.length,n);
+    }
+    {
+      const small = views(100), signal = new AbortController().signal, options = () => ({}), left = [];
+      const put = bytes => { const job = small.submit(new ArrayBuffer(bytes), options, signal); left.push(job.catch(e => e)); return job; };
+      put(500); put(500); // one runs, and one may always wait, however big
+      await assert.rejects(put(1), { status: 429 });
+      small.close();
+      await Promise.all(left);
+    }
+    deadlines.length = 0;
+    async function enqueue(chat, signal) {
+      const ready = new Promise(resolve => { submitted = resolve; });
+      const response = send(chat,chat,signal);
+      await ready;
+      return { response };
+    }
+    const blocked = await enqueue('stall');
+    const waitingController = new AbortController();
+    const dropped = await enqueue('drop',waitingController.signal);
+    const late = await enqueue('late');
+    const next = await enqueue('next');
+    const last = await enqueue('last');
+    const helpers = [];
+    for (let i = 0; i < 28; i++) helpers.push(await enqueue(`helper ${i}`));
+    assert.equal((await send('full','full')).status,429);
+    waitingController.abort();
+    await assert.rejects(dropped.response,{name:'AbortError'});
+    deadlines[2]();
+    assert.match((await (await late.response).json()).error.message,/15 seconds/);
+    const saved = await enqueue('saved');
+    const extra = await enqueue('extra');
+    mode = null;
+    expire();
+    assert.match((await (await blocked.response).json()).error.message,/5 seconds/);
+    for (const job of [next,last,...helpers,saved,extra]) assert.equal((await job.response).status,200);
+    assert.deepEqual(sent.slice(-32).map(s=>JSON.parse(s).messages[0].content),['next','last',...helpers.map((_,i)=>`helper ${i}`),'saved','extra']);
+    mode = 'hang';
+    const controller = new AbortController(), n = sent.length;
+    const waiting = new Promise(resolve => { began = resolve; });
+    const pending = send('cancelled','a',controller.signal);
+    await waiting;
+    const recovery = await enqueue('recovered');
+    mode = null;
+    controller.abort();
+    await assert.rejects(pending, {name:'AbortError'});
+    mode = null;
+    assert.equal((await recovery.response).status,200);
+    assert.equal(sent.length,n+1);
+    assert.equal(JSON.parse(sent.at(-1)).messages[0].content,'recovered');
+  } finally {
+    const n = terminated;
+    r.close();
+    threads.Worker = Real;
+    global.setTimeout = later;
+    assert.equal(terminated,n+1);
+  }
+}
