@@ -22,13 +22,14 @@ const snoozed = rules.put(chat(), {}, 'snooze', T, T + HOUR);
 assert.equal(after(chat({ works: true, starred: true }), {}, T + 1), 'Working');
 assert.equal(after(chat({ works: true }), snoozed, T + 1), 'Working');
 assert.equal(after(chat({ unread: true, at: T + 5 }), snoozed, T + 9), 'Snoozed', 'an answer waits');
-assert.equal(after(chat({ unread: true, failed: true, at: T + 5 }), snoozed, T + 9), 'Inbox', 'a failure does not');
-assert.equal(after(asking, snoozed, T + 9), 'Inbox');
+assert.equal(after(chat({ unread: true, failed: true, at: T + 5 }), snoozed, T + 9), 'Needs you', 'a failure does not');
+assert.equal(after(asking, snoozed, T + 9), 'Needs you');
+assert.equal(after(chat({ asks: true, starred: true }), {}, T), 'Needs you', 'also when it is pinned');
 assert.equal(after(chat(), snoozed, T + HOUR), 'Inbox');
 let quiet = rules.put(asking, {}, 'snooze', T, T + HOUR);
 assert.equal(after(asking, quiet, T + 9), 'Snoozed', 'it asked before');
 quiet = rules.live(chat(), quiet, T + 9);
-assert.equal(after(asking, quiet, T + 10), 'Inbox', 'a new question');
+assert.equal(after(asking, quiet, T + 10), 'Needs you', 'a new question');
 assert.equal(rules.put(chat(), {}, 'snooze', T, T - 1).snoozed, undefined);
 assert.equal(after(chat(), {}, T + 8 * DAY), 'Settled', 'nobody touched it for a week');
 assert.equal(after(chat({ starred: true }), {}, T + 8 * DAY), 'Pinned');
@@ -37,6 +38,8 @@ assert.equal(after(chat(), rules.put(chat(), {}, 'return', T + 8 * DAY), T + 9 *
 const order = (shelf, all, mine = {}) => rules.sort(shelf, all, id => mine[id] || {}).map(c => c.id).join('');
 assert.equal(order('Working', [chat({ id: 'l', at: T + 900, began: T }), chat({ id: 'f', at: T + 60, began: T + 50 })]), 'fl');
 assert.equal(order('Inbox', [chat({ id: 'x' }), chat({ id: 'y', at: T - 9 })], { y: { back: T + 1 } }), 'yx');
+assert.equal(order('Inbox', [chat({ id: 'r' }), chat({ id: 'n', at: T - 9, unread: true })]), 'nr', 'what is new comes before what was read');
+assert.equal(order('Needs you', [chat({ id: 'f', unread: true, failed: true }), chat({ id: 'q', at: T - 9, asks: true })]), 'qf', 'a question before a failure');
 assert.equal(order('Settled', [chat({ id: 'x' }), chat({ id: 'y', at: T - 9 })], { y: { settled: T + 1 } }), 'yx');
 assert.equal(order('Snoozed', [chat({ id: 'x' }), chat({ id: 'y' })], { x: { snoozed: T + 9 }, y: { snoozed: T + 1 } }), 'yx');
 assert.equal(rules.live(chat(), { pinned: true, touched: T - 80 * DAY }, T).touched, T, 'what is still there is not forgotten');
@@ -102,12 +105,14 @@ const html = `<!doctype html><html class="cds-root" data-mode="dark"><meta chars
   const ctx = { modules: { fixture: { exports: { claudeCodeSessionManager: manager } } }, pluginDir: DIR, venclave: { get: async k => saved[k] ? JSON.parse(saved[k]) : null, set: async (k, v) => { saved[k] = JSON.stringify(v); } }, electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
   const now = Date.now(), min = 60000;
   const one = (id, title, ago, more = {}, cwd = 'E:\\Projects\\Venclave') => ({ ref: { kind: 'code', id }, title, updatedAtMs: now - ago, isRunning: false, pendingPermissions: 0, liveStatus: 'idle', hasError: false, isUnread: false, isStarred: false, source: { kind: 'code', data: { cwd } }, ...more });
-  let all = [one('p', 'Release checklist', 50 * min, { isStarred: true }), one('q', 'Fix the login page', 2 * min, { isRunning: true, liveStatus: 'awaiting', pendingPermissions: 1 }),
-    one('d', 'Write the inbox plugin', 9 * min, { isUnread: true }), one('f', 'Build fails on Windows', 40 * min, { isUnread: true, hasError: true }, 'E:\\Projects\\Storage'),
-    one('w', 'Port the parser', min, { isRunning: true, liveStatus: 'running' }), one('i', 'Clean up the settings file', 3 * HOUR, {}, 'C:\\x\\scratch-2026-12-25-445edc'), one('o', 'An old idea', 9 * DAY),
+  const says = (cwd, postTurnSummary, more) => ({ source: { kind: 'code', data: { cwd, postTurnSummary, ...more } } }), scratch = 'C:\\x\\scratch-2026-12-25-445edc';
+  let all = [one('p', 'Release checklist', 50 * min, { isStarred: true, ...says('E:\\Projects\\Venclave', { status_detail: 'Version 0.1.7 is ready to check' }) }), one('q', 'Fix the login page', 2 * min, { isUnread: true, ...says(scratch, { status_category: 'need_input', status_detail: 'old', needs_action: 'Allow the test server' }) }),
+    one('d', 'Write the inbox plugin', 9 * min, { isUnread: true, ...says(scratch, { status_detail: 'Rows are aligned\n and tested' }) }), one('f', 'Build fails on Windows', 40 * min, { isUnread: true, hasError: true }, 'E:\\Projects\\Storage'),
+    one('w', 'Port the parser', min, { isRunning: true, liveStatus: 'running', ...says('C:\\x', { status_detail: 'from the turn before' }, { repoInfo: { name: 'No folder' } }) }), one('i', 'Clean up the settings file', 3 * HOUR, { createdAtMs: Date.UTC(2026, 11, 3, 12) }, scratch), one('o', 'An old idea', 9 * DAY),
     one('n', 'Never began', 229 * DAY, { isRunning: true, liveStatus: 'running' })];
   const show = async chats => { all = chats; await ev(`show(${JSON.stringify(chats)})`); await nap(300); };
-  const change = (id, more) => show(all.map(c => c.ref.id === id ? { ...c, ...more } : c));
+  const swap = (id, more) => show(all.map(c => c.ref.id === id ? { ...c, ...more } : c));
+  const change = async (id, more) => { await over('#nav'); await swap(id, more); };   // with the mouse away from the list
   const list = () => ev(`[...document.querySelectorAll('#venclave-inbox .i-head,#venclave-inbox .i-chat')].map(e=>e.dataset.shelf?e.dataset.shelf+e.lastChild.textContent:e.dataset.chat+(e.sign.textContent&&':'+e.sign.textContent))`);
   const until = async (what, f) => { for (let i = 0; i < 60; i++) { if (await f()) return; await nap(100); } throw new Error('waited too long for ' + what); };
   let plugin = require(DIR);
@@ -115,7 +120,7 @@ const html = `<!doctype html><html class="cds-root" data-mode="dark"><meta chars
     await show(all);
     await plugin.start(ctx); await until('the inbox', async () => (await list()).length);
     await nap(200);
-    assert.deepEqual(await list(), ['Pinned1', 'p', 'Working1', 'w:Working', 'Inbox4', 'q:Needs you', 'd:Completed', 'f:Failed', 'i', 'Settled2'], 'a chat that never began does not work');
+    assert.deepEqual(await list(), ['Needs you2', 'q:Needs you', 'f:Failed', 'Working1', 'w:Working', 'Pinned1', 'p', 'Inbox2', 'd:Completed', 'i', 'Settled2'], 'a chat that never began does not work');
     manager.restartLosesWorkKind = c => c.work;
     manager.sessionLosableWork = { localWorkKind: c => c.local };
     manager.permissionBroker = { hasPendingFor: id => id === 'f' };
@@ -145,7 +150,20 @@ const html = `<!doctype html><html class="cds-root" data-mode="dark"><meta chars
     delete manager.restartLosesWorkKind;
     await until('standalone sidebar fallback', async () => { const rows = await list(); return rows.includes('Working1') && rows.includes('i'); });
 
-    assert.deepEqual(await ev(`[getComputedStyle(document.getElementById('recents')).display,document.querySelector('[data-chat=i] .i-more').textContent,document.getElementById('nav').offsetHeight>0]`), ['none', 'No folder', true]);
+    assert.deepEqual(await ev(`[getComputedStyle(document.getElementById('recents')).display,document.getElementById('nav').offsetHeight>0]`), ['none', true]);
+    // Line two: the folder and where the chat stands, what it needs when it asks, nothing old while it works, and never empty.
+    const second = await ev(`Object.fromEntries([...document.querySelectorAll('.i-chat')].map(r => [r.dataset.chat, r.querySelector('.i-sign').textContent + '|' + r.querySelector('.i-says').textContent]))`);
+    assert.match(second.i, /^\|Started .*3/); delete second.i;
+    assert.deepEqual(second, { p: '|Venclave · Version 0.1.7 is ready to check', w: 'Working|', q: 'Needs you|Allow the test server', d: 'Completed|Rows are aligned and tested', f: 'Failed|Storage' });
+    const line = () => ev(`document.querySelector('[data-chat=q] .i-more').textContent`), first = all.find(c => c.ref.id === 'q');
+    // It asks in the middle of a turn: what it wanted after the last one is answered. A summary of another shape is left out.
+    await swap('q', { isUnread: false, isRunning: true, liveStatus: 'awaiting', pendingPermissions: 1 }); assert.equal(await line(), 'Needs you');
+    await swap('q', { isUnread: true, isRunning: false, liveStatus: 'idle', pendingPermissions: 0, createdAtMs: Date.UTC(2026, 11, 3, 12), ...says(scratch, { status_category: 'done', status_detail: 7, needs_action: {} }) });
+    await until('the end of its turn', async () => /^CompletedStarted .*3/.test(await line()));
+    await swap('q', first); assert.equal(await line(), 'Needs youAllow the test server');
+    // One height, and everything on the two lines begins and ends at the same place.
+    assert.deepEqual(await ev(`(() => { const all = [...document.querySelectorAll('.i-chat')], of = f => new Set(all.map(r => Math.round(f(r)))).size, box = e => e.getBoundingClientRect();
+      return [of(r => r.offsetHeight), of(r => box(r.querySelector('.i-when')).right), of(r => box(r.querySelector('.i-name')).left), of(r => box(r.querySelector('.i-more')).left), of(r => box(r.querySelector('.i-models')).left), all.every(r => r.querySelector('.i-models').firstChild)]; })()`), [1, 1, 1, 1, 1, true]);
     const size = () => ev(`[document.querySelector('[data-chat=i]').offsetHeight,document.querySelector('[data-chat=i] .i-name').offsetWidth]`);
     const baseline = await size();
     sessions.set('w', { model: 'claude-opus-5' });
@@ -177,10 +195,10 @@ const html = `<!doctype html><html class="cds-root" data-mode="dark"><meta chars
     const entries = brands.map(k => ({ key: k, name: k, model: k + '-test' }));
     for (const count of [1, 2, 5]) {
       await ev(`__VenclaveInbox.models(${JSON.stringify({i: entries.slice(0, count), d: entries.slice(1, 3), p: entries.slice(2, 3), q: [{ key: 'claude', name: 'Claude', model: 'claude-opus-5' }], w: entries.slice(0, 1), f: entries.slice(1, 2)})},${JSON.stringify(logos)})`);
-      await until('model logos', async () => (await ev(`document.querySelector('[data-chat=i] .i-models').children.length`)) === (count === 5 ? 4 : count));
+      await until('model logos', async () => (await ev(`document.querySelector('[data-chat=i] .i-models').textContent + document.querySelector('[data-chat=i] .i-models').children.length`)) === (count > 1 ? count + '2' : '1'));
       assert.deepEqual(await size(), baseline);
     }
-    assert.deepEqual(await ev(`(()=>{let s=document.querySelector('[data-chat=i] .i-models');return [s.textContent,s.title,s.getAttribute('aria-label')]})()`), ['+2', 'codex (codex-test), deepseek, qwen, ollama, fixture', 'codex (codex-test), deepseek, qwen, ollama, fixture']);
+    assert.deepEqual(await ev(`(()=>{let s=document.querySelector('[data-chat=i] .i-models');return [s.textContent,s.title,s.getAttribute('aria-label')]})()`), ['5', 'codex (codex-test), deepseek, qwen, ollama, fixture', 'codex (codex-test), deepseek, qwen, ollama, fixture']);
     await shot('dark');
     unregister();
     await ev(`document.documentElement.dataset.mode='light';document.documentElement.style.cssText='--cds-surface-0:#f7f6f2;--cds-surface-1:#fff;--cds-text-primary:#282622;--cds-text-secondary:#605c56;--cds-fill-secondary:#ddd9d2;--cds-fill-ghost-hover:#eae7df;--cds-fill-ghost-selected:#dfdcd3'`);
@@ -190,17 +208,27 @@ const html = `<!doctype html><html class="cds-root" data-mode="dark"><meta chars
     await nap(150);
     await over('[data-chat=d]'); await shot('claude-inbox');
 
+    // While the mouse moves over the list nothing changes its place, only what it says. A moment later, or once the mouse is gone, it does.
+    const calm = await list();
+    await over('[data-chat=i]'); await swap('i', { isUnread: true, hasError: true });
+    assert.deepEqual((await list()).map(x => x.split(':')[0]).filter(x => x.length === 1), calm.map(x => x.split(':')[0]).filter(x => x.length === 1));
+    await until('its new place', async () => (await list()).indexOf('i:Failed') === 2 || (await list()).indexOf('i:Failed') === 3);
+    await over('[data-chat=q]'); await swap('i', { isUnread: false, hasError: false });
+    assert((await list()).indexOf('i') < 4, 'it waits');
+    await over('#nav'); await nap(250);
+    assert((await list()).indexOf('i') > 6, 'the mouse is gone');
+
     // Opened the way Claude does it.
     await click('[data-chat=d] .i-open');
     assert.deepEqual(await ev('opened'), ['code d true']);
     // React shows the other version now: read again, not the old one.
     await change('d', { isUnread: false });
-    assert.equal((await list())[6], 'd');
+    assert.equal((await list())[8], 'd');
     await nap(2600);   // nothing changed for longer than the pause
     await change('w', { isRunning: false, liveStatus: 'idle', isUnread: true, updatedAtMs: Date.now() });
     assert((await list()).includes('w:Working'), 'a moment between two turns is still work');
     await until('the end of its work', async () => (await list()).includes('w:Completed'));
-    assert.deepEqual((await list()).slice(2, 5), ['Inbox5', 'q:Needs you', 'w:Completed']);
+    assert.deepEqual((await list()).slice(3, 7), ['Pinned1', 'p', 'Inbox3', 'w:Completed']);
 
     // It goes on by itself after its turn: that is work, too.
     const data = all.find(c => c.ref.id === 'w').source;
@@ -224,7 +252,7 @@ const html = `<!doctype html><html class="cds-root" data-mode="dark"><meta chars
     await click('[data-shelf=Settled]');
     assert.deepEqual((await list()).slice(-3), ['d', 'o', 'n']);
     await change('d', { isRunning: true, liveStatus: 'running', updatedAtMs: Date.now() });
-    assert.deepEqual((await list()).slice(2, 5), ['Working1', 'd:Working', 'Inbox4']);
+    assert.deepEqual((await list()).slice(3, 5), ['Working1', 'd:Working']);
     assert.deepEqual((await list()).slice(-3), ['Settled2', 'o', 'n']);
 
     // Snoozed from the menu, with the keyboard; Escape only closes it and says nothing to Claude.
@@ -245,7 +273,7 @@ const html = `<!doctype html><html class="cds-root" data-mode="dark"><meta chars
     // The right click has everything.
     await click('[data-chat=i]', 'right'); await shot('claude-inbox-menu');
     await ev(`[...document.querySelectorAll('#venclave-inbox-menu button')].find(b=>b.textContent==='Pin').click()`); await nap(100);
-    assert.deepEqual((await list()).slice(0, 3), ['Pinned2', 'i:Back', 'p']);
+    assert.deepEqual((await list()).filter(x => /^(Pinned|i|p$)/.test(x)), ['Pinned2', 'i:Back', 'p']);
 
     // What was done is kept, also when the plugin starts again, and a time that is over brings a chat back.
     await until('the file', async () => saved.inbox && JSON.parse(saved.inbox).chats.i.pinned);

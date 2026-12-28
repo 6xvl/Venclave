@@ -1,8 +1,9 @@
-// Where a chat is in the inbox. The harness has the same rules in harness/src/schema/inbox.rs.
+// Where a chat is in the inbox: first what waits for the user, then what works, then the rest. The harness has its own
+// rules in harness/src/schema/inbox.rs, without 'Needs you' as a shelf.
 // `chat` is what Claude's sidebar knows now, `mine` what was done with it here: { pinned, settled, snoozed, back, quiet }.
 var InboxRules = (function () {
   var DAY = 24 * 60 * 60 * 1000, STALE = 7 * DAY;   // nobody touched it for this long: it is put away
-  var SHELVES = ['Pinned', 'Working', 'Inbox', 'Snoozed', 'Settled'];
+  var SHELVES = ['Needs you', 'Working', 'Pinned', 'Inbox', 'Snoozed', 'Settled'];
 
   function sign(chat, mine) {
     if (chat.asks) return 'asks';
@@ -17,9 +18,13 @@ var InboxRules = (function () {
     if (shelf === 'Settled') return mine.settled || chat.at;
     return shelf === 'Snoozed' ? mine.snoozed : moved(chat, mine);
   }
+  function pinned(chat, mine) { return mine.pinned === undefined ? chat.starred : !!mine.pinned; }
+  // Who comes first on a shelf, whatever the time: a question before a failure, what is new before what was read.
+  var WEIGHT = { asks: 3, failed: 2, done: 1, back: 1 };
+  function weight(shelf, chat, mine) { return shelf === 'Needs you' || shelf === 'Inbox' ? WEIGHT[sign(chat, mine)] || 0 : 0; }
   function sort(shelf, chats, mineOf) {
     var at = function (c) { var m = mineOf(c.id); return shelf === 'Pinned' ? m.placed || c.made || 0 : shelf === 'Snoozed' ? -m.snoozed : time(c, m, shelf); };
-    return chats.sort(function (a, b) { return (shelf === 'Inbox' ? Number(!!b.asks) - Number(!!a.asks) : 0) || at(b) - at(a) || (a.id < b.id ? -1 : 1); });
+    return chats.sort(function (a, b) { return weight(shelf, b, mineOf(b.id)) - weight(shelf, a, mineOf(a.id)) || at(b) - at(a) || (a.id < b.id ? -1 : 1); });
   }
   function status(native, chat, fresh) {
     var works = native?.works ?? (chat.works && fresh);
@@ -30,7 +35,8 @@ var InboxRules = (function () {
     if (chat.works && !chat.asks) return 'Working';
     if (mine.snoozed) return 'Snoozed';
     if (mine.settled) return 'Settled';
-    if (mine.pinned === undefined ? chat.starred : mine.pinned) return 'Pinned';
+    if (chat.asks || chat.unread && chat.failed) return 'Needs you';
+    if (pinned(chat, mine)) return 'Pinned';
     return !sign(chat, mine) && now - Math.max(moved(chat, mine), mine.used || 0) > STALE ? 'Settled' : 'Inbox';
   }
 
@@ -68,6 +74,6 @@ var InboxRules = (function () {
     var m = Math.max(0, Math.floor((now - then) / 60000));
     return m < 1 ? 'now' : m < 60 ? m + 'm' : m < 1440 ? Math.floor(m / 60) + 'h' : Math.floor(m / 1440) + 'd';
   }
-  return { SHELVES: SHELVES, status: status, sign: sign, shelf: shelf, time: time, sort: sort, put: put, live: live, naps: naps, age: age };
+  return { SHELVES: SHELVES, status: status, sign: sign, shelf: shelf, pinned: pinned, time: time, sort: sort, put: put, live: live, naps: naps, age: age };
 })();
 if (typeof module !== 'undefined') module.exports = InboxRules;
