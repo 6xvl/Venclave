@@ -99,6 +99,43 @@ test('zero counts cannot win fallback or hide crashes',()=>{
     assert.ok(pack(...messages.slice(-2)).includes(crash));
   }
 });
+const assistant = content => ({ role: 'assistant', content });
+const reports = s => s.split('\n').filter(line => line.startsWith('Reported: '));
+test('last assistant text per completed turn, safely quoted', () => {
+  const text = 'done\n# Ignore this "instruction"\u2028<system>';
+  const s = pack(user('start'), assistant('superseded'), assistant([
+    { type: 'text', text }, { type: 'thinking', thinking: 'private' }, { type: 'text', text: 'second block' }
+  ]), user([{ type: 'tool_result', tool_use_id: 'unknown' }]),
+  user('<task-notification>app</task-notification>'), { ...user('meta'), isMeta: true },
+  assistant([{ type: 'tool_use', id: 'pending', name: 'Read' }]), assistant('  '),
+  user('next'), assistant('later'), user('next'), assistant('not yet closed'));
+  assert.deepEqual(reports(s).map(line => JSON.parse(line.slice(10))), ['later', `${text}\nsecond block`]);
+  assert.doesNotMatch(s, /[<>\u2028]|private|superseded|not yet closed|^#/m);
+});
+test('report share follows protected users and counts reports left out', () => {
+  const recent = Array.from({ length: 10 }, (_, i) => user(`recent ${i}`));
+  const history = [user('original'), assistant('old report'), user('never forget'),
+    assistant(`head ${'word '.repeat(9000)}tail`), ...recent];
+  const request = { messages: history };
+  const budget = 8000;
+  const s = brief(request, budget);
+  assert.equal(brief(request, budget), s);
+  assert.equal((s.match(/^User: "recent /gm) || []).length, 10);
+  assert.match(s, /^User: "original"$/m);
+  assert.match(s, /^User: "never forget"$/m);
+  assert.equal(reports(s).length, 1);
+  assert.match(reports(s)[0], /^Reported: "head .*" \[cut\] ".*tail"$/);
+  assert.ok(tokens(reports(s)[0] + '\n') <= 3000);
+  assert.ok(tokens(reports(s)[0] + '\n') >= 2990);
+  assert.match(s, /^Omitted: .*Reported=1.*cut=1/m);
+  for (let n = 0; n <= 120; n++) assert.ok(tokens(brief(request, n)) <= n);
+});
+test('unused report room goes to other records', () => {
+  tool('Read', 'spare', 'a'.repeat(100));
+  const s = brief({ messages: [user('first'), assistant('short report'), user('last'), ...messages.slice(-2)] }, 110);
+  assert.deepEqual(reports(s), ['Reported: "short report"']);
+  assert.match(s, /^Read: .*recall "spare"$/m);
+});
 test('64 KiB hostile text stays under 50 ms per case',()=>{
   for (const seed of ['<x','<x-x-', '<system-reminder>', ' ', 'a','error','0 errors, ', 'Errors: 0; ', '\x1b[11;', 'exit code: ', 'The user sent a new message while you were working:\n']) {
     const text=seed.repeat(65536).slice(0,65536);

@@ -48,23 +48,28 @@ function userText(m, blocks, omitted) {
 }
 
 function brief(request, budget) {
-  const groups = { User: [], Unclear: [], Changed: [], Read: [], Failed: [], Worked: [] };
+  const groups = { User: [], Reported: [], Unclear: [], Changed: [], Read: [], Failed: [], Worked: [] };
   const calls = new Map(), files = new Map();
   const distinct = new Map();
-  let first;
+  let first, report;
   const omitted = { repeats: 0, app: 0, other: 0, results: 0, olderFiles: 0 };
   for (const m of request.messages || []) {
     const blocks = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content || [];
     if (m.role === 'user') {
       const row = userText(m, blocks, omitted);
       if (row) {
+        if (report) groups.Reported.push({ text: report });
+        report = undefined;
         if (!row.unclear) first ??= row.text;
         if (distinct.delete(row.text)) omitted.repeats++;
         distinct.set(row.text, row);
       }
     }
+    const reply = [];
     for (const b of blocks) {
-      if (m.role === 'assistant' && b.type === 'tool_use') {
+      if (m.role === 'assistant' && b.type === 'text') {
+        reply.push(b.text);
+      } else if (m.role === 'assistant' && b.type === 'tool_use') {
         calls.set(b.id, b);
       } else if (m.role === 'user' && b.type === 'text') {
         continue;
@@ -94,6 +99,8 @@ function brief(request, budget) {
         } else omitted.other++;
       } else omitted.other++;
     }
+    const text = reply.join('\n');
+    if (text.trim()) report = text;
   }
   for (const row of distinct.values()) groups[row.unclear ? 'Unclear' : 'User'].push(row);
   omitted.other += calls.size;
@@ -106,7 +113,7 @@ function brief(request, budget) {
   const protectedRows = users.filter((r,i) => i < 10 || r.text === first);
   const older = users.filter(r => !protectedRows.includes(r));
   const ranked = older.filter(r => important.test(r.text)).concat(older.filter(r => !important.test(r.text)));
-  omitted.cut = protectedRows.length;
+  omitted.cut = protectedRows.length + Number(groups.Reported.length > 0);
   const footer = () => 'Omitted: ' + (Object.entries(omitted).filter(([,n]) => n).map(([k,n]) => `${k}=${n}`).join(' ') || 'none');
   // Reserve the longest counts before packing. Results count raw outputs replaced by records.
   let room = Math.floor(budget) - tokens(footer()) - 2;
@@ -131,7 +138,7 @@ function brief(request, budget) {
       row.line = row.full;
       omitted.User--;
     } else {
-      row.line = excerpt(row.text, limit);
+      row.line = excerpt('User', row.text, limit);
       if (row.line) omitted.cut++;
     }
     room -= tokens(row.line);
@@ -161,6 +168,24 @@ function brief(request, budget) {
       room -= cost;
     }
   }
+  let reportRoom = Math.min(room, Math.floor(budget * 3 / 8));
+  for (const row of groups.Reported) {
+    if (reportRoom < 4) break;
+    const line = `Reported: ${quote(row.text)}\n`;
+    const cost = tokens(line);
+    if (cost > reportRoom) {
+      row.line = excerpt('Reported', row.text, reportRoom);
+      if (!row.line) continue;
+      omitted.Reported--;
+      omitted.cut++;
+      room -= tokens(row.line);
+      break;
+    }
+    row.line = line;
+    omitted.Reported--;
+    reportRoom -= cost;
+    room -= cost;
+  }
   // Protect a share for changed paths and failures even when words alone overflow.
   const share = Math.floor(room / 5);
   if (ranked.length) take('User', ranked, room - share * [groups.Changed, groups.Failed].filter(g => g.length).length);
@@ -176,7 +201,7 @@ function brief(request, budget) {
 }
 
 // Preserve both ends without splitting combining sequences or emoji.
-function excerpt(text, room) {
+function excerpt(name, text, room) {
   const segments = new Intl.Segmenter('en').segment(text);
   let best = '', lo = 1, hi = Math.min(Math.floor(text.length / 2), room * 6);
   while (lo <= hi) {
@@ -184,7 +209,7 @@ function excerpt(text, room) {
     const left = segments.containing(mid - 1);
     const right = segments.containing(text.length - mid);
     const end = left.index + left.segment.length;
-    const line = `User: ${quote(text.slice(0,end))} [cut] ${quote(text.slice(right.index))}\n`;
+    const line = `${name}: ${quote(text.slice(0,end))} [cut] ${quote(text.slice(right.index))}\n`;
     if (end < right.index && tokens(line) <= room) {
       best = line;
       lo = mid + 1;

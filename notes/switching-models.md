@@ -179,3 +179,30 @@ A routed call keeps text in the page. The next WebRTC initialization after a Tal
 The Talk click can identify the chat pane through `data-session-id`, but there is no existing ordered transcript reader for this path, so pre-call chat is not sent. A new WebRTC initialization on the active socket clears its history and needs a new routed click. An abandoned click stays pending until the next Talk click or WebRTC initialization; there is no timeout. A WebRTC initialization without another click can therefore claim the abandoned target. Stand-in tests cover delayed handoff and migration from v9 on new sockets; existing v9 sockets stay native. Old anonymous listeners cannot be detached retroactively.
 
 An interruption before an assistant `agent_chat_line` cancels the provider request and passes native events through until the next such marker. The first user line after it routes again. This uses the same assistant marker the original code used to end buffering; it is not proof that the marker belongs to a specific sentence. Live ordering, including whether another end marker can arrive after that next user line, audio playback, and latency were not tested.
+
+## The brief's second half: goals, decisions, what failed (plan, 2026-12-28)
+
+Installed since 10:54: the half made by code (`brief.js`), only for chats that don't fit otherwise.
+
+What code can't tell: the goal, why something was decided, what was tried and failed, which finding is proven. Only a model that has read the chat can.
+
+1. **Trial first, nothing wired in.** One long transcript that already ran on Codex, so nothing new leaves this PC. The big model writes the notes once, at most 3,000 tokens, in fixed parts: goal, limits, decisions with their because, tried and failed, findings with proof, open work. Each line names the message or call it comes from; a line without a source is dropped by code.
+2. **20 questions** made from the transcript by another model, with the answers. A small model answers them from: the code brief alone, the same room with the notes in it, and a summary written with Claude Code's nine sections.
+3. **It is built only if** the notes give at least 3 more right answers of 20 than the best of the others, with no wrong statement in them that the transcript contradicts.
+4. Open until then: who asks the big model and when. Before a switch it costs one request on a chat that is still in the cache; asking all the time would cost it on every chat.
+
+### What the trial said (2026-12-28)
+
+One chat of 474k tokens (a Codex agent's own), 20 questions and the key written before anyone saw the texts, answered by `gpt-6-luna`, scored by hand by the one who wrote them.
+
+| What the small model got | Tokens | Right of 20 |
+|---|---:|---:|
+| Code brief as installed | 7,953 | 12 |
+| Code brief and the model's last text of each turn, by code | 7,981 | 18 |
+| Big model's notes and code brief | 7,953 | 18 |
+| Summary with Claude Code's nine sections | 2,991 | 17 |
+
+- So no big model is asked at a switch. The reports of each turn already hold the findings and numbers, and cost nothing.
+- The idea for the reports came after seeing which answers were missing, so 18 is a little flattering. One chat with very detailed messages; try a normal one before trusting the numbers.
+- A trap: messages from another chat or a coordinator carry `isMeta` in the transcript but not in the request. Texts for a trial have to be made from what the request really holds. The big model's notes were scored with that mistake in their brief part.
+- What a model says about its own name is no proof; look at `model` in the transcript.
