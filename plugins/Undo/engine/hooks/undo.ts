@@ -9,7 +9,7 @@ export const register: Register = on => {
     if (!port || !/^\d{1,5}$/.test(port) || !token || !/^[a-f0-9]{64}$/.test(token)) return next(e)
     tool = (await $.tool.register({
       name: 'undo', isDeferred: false, isReadOnly: false,
-      description: 'When the user asks to undo or you need to take back your own failed try, preview first, then repeat with apply:true. back counts typed user messages including this one (default 1; use 2 for the previous request). redo:true reverses the latest undo. Files only, not Bash or conversation. Read affected files again before editing.',
+      description: 'When the user asks to undo or you need to take back your own failed try, preview first, then repeat with apply:true. back counts requests with successful file edits in this chat (default 1: the latest such request). redo:true reverses the latest undo. Files only, not Bash or conversation. Read affected files again before editing.',
       inputSchema: { type: 'object', additionalProperties: false, properties: {
         back: { type: 'integer', minimum: 1 }, apply: { type: 'boolean' }, redo: { type: 'boolean' },
       } },

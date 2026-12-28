@@ -166,28 +166,55 @@ async function exercise(home) {
     assert.equal((await request('', other)).status, 404);
     assert.equal((await request('', other, bridge.env(other).VENCLAVE_UNDO_TOKEN)).status, 404);
     assert.equal((await request('', session, '0'.repeat(64))).status, 404);
-    add('user', 'edit', { uuid: 'one' }); save();
+    const reminder = '<system-reminder>context</system-reminder>\n';
+    const timestamp = '2026-12-28T12:00:00.000Z';
+    for (const source of [{ promptSource: 'sdk' }, { origin: { kind: 'human' } }, { origin: { kind: 'user' } }, {}]) {
+      for (const name of ['first', 'middle', 'last']) {
+        add('user', { first: name, middle: reminder, last: '<task-notification>typed</task-notification>' }[name], { uuid: name, ...source });
+        rows.push({ type: 'file-history-snapshot', messageId: name, snapshot: {
+          trackedFileBackups: { [name]: { backupFileName: null, realParentDir: cwd } }
+        } });
+        edit(name, 'Write', { type: 'create', originalFile: null, content: name });
+        fs.writeFileSync(path.join(cwd, name), name);
+      }
+      save();
+      for (const back of [1, 2, 3]) {
+        const preview = await run(`back=${back}`);
+        for (const [i, name] of ['last', 'middle', 'first'].entries()) {
+          assert.equal(preview.includes(path.join(cwd, name)), i < back, `back ${back}: ${name}`);
+        }
+      }
+      rows.length = 0;
+    }
+    add('user', reminder + reminder + 'private request', { uuid: 'one', timestamp }); save();
     assert.match(await run(''), /No file checkpoint/);
     const backup = backupFileName => ({ backupFileName, realParentDir: cwd });
     const trackedFileBackups = { existing: backup('a@v1'), made: backup(null), deleted: backup('c@v1') };
     const snap = messageId => rows.push({ type: 'file-history-snapshot', messageId, snapshot: { trackedFileBackups } });
-    snap('one');
+    rows.push({ type: 'file-history-snapshot', messageId: 'one', snapshot: { trackedFileBackups: {} } });
+    for (const [trackingPath, backup] of Object.entries(trackedFileBackups)) {
+      rows.push({ type: 'file-history-delta', messageId: crypto.randomUUID(), snapshotMessageId: 'one', trackingPath, backup });
+    }
     fs.writeFileSync(path.join(history, 'a@v1'), 'first\r\nold');
     fs.writeFileSync(path.join(history, 'c@v1'), 'gone');
     edit('existing', 'Edit', { originalFile: 'first\nold', oldString: 'old', newString: 'new' });
+    add('user', [{ type: 'text', text: reminder }, { type: 'text', text: '<task-notification>done</task-notification>' }], { origin: { kind: 'task-notification' }, promptSource: 'system' });
+    add('user', reminder, { promptSource: 'system' });
+    add('user', 'peer', { origin: { kind: 'peer' }, isMeta: true });
     edit('made', 'Write', { type: 'create', originalFile: null, content: 'created' });
     edit('deleted', 'Delete', { type: 'delete', originalFile: 'gone' });
     fs.writeFileSync(a, 'first\nnew'); fs.writeFileSync(b, 'created'); save();
     assert.match(await run(''), /Refused .*existing/);
     fs.writeFileSync(a, 'first\r\nnew');
-    add('user', '<task-notification>done</task-notification>');
+    add('user', '<task-notification>done</task-notification>', { origin: { kind: 'task-notification' }, promptSource: 'system' });
     add('user', 'undo', { uuid: 'two' }); snap('two'); save();
-    assert.match(await run(''), /No matching/);
-    const preview = await run('back=2');
+    const preview = await run('');
+    assert(preview.includes(timestamp) && !preview.includes('private request'));
+    assert.match(await run('back=2'), /No file checkpoint/);
     assert.match(preview, /existing \+1 -1/); assert.match(preview, /made \+0 -1/); assert.match(preview, /deleted \+1 -0/);
     assert(!fs.existsSync(data)); assert.equal(read(c), null);
     fs.writeFileSync(b, 'user');
-    const apply = await run('back=2&apply=true');
+    const apply = await run('back=1&apply=true');
     assert.match(apply, /Refused .*made/); assert.match(apply, /Read these files again/);
     assert.deepEqual(read(a), bytes('first\r\nold')); assert.deepEqual(read(b), bytes('user')); assert.deepEqual(read(c), bytes('gone'));
     fs.writeFileSync(a, 'later'); assert.match(await run('redo=true'), /changed since undo/);
@@ -195,7 +222,7 @@ async function exercise(home) {
     assert.match(await run('apply=true&redo=true'), /Restored/);
     assert.deepEqual(read(a), bytes('first\r\nnew')); assert.equal(read(c), null);
     fs.writeFileSync(b, 'created');
-    assert.match(await run('back=2&apply=true'), /Restored .*made/); assert.equal(read(b), null);
+    assert.match(await run('back=1&apply=true'), /Restored .*made/); assert.equal(read(b), null);
     await run('apply=true&redo=true'); assert.deepEqual(read(b), bytes('created'));
     const normal = rows.slice();
     const outside = path.join(cwd, 'outside');
@@ -214,6 +241,7 @@ async function exercise(home) {
     rows.at(-1).snapshot = { trackedFileBackups: { existing: backup('a@v2'), orphan: backup(null) } };
     edit('existing', 'Edit', { originalFile: 'first\npersonal', oldString: 'personal', newString: 'last' });
     fs.writeFileSync(a, 'first\r\nlast'); save();
+    assert.match(await run('back=2'), /Would restore .*made/);
     const gap = await run('back=2');
     const short = await run('');
     const result = rows.at(-1).toolUseResult;
@@ -231,7 +259,7 @@ async function exercise(home) {
     rows.at(-1).snapshot = { trackedFileBackups }; save();
     fs.writeFileSync(a, 'first\r\nnew'); fs.writeFileSync(b, 'created'); fs.rmSync(c, { force: true });
     for (let i = 0; i < 6; i++) {
-      assert.match(await run('back=2&apply=true'), /Restored .*made/);
+      assert.match(await run('back=1&apply=true'), /Restored .*made/);
       fs.writeFileSync(b, 'created');
     }
     assert.equal(fs.readdirSync(path.join(data, session)).filter(name => name.endsWith('.json')).length, 5);

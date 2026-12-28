@@ -49,30 +49,24 @@ function copy(dir, { backupFileName: name }) {
   return old;
 }
 
+// The app marks what it writes itself. Its text says nothing: a user can type the same. In doubt it is a request, so undo goes back less.
+function typed(row) {
+  return !row.isMeta && !row.isCompactSummary && !row.isVisibleInTranscriptOnly && row.promptSource !== 'system' &&
+    !['peer', 'task-notification'].includes(row.origin?.kind);
+}
+
 function index(rows, session) {
-  const own = row => row.sessionId === session && row.isSidechain !== true;
-  const prompts = rows.filter(row => own(row) && row.type === 'user' && !row.toolUseResult && !row.isMeta && !row.isCompactSummary && !row.isVisibleInTranscriptOnly && (!row.origin || row.origin.kind === 'user') &&
-    !/^<(task-notification|local-command-stdout|system-reminder|command-name)>/.test(typeof row.message?.content === 'string' ? row.message.content : row.message?.content?.[0]?.text || '') &&
-    (typeof row.message?.content === 'string' || row.message?.content?.some?.(item => item.type === 'text' || item.type === 'image')));
-  const snapshots = history(rows, session);
-  const turns = prompts.map(p => ({ ...p, files: new Map() }));
-  const byId = new Map(turns.map(t => [t.uuid, t]));
-  for (const row of snapshots) {
-    const turn = byId.get(row.messageId);
-    if (!turn || !turn.cwd) continue;
-    if (!row.isSnapshotUpdate) turn.available = true;
-    for (const [name, backup] of Object.entries(row.snapshot.trackedFileBackups)) {
-      const file = path.resolve(turn.cwd, name);
-      if (!turn.files.has(file)) turn.files.set(file, backup);
-    }
-  }
-  const tools = new Map();
-  const edits = new Map();
-  const typed = new Set(prompts);
-  let turn;
+  const turns = [], byId = new Map(), tools = new Map(), edits = new Map();
+  let turn, request;
   for (const row of rows) {
-    if (!own(row)) continue;
-    if (typed.has(row)) turn = byId.get(row.uuid);
+    if (row.sessionId !== session || row.isSidechain) continue;
+    const parts = row.message?.content;
+    if (row.type === 'user' && !row.toolUseResult && !(Array.isArray(parts) && parts.some(p => p.type === 'tool_result'))) {
+      if (typed(row)) request = { timestamp: row.timestamp, files: new Map() };
+      turn = request || { timestamp: row.timestamp, files: new Map() };
+      if (turn !== turns.at(-1)) turns.push(turn);
+      if (row.uuid) byId.set(row.uuid, { turn, cwd: row.cwd });
+    }
     if (!turn) continue;
     const content = row.message?.content;
     if (!Array.isArray(content)) continue;
@@ -85,12 +79,23 @@ function index(rows, session) {
         const file = path.resolve(row.cwd, tool.input.file_path);
         const result = row.toolUseResult;
         const verified = result?.filePath === file && path.isAbsolute(file);
+        turn.edited = true;
         if (!edits.has(file)) edits.set(file, []);
         edits.get(file).push({ verified, result, tool: tool.name, turn });
       }
     }
   }
-  return { turns, edits };
+  for (const row of history(rows, session)) {
+    const owner = byId.get(row.messageId);
+    if (!owner?.cwd) continue;
+    const { turn, cwd } = owner;
+    if (!row.isSnapshotUpdate) turn.available = true;
+    for (const [name, backup] of Object.entries(row.snapshot.trackedFileBackups)) {
+      const file = path.resolve(cwd, name);
+      if (!turn.files.has(file)) turn.files.set(file, backup);
+    }
+  }
+  return { turns: turns.filter(t => t.edited), edits };
 }
 
 function diskBytes(bytes, before) {
@@ -154,7 +159,7 @@ function plan(rows, session, back, dir) {
       refused.push({ file, reason });
     }
   }
-  return { changed, refused };
+  return { changed, refused, timestamp: selected[0].timestamp };
 }
 
 module.exports = { plan, index, destination };

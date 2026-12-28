@@ -51,8 +51,9 @@ function undo({ home, session, data, back, apply, redo }) {
   const dir = path.join(data, session);
   const records = fs.existsSync(dir) ? fs.readdirSync(dir).filter(n => /^\d+\.json$/.test(n)).sort().map(n => path.join(dir, n)) : [];
   const latest = records.at(-1);
-  const { changed, refused, entries } = redo ? redoPlan(rows, session, latest, home) : plan(rows, session, back, path.join(home, 'file-history', session));
+  const { changed, refused, entries, timestamp } = redo ? redoPlan(rows, session, latest, home) : plan(rows, session, back, path.join(home, 'file-history', session));
   const out = [], saved = [], restored = new Set();
+  if (!apply && Number.isFinite(Date.parse(timestamp))) out.push(`Before the request at ${new Date(timestamp).toISOString()}`);
   const record = path.join(dir, `${Date.now()}.json`);
   const encode = bytes => bytes === null ? null : bytes.toString('base64');
   for (const { file, parent, current, old } of changed) {
