@@ -77,7 +77,7 @@ func TestAtomicLockedDestination(t *testing.T) {
 
 func TestPlainRename(t *testing.T) {
 	err := fmt.Errorf("replace full path: %w", &os.LinkError{Op: "rename", Old: "private-temp", New: filepath.Join("private", "sample.exe"), Err: syscall.ERROR_ACCESS_DENIED})
-	if got, want := plain(err), "Couldn't replace sample.exe. "+syscall.ERROR_ACCESS_DENIED.Error(); got != want {
+	if got, want := plain(err), "Windows blocked the change. Check your antivirus."; got != want {
 		t.Fatal(got)
 	}
 }

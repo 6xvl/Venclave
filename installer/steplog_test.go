@@ -17,7 +17,7 @@ func TestStepLogShowsEachStep(t *testing.T) {
 	if err := applyAsarAt(p); err != nil {
 		t.Fatal(err)
 	}
-	if err := runTool("cmd", "/c", "exit 3"); err == nil {
+	if err := runTool("cmd", "somewhere", "/c", "exit 3"); err == nil {
 		t.Fatal("a failing tool gave no error")
 	}
 	b, err := os.ReadFile(stepLogFile())

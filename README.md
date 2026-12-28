@@ -26,6 +26,9 @@ Venclave requires Windows, Claude from the Microsoft Store and [Node.js](https:/
 Venclave and opens Claude again; if it stays closed, open it yourself. Venclave does not install a background service
 or scheduled task.
 
+On an account without administrator rights, open the installer with a double-click and type an administrator's password when
+Windows asks. Don't use **Run as administrator** there: setup would then run for the other account.
+
 If Claude updates, open the installer again to reapply Venclave. Uninstall restores Claude and removes Venclave; your
 plugins stay. This project is not affiliated with Anthropic, Claude, or Claude Code.
 
