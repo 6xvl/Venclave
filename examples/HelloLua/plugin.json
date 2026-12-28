@@ -1,0 +1,15 @@
+{
+  "description": "Counts how often Claude was opened, in Lua.",
+  "defaultEnabled": false,
+  "uses": [
+    "css",
+    "js"
+  ],
+  "settings": {
+    "color": {
+      "type": "color",
+      "label": "Checkbox colour",
+      "default": "#d97757"
+    }
+  }
+}

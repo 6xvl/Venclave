@@ -1,0 +1,21 @@
+{
+  "name": "Nord",
+  "light": {
+    "back": "#eceff4",
+    "side": "#e5e9f0",
+    "card": "#f8f9fb",
+    "text": "#2e3440",
+    "dim": "#4c566a",
+    "accent": "#4c78a8",
+    "glow": "#88c0d0"
+  },
+  "dark": {
+    "back": "#2e3440",
+    "side": "#272c36",
+    "card": "#3b4252",
+    "text": "#eceff4",
+    "dim": "#c0c8d6",
+    "accent": "#88c0d0",
+    "glow": "#5e81ac"
+  }
+}

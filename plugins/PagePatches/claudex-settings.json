@@ -1,0 +1,17 @@
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:8113"
+  },
+  "modelPicker": {
+    "options": [
+      { "model": "gpt-6.1-sol", "label": "GPT-6.1 Sol", "description": "Codex, read-only, answers only" },
+      { "model": "gpt-6-astra", "label": "GPT-6 Astra", "description": "Codex, read-only, answers only" },
+      { "model": "gpt-6-sol", "label": "GPT-6 Sol", "description": "Codex, read-only, answers only" },
+      { "model": "gpt-6-luna", "label": "GPT-6 Luna", "description": "Codex, read-only, answers only" },
+      { "model": "gpt-5.6-sol", "label": "GPT-5.6 Sol", "description": "Codex, read-only, answers only" },
+      { "model": "gpt-5.6-terra", "label": "GPT-5.6 Terra", "description": "Codex, read-only, answers only" },
+      { "model": "gpt-5.6-luna", "label": "GPT-5.6 Luna", "description": "Codex, read-only, answers only" },
+      { "model": "gpt-5.5", "label": "GPT-5.5", "description": "Codex, read-only, answers only" }
+    ]
+  }
+}

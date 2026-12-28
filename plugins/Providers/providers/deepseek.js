@@ -1,0 +1,11 @@
+// DeepSeek speaks Claude's own format, so an address and a key are all it takes. It is asked for its models and their version;
+// these here are for when it can't be reached.
+module.exports = {
+  name: 'DeepSeek',
+  url: 'https://api.deepseek.com/anthropic/v1/messages',
+  list: 'https://api.deepseek.com/models',
+  key: 'DEEPSEEK_API_KEY',
+  models: { 'deepseek-flash': 'DeepSeek V4.1 Flash', 'deepseek-v4-pro': 'DeepSeek V4 Pro' },
+  main: 'deepseek-flash',
+  small: 'deepseek-flash',
+};

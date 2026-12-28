@@ -1,0 +1,11 @@
+{
+  "_": "Who a message can be for, instead of Claude. The app and the chat both go by this. Names stay taken when nobody answers to them: then the message is stopped, not given to Claude.",
+  "names": {
+    "codex": "codex",
+    "deepseek": "deepseek",
+    "qwen": "local",
+    "local": "local"
+  },
+  "call": "^\\s*@(NAMES)(?![a-z])(?![\\w.-]*[\\\\/])(?![\\w.-]*\\.(?:md|txt|jsx?|tsx?|mjs|cjs|json|ya?ml|toml|py|rs|luau?|html?|css|png|jpe?g|webp|pdf|gguf|log|csv|ps1|bat|sh)(?![\\w]))[\\w.-]*[\\s:,;!?]*([\\s\\S]*)$",
+  "files": "^\\s*(?:@\"[^\"\\n]*\"\\s*)+"
+}

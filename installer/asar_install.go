@@ -1,0 +1,567 @@
+package main
+
+import (
+	_ "embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+//go:embed asar_index.js
+var asarIndexJS []byte
+
+type asarPaths struct {
+	res, exe, asar, backup, extracted, unpacked, legacyUnpacked string
+}
+
+func asarRepairErrorFile() string {
+	return filepath.Join(venclaveDir(), "asar-error.txt")
+}
+func asarRepairLogFile() string {
+	return filepath.Join(venclaveDir(), "asar-repair.log")
+}
+
+func recordRepairLog(message string) {
+	_ = os.MkdirAll(venclaveDir(), 0o755)
+	f, err := os.OpenFile(asarRepairLogFile(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = fmt.Fprintf(f, "%s %s\n", time.Now().UTC().Format(time.RFC3339), message)
+}
+
+func recordRepairError(err error) {
+	if err == nil {
+		_ = os.Remove(asarRepairErrorFile())
+		return
+	}
+	_ = atomicWriteFile(asarRepairErrorFile(), []byte(err.Error()), 0o644)
+}
+
+func claudeMainRunning() bool {
+	target := claudePathOverride
+	if target == "" {
+		target, _ = findClaude()
+	}
+	os.Setenv("VENCLAVE_TARGET_CLAUDE", target)
+	os.Setenv("VENCLAVE_TARGET_SID", targetUserSID())
+	out := runHidden("powershell", "-NoProfile", "-Command", `$ErrorActionPreference = 'Stop'
+try {
+  $target = $env:VENCLAVE_TARGET_CLAUDE
+  $sid = $env:VENCLAVE_TARGET_SID
+  $found = 'NOT_RUNNING'
+  Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | ForEach-Object {
+    if ($_.CommandLine -like '*WindowsApps*' -and $_.CommandLine -notlike '*--type=*') {
+      if ($target) {
+        if ($_.ExecutablePath -ieq $target) { $found = 'RUNNING' }
+      } else {
+        $owner = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid
+        if ($owner.Sid -eq $sid) { $found = 'RUNNING' }
+      }
+    }
+  }
+  $found
+} catch { 'ERROR:' + $_.Exception.Message }`)
+	return out != "NOT_RUNNING"
+}
+
+func programDataVenclaveDir() string {
+	base := os.Getenv("ProgramData")
+	if base == "" {
+		base = `C:\ProgramData`
+	}
+	return filepath.Join(base, "Venclave")
+}
+
+func repairHelperPath() string {
+	return filepath.Join(programDataVenclaveDir(), "VenclaveInstaller.exe")
+}
+
+func repairScriptPath() string {
+	return filepath.Join(programDataVenclaveDir(), "run-repair.ps1")
+}
+
+func repairHashPath() string {
+	return filepath.Join(programDataVenclaveDir(), "helper.sha256")
+}
+
+func removeHelperTarget(path string) error {
+	fi, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to remove non-file repair helper path: %s", path)
+	}
+	return os.Remove(path)
+}
+
+func removeRepairHelper() error {
+	dir := programDataVenclaveDir()
+	if fi, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	} else if fi.Mode()&os.ModeSymlink != 0 {
+		return errors.New("repair helper directory is a symlink")
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if name == filepath.Base(repairHelperPath()) || name == filepath.Base(repairHashPath()) || name == filepath.Base(repairScriptPath()) || name == "asar-error.txt" || name == "asar-repair.log" || strings.HasPrefix(name, ".") {
+			if err := removeHelperTarget(filepath.Join(dir, name)); err != nil {
+				return err
+			}
+		}
+	}
+	return os.Remove(dir)
+}
+
+func unregisterRepairTask() error {
+	out := runHidden("powershell", "-NoProfile", "-Command", `Unregister-ScheduledTask -TaskName VenclaveRepair -Confirm:$false -ErrorAction SilentlyContinue; 'ok'`)
+	if out != "ok" {
+		return fmt.Errorf("could not remove VenclaveRepair task: %s", out)
+	}
+	return nil
+}
+
+func cleanupLegacyRepair() error {
+	if err := unregisterRepairTask(); err != nil {
+		return err
+	}
+	return removeRepairHelper()
+}
+
+func repairFromInstaller() error {
+	err := runElevatedAsar("--asar-repair")
+	recordRepairError(err)
+	message := "repair: ok"
+	if err != nil {
+		message = "repair: " + err.Error()
+	}
+	recordRepairLog(message)
+	return err
+}
+
+func repairAsar() error {
+	if asarApplied() {
+		return nil
+	}
+	if claudeMainRunning() {
+		return errors.New("Claude is open; close it so Venclave can repair itself")
+	}
+	return applyAsar()
+}
+
+func currentAsarPaths() (asarPaths, error) {
+	claude, _, err := findClaudeDetailed()
+	if err != nil {
+		return asarPaths{}, err
+	}
+	app := filepath.Dir(claude)
+	res := filepath.Join(app, "resources")
+	return asarPaths{
+		res:            res,
+		exe:            claude,
+		asar:           filepath.Join(res, "app.asar"),
+		backup:         filepath.Join(res, "_app.asar"),
+		extracted:      filepath.Join(res, "_app"),
+		unpacked:       filepath.Join(res, "app.asar.unpacked"),
+		legacyUnpacked: filepath.Join(res, "_app.asar.unpacked"),
+	}, nil
+}
+
+func asarApplied() bool {
+	p, err := currentAsarPaths()
+	if err != nil {
+		return false
+	}
+	return asarAppliedAt(p)
+}
+
+func asarAppliedAt(p asarPaths) bool {
+	if !validStubAsar(p.asar) || !validOriginalAsar(p.backup) || validateAsarPayload(p.backup) != nil || validateExtractedAsar(p.backup, p.extracted) != nil {
+		return false
+	}
+	stubHash, err := asarHeaderHash(p.asar)
+	return err == nil && exeContainsHash(p.exe, stubHash)
+}
+
+func asarBackupExists() bool {
+	p, err := currentAsarPaths()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(p.backup)
+	return err == nil
+}
+
+func runTool(name string, args ...string) error {
+	cmd := exec.Command(name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%s: %v %s", name, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func isReparsePoint(path string) bool {
+	p, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return true
+	}
+	attrs, err := syscall.GetFileAttributes(p)
+	if err != nil {
+		return false
+	}
+	return attrs&0x400 != 0
+}
+
+func checkNoReparse(root string) error {
+	if _, err := os.Lstat(root); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if isReparsePoint(path) {
+			return fmt.Errorf("refusing reparse point: %s", path)
+		}
+		return nil
+	})
+}
+
+func grantFile(path string) error {
+	if isReparsePoint(path) {
+		return fmt.Errorf("refusing reparse point: %s", path)
+	}
+	if os.Getenv("VENCLAVE_TEST_NO_ACL") == "1" {
+		return nil
+	}
+	if _, err := os.Stat(path); err != nil {
+		return err
+	}
+	if err := runTool("takeown", "/F", path, "/A"); err != nil {
+		return err
+	}
+	return runTool("icacls", path, "/grant", "*S-1-5-32-544:(F)")
+}
+
+func grantTree(path string) error {
+	if err := checkNoReparse(path); err != nil {
+		return err
+	}
+	if os.Getenv("VENCLAVE_TEST_NO_ACL") == "1" {
+		return nil
+	}
+	if _, err := os.Stat(path); err != nil {
+		return err
+	}
+	if err := runTool("takeown", "/F", path, "/R", "/A"); err != nil {
+		return err
+	}
+	return runTool("icacls", path, "/grant", "*S-1-5-32-544:(OI)(CI)(F)", "/T", "/C")
+}
+
+func removeAsarTree(path string) error {
+	if _, err := os.Stat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if err := grantTree(path); err != nil {
+		return err
+	}
+	return os.RemoveAll(path)
+}
+
+func applyAsar() error {
+	p, err := currentAsarPaths()
+	if err != nil {
+		return err
+	}
+	return applyAsarAt(p)
+}
+
+func applyAsarAt(p asarPaths) error {
+	for _, target := range []string{p.res, p.asar, p.exe} {
+		if err := grantFile(target); err != nil {
+			return err
+		}
+	}
+	appOriginal := validOriginalAsar(p.asar) && validateAsarPayload(p.asar) == nil
+	if appOriginal {
+		_ = grantFile(p.backup)
+		if err := atomicCopyFile(p.asar, p.backup, 0o644); err != nil {
+			return fmt.Errorf("back up original app.asar: %w", err)
+		}
+		same, err := filesEqual(p.asar, p.backup)
+		if err != nil || !same {
+			return errors.New("backup of original app.asar could not be verified")
+		}
+	} else if !validOriginalAsar(p.backup) {
+		return errors.New("app.asar is neither a valid original nor a stub with a valid _app.asar backup; restore Claude first")
+	}
+	if !validOriginalAsar(p.backup) || validateAsarPayload(p.backup) != nil {
+		return errors.New("_app.asar backup is invalid; restore Claude first")
+	}
+	origHash, err := asarHeaderHash(p.backup)
+	if err != nil {
+		return err
+	}
+	stub, err := buildStubAsar(p.backup, asarIndexJS)
+	if err != nil {
+		return err
+	}
+	stubHash, err := asarHeaderHashBytes(stub)
+	if err != nil {
+		return err
+	}
+	if appOriginal {
+		if err := setExeHash(p.exe, origHash, stubHash); err != nil {
+			return fmt.Errorf("prepare Claude.exe: %w", err)
+		}
+	}
+	_ = removeAsarTree(p.legacyUnpacked)
+	temp := p.extracted + ".tmp-" + fmt.Sprintf("%d", os.Getpid())
+	_ = removeAsarTree(temp)
+	if err := os.MkdirAll(temp, 0o755); err != nil {
+		return err
+	}
+	if err := grantTree(temp); err != nil {
+		return err
+	}
+	if err := extractAsar(p.backup, p.unpacked, temp); err != nil {
+		_ = removeAsarTree(temp)
+		return err
+	}
+	if !extractedAppValid(temp) {
+		_ = removeAsarTree(temp)
+		return errors.New("extracted app is incomplete")
+	}
+	if err := replaceExtracted(p, temp); err != nil {
+		_ = removeAsarTree(temp)
+		return err
+	}
+	if err := validateExtractedAsar(p.backup, p.extracted); err != nil {
+		return err
+	}
+	if err := setExeHash(p.exe, stubHash, origHash); err != nil {
+		return err
+	}
+	wasStub := validStubAsar(p.asar)
+	if err := atomicWriteFile(p.asar, stub, 0o644); err != nil {
+		if !wasStub {
+			_ = setExeHash(p.exe, origHash, stubHash)
+		}
+		return err
+	}
+	if !validStubAsar(p.asar) || !exeContainsHash(p.exe, stubHash) || !extractedAppValid(p.extracted) {
+		return errors.New("app.asar installation could not be verified after write")
+	}
+	return nil
+}
+
+func replaceExtracted(p asarPaths, temp string) error {
+	old := p.extracted + ".old-" + fmt.Sprintf("%d", os.Getpid())
+	_ = removeAsarTree(old)
+	if _, err := os.Stat(p.extracted); err == nil {
+		if err := os.Rename(p.extracted, old); err != nil {
+			return fmt.Errorf("move old extracted app: %w", err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.Rename(temp, p.extracted); err != nil {
+		if _, statErr := os.Stat(old); statErr == nil {
+			_ = os.Rename(old, p.extracted)
+		}
+		return fmt.Errorf("install extracted app: %w", err)
+	}
+	if err := grantTree(p.extracted); err != nil {
+		return err
+	}
+	_ = removeAsarTree(old)
+	return nil
+}
+
+func restoreAsar() error {
+	p, err := currentAsarPaths()
+	if err != nil {
+		return err
+	}
+	return restoreAsarAt(p)
+}
+
+func restoreAsarAt(p asarPaths) error {
+	for _, target := range []string{p.res, p.asar, p.exe} {
+		if err := grantFile(target); err != nil {
+			return err
+		}
+	}
+	if _, err := os.Stat(p.backup); errors.Is(err, os.ErrNotExist) {
+		if !validOriginalAsar(p.asar) || validateAsarPayload(p.asar) != nil {
+			return errors.New("_app.asar backup is missing and app.asar is not a valid original; leaving files untouched")
+		}
+		appHash, err := asarHeaderHash(p.asar)
+		if err != nil {
+			return err
+		}
+		if err := setExeHash(p.exe, appHash); err != nil {
+			return fmt.Errorf("restore Claude.exe: %w", err)
+		}
+		if err := removeAsarTree(p.extracted); err != nil {
+			return err
+		}
+		return removeAsarTree(p.legacyUnpacked)
+	} else if err != nil {
+		return err
+	}
+	if !validOriginalAsar(p.backup) || validateAsarPayload(p.backup) != nil {
+		return errors.New("_app.asar backup is invalid; leaving files untouched")
+	}
+	backupHash, err := asarHeaderHash(p.backup)
+	if err != nil {
+		return err
+	}
+	stub, err := buildStubAsar(p.backup, asarIndexJS)
+	if err != nil {
+		return err
+	}
+	stubHash, err := asarHeaderHashBytes(stub)
+	if err != nil {
+		return err
+	}
+	if validOriginalAsar(p.asar) && validateAsarPayload(p.asar) == nil {
+		appHash, err := asarHeaderHash(p.asar)
+		if err != nil {
+			return err
+		}
+		if err := setExeHash(p.exe, appHash, backupHash, stubHash); err != nil {
+			return fmt.Errorf("restore Claude.exe: %w", err)
+		}
+		if err := removeAsarTree(p.extracted); err != nil {
+			return err
+		}
+		if err := removeAsarTree(p.legacyUnpacked); err != nil {
+			return err
+		}
+		return os.Remove(p.backup)
+	}
+	candidates := []string{stubHash}
+	if curHash, err := asarHeaderHash(p.asar); err == nil {
+		candidates = append(candidates, curHash)
+	}
+	if err := setExeHash(p.exe, backupHash, candidates...); err != nil {
+		return fmt.Errorf("restore Claude.exe: %w", err)
+	}
+	if err := atomicCopyFile(p.backup, p.asar, 0o644); err != nil {
+		return err
+	}
+	same, err := filesEqual(p.backup, p.asar)
+	if err != nil || !same {
+		return errors.New("restored app.asar does not match the original backup")
+	}
+	if err := removeAsarTree(p.extracted); err != nil {
+		return err
+	}
+	if err := removeAsarTree(p.legacyUnpacked); err != nil {
+		return err
+	}
+	if err := os.Remove(p.backup); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func needsClaudeTarget(flag string) bool {
+	switch flag {
+	case "--asar-apply", "--asar-restore", "--asar-repair":
+		return true
+	default:
+		return false
+	}
+}
+
+func quoteArg(s string) string {
+	if s == "" {
+		return `""`
+	}
+	if !strings.ContainsAny(s, " \t\"") {
+		return s
+	}
+	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+}
+
+func runElevatedAsar(flag string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	args := flag
+	claude, _ := findClaude()
+	if needsClaudeTarget(flag) && claude == "" {
+		return errClaudeNotFound
+	}
+	if claude != "" {
+		args += " --claude " + quoteArg(claude)
+	}
+	os.Setenv("VENCLAVE_ELEVATE_EXE", exe)
+	os.Setenv("VENCLAVE_ELEVATE_ARGS", args)
+	script := `try {
+  $p = Start-Process -FilePath $env:VENCLAVE_ELEVATE_EXE -ArgumentList $env:VENCLAVE_ELEVATE_ARGS -Verb RunAs -Wait -PassThru
+  Write-Output ("EXIT:" + $p.ExitCode)
+} catch {
+  Write-Output ("ERR:" + $_.Exception.Message)
+}`
+	out := runHidden("powershell", "-NoProfile", "-Command", script)
+	if !strings.HasPrefix(out, "EXIT:0") {
+		if out == "" {
+			out = "administrator permission was not granted"
+		}
+		return errors.New(out)
+	}
+	return nil
+}
+
+func stopClaudeForAsar() {
+	if os.Getenv("VENCLAVE_NO_KILL") == "1" {
+		return
+	}
+	os.Setenv("VENCLAVE_TARGET_SID", targetUserSID())
+	script := `$ErrorActionPreference = 'Stop'
+try {
+  $sid = $env:VENCLAVE_TARGET_SID
+  Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | ForEach-Object {
+    if ($_.CommandLine -like '*WindowsApps*' -and $_.CommandLine -notlike '*--type=*') {
+      $owner = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid
+      if ($owner.Sid -eq $sid) { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    }
+  }
+} catch {}`
+	cmd := exec.Command("powershell", "-NoProfile", "-Command", script)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	_ = cmd.Run()
+}

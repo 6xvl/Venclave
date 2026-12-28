@@ -1,0 +1,21 @@
+{
+  "name": "Ocean",
+  "light": {
+    "back": "#f5fafc",
+    "side": "#e8f2f6",
+    "card": "#ffffff",
+    "text": "#10212b",
+    "dim": "#48606d",
+    "accent": "#1f78b4",
+    "glow": "#9fd3cf"
+  },
+  "dark": {
+    "back": "#0c151c",
+    "side": "#080f14",
+    "card": "#122029",
+    "text": "#e3eff5",
+    "dim": "#9fb6c3",
+    "accent": "#4ba3dc",
+    "glow": "#2f6f73"
+  }
+}

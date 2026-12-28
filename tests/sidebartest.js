@@ -1,0 +1,63 @@
+// The SmoothSidebar plugin in a page that hides its sidebar with the rules Claude has for it.
+//   node sidebartest.js [folder for pictures]
+const path = require('path'), assert = require('assert');
+const edge = require('./edge');
+const shots = process.argv[2], DIR = path.join(__dirname, '../plugins/SmoothSidebar');
+const html = `<!doctype html><meta charset=utf8><style>
+  body{margin:0;background:#1a1722;color:#eee;font:14px system-ui}
+  .dframe-root{position:relative;height:100vh;overflow:hidden}
+  .dframe-content{position:absolute;inset:0}.dframe-content-inner{box-sizing:border-box;height:100%;padding-inline-start:300px}
+  .dframe-sidebar{position:absolute;left:0;top:0;bottom:0;width:300px;padding-top:44px;box-sizing:border-box;display:flex;background:rgb(12,10,18);z-index:2}
+  .dframe-sidebar-body{width:300px}.text{width:300px;margin:80px auto}
+  [data-collapsed] .dframe-content-inner{padding-inline-start:0}
+  [data-collapsed] .dframe-sidebar{width:auto;left:8px;top:44px;bottom:auto;padding:0;background:none}
+  [data-collapsed] .dframe-sidebar-body{position:absolute;left:-8px;top:0;height:500px;opacity:0;transform:translateX(-4px);background:rgb(35,31,47)}
+  .dframe-nav-scroll{background:rgb(12,10,18)}[data-collapsed] .dframe-nav-scroll{background:rgb(35,31,47)}
+  [data-collapsed] .df-nav-scroll-box{clip-path:inset(50%)}
+  [data-collapsed][data-hovering] .dframe-sidebar-body{opacity:1}
+</style><div class=dframe-root><div class=dframe-content><div class=dframe-content-inner><div class=text>The chat stays readable while it moves.</div></div></div>
+<aside class=dframe-sidebar><div class=dframe-sidebar-body><div class=df-nav-scroll-box><div class=dframe-nav-scroll>New<br>Inbox<br>Settled</div></div></div></aside></div>`;
+
+(async () => {
+  const page = await edge(html, { width: 1000, height: 600, shots }), { ev, nap } = page, made = [];
+  const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/x', on: () => made.push(1), once: () => made.push(1), removeListener: () => made.pop(), executeJavaScript: c => ev(c) };
+  const ctx = { pluginDir: DIR, electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
+  const plugin = require(DIR);
+  // Where the visible edge of the sidebar and the chat's room are, at a part of the way.
+  const at = part => ev(`(()=>{document.getAnimations().forEach(a=>{a.pause();a.currentTime=240*${part}});const b=document.querySelector('.dframe-sidebar-body'),s=getComputedStyle(b);
+    return {edge:Math.round(b.getBoundingClientRect().right),top:Math.round(b.getBoundingClientRect().top),room:Math.round(parseFloat(getComputedStyle(document.querySelector('.dframe-content-inner')).paddingLeft)),seen:s.opacity,color:s.backgroundColor+' '+getComputedStyle(document.querySelector('.dframe-nav-scroll')).backgroundColor,list:getComputedStyle(document.querySelector('.df-nav-scroll-box')).clipPath,n:document.getAnimations().length}})()`);
+  const hide = on => ev(`(async()=>{document.querySelector('.dframe-root').toggleAttribute('data-collapsed',${on});await 0})()`);
+  const end = () => ev(`(async()=>{document.getAnimations().forEach(a=>a.finish());await new Promise(r=>setTimeout(r,50))})()`);
+  try {
+    plugin.start(ctx); await nap(50);
+    await hide(true);
+    const start = await at(0), mid = await at(0.5), last = await at(0.999);
+    assert.deepEqual(start, { edge: 300, top: 44, room: 300, seen: '1', color: 'rgb(12, 10, 18) rgb(12, 10, 18)', list: 'none', n: 4 }, 'it begins where it was, in its colour');
+    assert(mid.edge > 10 && mid.edge < 290 && Math.abs(mid.edge - mid.room) <= 1, 'the chat follows its edge: ' + JSON.stringify(mid));
+    assert(last.edge <= 1 && last.room <= 1);
+    await at(0.4); await page.shot('sidebar-half');
+    // Again in the middle: on from there, not from an end.
+    const here = await at(0.4); await hide(false);
+    const back = await at(0);
+    assert(Math.abs(back.room - here.room) <= 1 && Math.abs(back.edge - here.edge) <= 1, JSON.stringify([here, back]));
+    assert.equal((await at(0.999)).edge, 300);
+    await end();
+    assert.deepEqual(await at(0), { edge: 300, top: 44, room: 300, seen: '1', color: 'rgba(0, 0, 0, 0) rgb(12, 10, 18)', list: 'none', n: 0 }, 'nothing is left of it');
+    // The one that is shown at the edge is Claude's.
+    const hover = on => ev(`(async()=>{const r=document.querySelector('.dframe-root');for(const a of ['data-hovering','data-peeked'])r.toggleAttribute(a,${on});await 0})()`);
+    await hide(true); const half = await at(0.4); await hover(true);
+    const shown = await at(0.4);
+    assert.deepEqual([shown.n, shown.room], [1, half.room], 'the chat goes on without a jump');
+    await end(); assert.equal((await at(0)).n, 0);
+    await ev(`(async()=>{const r=document.querySelector('.dframe-root');for(const a of ['data-hovering','data-peeked','data-collapsed'])r.removeAttribute(a);await 0})()`);
+    assert.equal((await at(0)).edge, 300, 'it was in sight already, only the chat moves'); await end();
+    // For those who want no motion, and after the plugin is off, it is as before.
+    await ev(`document.documentElement.dataset.reduceMotion='true'`); await hide(true); assert.equal((await at(0)).n, 0);
+    await ev(`delete document.documentElement.dataset.reduceMotion`); await hide(false); await at(0.5);
+    plugin.stop(); await nap(50);
+    assert.equal((await at(0)).n, 0); await hide(true); assert.equal((await at(0)).n, 0);
+    assert.equal(made.length, 0);
+    console.log('sidebar ok');
+    return 0;
+  } catch (e) { console.log(e.stack); return 1; } finally { plugin.stop(); await page.close(); }
+})().then(code => process.exit(code));

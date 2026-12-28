@@ -1,0 +1,55 @@
+/// What a plugin can do in Claude.
+namespace plugin.venclave
+
+/// Venclave's one function. `out` gets the answer; the result is its full length, or -1 for an error.
+pub extern service Claude {
+    fn ask(name: [u8], a: [u8], b: [u8], mut out: [u8]) -> i32 = "venclave"
+}
+
+fn tell(name: str, a: str, b: str) needs { Claude } {
+    let none: Vec<u8> = []
+    let _ = Claude.ask(std.bytes.of_str(name), std.bytes.of_str(a), std.bytes.of_str(b), mut none)
+}
+
+fn answer(name: str, a: str) -> str needs { Claude } {
+    let room: u64 = 4096
+    loop {
+        let out = std.Vec.filled(room, 0u8)
+        let n = Claude.ask(std.bytes.of_str(name), std.bytes.of_str(a), std.bytes.of_str(""), mut out)
+        if n <= 0 { return "" }
+        let size = n.to_u64()
+        if size <= room { return std.bytes.to_str(out[0..size]) catch { _ => "" } }
+        room = size
+    }
+}
+
+/// A line in Venclave's log.
+pub fn log(text: str) needs { Claude } { tell("log", text, "") }
+
+/// The plugin's stylesheet. Calling it again replaces it.
+pub fn css(sheet: str) needs { Claude } { tell("css", sheet, "") }
+
+/// Runs JavaScript in Claude's page and gives back what it returns, or "" for nothing.
+pub fn js(code: str) -> str needs { Claude } { answer("js", code) }
+
+/// A value kept between starts, or "".
+pub fn get(key: str) -> str needs { Claude } { answer("get", key) }
+pub fn set(key: str, value: str) needs { Claude } { tell("set", key, value) }
+
+/// What the user chose in the panel, or the default from plugin.json. Numbers and switches come as text.
+pub fn setting(key: str) -> str needs { Claude } { answer("setting", key) }
+
+/// Calls the plugin's `timer` with this id, again and again.
+pub fn every(seconds: f64, id: i32) needs { Claude } { tell("every", "${seconds}", "${id}") }
+
+/// A Windows notification.
+pub fn notify(text: str) needs { Claude } { tell("notify", text, "") }
+
+/// Only in the harness: a tool the agent can use. `takes` is "sides: number, note: text". The export `tool` runs it.
+pub fn tool(name: str, description: str, takes: str) needs { Claude } { tell("tool", name, "${description}\n${takes}") }
+
+/// What the event is about: "input.command" for one part, "" for all of it as JSON.
+pub fn event(part: str) -> str needs { Claude } { answer("event", part) }
+
+/// The plugin's answer to the event.
+pub fn reply(text: str) needs { Claude } { tell("reply", text, "") }

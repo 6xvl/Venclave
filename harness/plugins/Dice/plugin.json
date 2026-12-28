@@ -1,0 +1,1 @@
+{ "description": "Example of a tool: lets the agent roll dice.", "uses": ["tool"] }

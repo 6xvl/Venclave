@@ -1,0 +1,1 @@
+From @lobehub/icons-static-svg 1.107.0 (MIT, LobeHub). The marks belong to their owners. A file is used for each model with its name in it.

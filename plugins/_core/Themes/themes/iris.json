@@ -1,0 +1,21 @@
+{
+  "name": "Iris",
+  "light": {
+    "back": "#faf8fd",
+    "side": "#f0ebf9",
+    "card": "#ffffff",
+    "text": "#1f1830",
+    "dim": "#5b5170",
+    "accent": "#7450c8",
+    "glow": "#e9a9d3"
+  },
+  "dark": {
+    "back": "#120f1a",
+    "side": "#0c0a12",
+    "card": "#1b1727",
+    "text": "#ece7f7",
+    "dim": "#b1a7c7",
+    "accent": "#9a78ea",
+    "glow": "#6d3f72"
+  }
+}

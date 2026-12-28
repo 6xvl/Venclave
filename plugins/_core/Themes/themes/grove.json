@@ -1,0 +1,21 @@
+{
+  "name": "Grove",
+  "light": {
+    "back": "#f8faf5",
+    "side": "#eef3e8",
+    "card": "#ffffff",
+    "text": "#17231b",
+    "dim": "#4d5f52",
+    "accent": "#2b7a50",
+    "glow": "#d9b98c"
+  },
+  "dark": {
+    "back": "#0f1712",
+    "side": "#0a100c",
+    "card": "#16211a",
+    "text": "#e6f0e8",
+    "dim": "#a6bbab",
+    "accent": "#4fb981",
+    "glow": "#8a6f34"
+  }
+}

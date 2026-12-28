@@ -1,0 +1,21 @@
+{
+  "name": "Claude",
+  "light": {
+    "back": "#fcfcfc",
+    "side": "#f9f9f9",
+    "card": "#ffffff",
+    "text": "#0b0b0b",
+    "dim": "#515151",
+    "accent": "#257de0",
+    "glow": "#d97757"
+  },
+  "dark": {
+    "back": "#151515",
+    "side": "#0b0b0b",
+    "card": "#1a1a1a",
+    "text": "#efefef",
+    "dim": "#c2c2c2",
+    "accent": "#257de0",
+    "glow": "#d97757"
+  }
+}

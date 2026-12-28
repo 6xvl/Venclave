@@ -1,0 +1,21 @@
+{
+  "name": "Rose",
+  "light": {
+    "back": "#fef7f9",
+    "side": "#fae9ef",
+    "card": "#ffffff",
+    "text": "#2c141d",
+    "dim": "#74505e",
+    "accent": "#cf2f6f",
+    "glow": "#f7b3cd"
+  },
+  "dark": {
+    "back": "#170c11",
+    "side": "#10070b",
+    "card": "#22131a",
+    "text": "#f8e6ed",
+    "dim": "#c8a5b3",
+    "accent": "#f0598f",
+    "glow": "#7a0f48"
+  }
+}

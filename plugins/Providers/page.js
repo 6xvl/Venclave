@@ -1,0 +1,105 @@
+// Puts the providers' models into the list Claude's model picker reads. MODELS, PROVIDERS, TOP, AGENTS, SENDERS and SAFE come from index.js.
+var SURFACES = ['ccd', 'cc', 'code'], KEY = 'current_account', MOST = 3;
+var ROOM = 25;   // with more models Claude shows one long list with a search field instead of its menu
+var wanted = '';   // the one that must have room, because it is being picked
+var writing = false, client = null, leave = [], timer = null, menu = null, box = null, own = new WeakMap(), list = [];   // own: what Claude had, by what it has now
+
+function findClient() {
+  var isRoot = function (k) { return k.indexOf('__reactContainer$') === 0; };
+  var root = Array.from(document.body ? document.body.children : []).concat([document]).find(function (e) { return Object.keys(e).some(isRoot); });
+  if (!root) return null;
+  var fiber = root[Object.keys(root).find(isRoot)];
+  for (var left = [fiber.stateNode && fiber.stateNode.current || fiber], n = 0; left.length && n < 4000; n++) {
+    var at = left.pop(), c = at.memoizedProps && at.memoizedProps.client;
+    if (c && typeof c.getQueryCache === 'function') return c;
+    if (at.sibling) left.push(at.sibling);
+    if (at.child) left.push(at.child);
+  }
+  return null;
+}
+
+function entry(like, m) {
+  var made = Object.assign({}, like, { id: m.id, name: m.name, short_name: m.name, description: m.provider, venProvider: m.provider, venTag: m.version, venNote: m.note });
+  delete made.safeguard_fallback_notices;
+  if (like.thinking && like.thinking.effort_options) {
+    made.thinking = { type: 'effort', description: 'Higher effort thinks longer.', effort_options: like.thinking.effort_options
+      .filter(function (o) { return o.id !== 'ultracode'; }).map(function (o) { return { id: o.id, name: o.name }; }) };
+  }
+  return made;
+}
+
+// The most used first and in the menu itself, the rest behind their provider.
+function arranged(given) {
+  // The client can still hold ours from before a reload of this plugin.
+  var models = given.filter(function (m) { return !m.venProvider; });
+  // One that Claude has turned off stays where Claude has it.
+  var off = function (m) { return m.section === 'deprecated' || m.disabled; };
+  var all = models.filter(function (m) { return !off(m); }).concat(MODELS.filter(function (m) { return !models.some(function (c) { return c.id === m.id; }); }).map(function (m) { return entry(models[0], m); }));
+  var used = TOP.concat(models.filter(function (m) { return m.section === 'main'; }).map(function (m) { return m.id; }));
+  var top = used.filter(function (id, i) { return used.indexOf(id) === i && all.some(function (m) { return m.id === id; }); }).slice(0, MOST);
+  var place = function (m) { return Object.assign({}, m, top.indexOf(m.id) >= 0 ? { section: 'main' } : { section: 'overflow', quick_select: false }); };
+  var sorted = top.map(function (id) { return all.find(function (m) { return m.id === id; }); }).concat(all.filter(function (m) { return top.indexOf(m.id) < 0; }));
+  var placed = sorted.map(place), mine = function (m) { return MODELS.some(function (o) { return o.id === m.id; }); };
+  // When there is no room for all, some of ours wait outside, from the end of the list. Claude doesn't show "deprecated"
+  // ones, but still knows their names.
+  var spare = placed.filter(function (m) { return m.section === 'overflow' && mine(m) && m.id !== wanted; }).reverse();
+  var out = spare.slice(0, Math.max(0, placed.length - ROOM));
+  return placed.map(function (m) { return out.indexOf(m) < 0 ? m : Object.assign({}, m, { section: 'deprecated', venWaits: true }); }).concat(models.filter(off));
+}
+
+// The same data back when there is nothing to change, so this doesn't answer itself.
+function changed(data, add) {
+  if (!data || !Array.isArray(data.model_selector_config)) return data;
+  if (own.has(data)) return add ? data : own.get(data);
+  if (!add) return data;
+  var next = Object.assign({}, data, { model_selector_config: data.model_selector_config.map(function (s) {
+    return SURFACES.indexOf(s.id) < 0 || !s.models.length ? s : Object.assign({}, s, { models: arranged(s.models) });
+  }) });
+  own.set(next, data);
+  var shown = next.model_selector_config.find(function (s) { return s.id === 'ccd'; });
+  if (shown) list = shown.models;
+  return next;
+}
+
+// Every write goes through here. The client tells of it while it still writes, and that must not start another one.
+function put(q, next) {
+  writing = true;
+  try { client.setQueryData(q.queryKey, next, { updatedAt: q.state.dataUpdatedAt }); } finally { writing = false; }
+  // The client can keep parts of the old data in a copy of its own.
+  if (own.has(next) && q.state.data !== next) own.set(q.state.data, own.get(next));
+}
+
+function apply(add) {
+  client.getQueryCache().getAll().forEach(function (q) {
+    var data = q.state.data, next = q.queryKey[0] === KEY ? changed(data, add) : data;
+    if (next !== data) put(q, next);
+  });
+}
+
+// Lets one in that waits outside. Says whether the menu gets another row by that.
+function bring(id) {
+  if (!list.some(function (m) { return m.venWaits && m.id === id; })) return false;
+  wanted = id;
+  client.getQueryCache().getAll().forEach(function (q) {
+    var had = q.queryKey[0] === KEY && own.get(q.state.data);
+    if (had) put(q, changed(had, true));
+  });
+  return true;
+}
+
+function begin(tries) {
+  client = findClient();
+  if (!client) { if (tries) timer = setTimeout(begin, 500, tries - 1); return; }
+  apply(true);
+  menu = modelMenu(PROVIDERS);
+  leave = [menu.watch({ models: function () { return list; }, bring: bring }), client.getQueryCache().subscribe(function (e) { if (!writing && e.type === 'updated' && e.query.queryKey[0] === KEY) apply(true); })];
+}
+
+if (window.__VenclaveProviders) window.__VenclaveProviders.leave();
+box = pings(AGENTS, SAFE);   // after the old one has put Claude's lists back
+var panel = pingPanel(AGENTS, SENDERS), slash = slashMenu();
+var faces = document.createElement('style');   // for Themes, which shows who answers
+faces.textContent = SENDERS.map(function (s) { return '[data-epitaxy-entry^="msg_ven_' + s.id + '_"]{--ven-who:' + JSON.stringify(s.name) + (s.logo ? ';--ven-logo:url("' + s.logo + '");--ven-mark:""' : ';--ven-logo:linear-gradient(#0000,#0000);--ven-mark:' + JSON.stringify(s.name.charAt(0))) + '}'; }).join('\n');
+document.head.appendChild(faces);
+window.__VenclaveProviders = { leave: function () { clearTimeout(timer); box.leave(); panel.leave(); slash.leave(); faces.remove(); leave.forEach(function (f) { f(); }); if (menu) menu.leave(); if (client) apply(false); delete window.__VenclaveProviders; } };
+begin(120);

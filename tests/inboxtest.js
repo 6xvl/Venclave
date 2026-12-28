@@ -1,0 +1,212 @@
+// The Inbox plugin in a page whose sidebar holds its chats the way Claude's does.
+//   node inboxtest.js [folder with Claude's own .css files] [folder for pictures]
+const fs = require('fs'), path = require('path'), assert = require('assert');
+const edge = require('./edge');
+const [, , cssDir, shots] = process.argv;
+const DIR = path.join(__dirname, '../plugins/Inbox');
+const rules = require(DIR + '/rules.js');
+
+// ---- The rules alone
+const HOUR = 3600000, DAY = 24 * HOUR, T = 1000 * DAY;
+const chat = more => ({ id: 'a', at: T, starred: false, asks: false, works: false, failed: false, unread: false, ...more });
+const after = (c, mine, now) => rules.shelf(c, rules.live(c, mine, now), now);
+const settled = rules.put(chat(), {}, 'settle', T), asking = chat({ asks: true });
+assert.equal(after(chat(), settled, T + HOUR), 'Settled');
+assert.equal(after(chat({ works: true }), settled, T + HOUR), 'Working', 'written to again');
+assert.equal(after(chat({ unread: true, at: T + 5 }), settled, T + HOUR), 'Inbox', 'something new');
+assert.equal(after(chat({ unread: true, at: T - 5 }), settled, T + HOUR), 'Settled', 'it was unread already');
+assert.equal(rules.put(chat({ works: true }), {}, 'settle', T).settled, undefined, 'what still works is not done');
+assert.equal(after(asking, rules.put(asking, {}, 'settle', T), T + 1), 'Settled', 'put away with its question');
+const snoozed = rules.put(chat(), {}, 'snooze', T, T + HOUR);
+assert.equal(after(chat({ works: true }), snoozed, T + 1), 'Snoozed');
+assert.equal(after(chat({ unread: true, at: T + 5 }), snoozed, T + 9), 'Snoozed', 'an answer waits');
+assert.equal(after(chat({ unread: true, failed: true, at: T + 5 }), snoozed, T + 9), 'Inbox', 'a failure does not');
+assert.equal(after(asking, snoozed, T + 9), 'Inbox');
+assert.equal(after(chat(), snoozed, T + HOUR), 'Inbox');
+let quiet = rules.put(asking, {}, 'snooze', T, T + HOUR);
+assert.equal(after(asking, quiet, T + 9), 'Snoozed', 'it asked before');
+quiet = rules.live(chat(), quiet, T + 9);
+assert.equal(after(asking, quiet, T + 10), 'Inbox', 'a new question');
+assert.equal(rules.put(chat(), {}, 'snooze', T, T - 1).snoozed, undefined);
+assert.equal(after(chat(), {}, T + 8 * DAY), 'Settled', 'nobody touched it for a week');
+assert.equal(after(chat({ starred: true }), {}, T + 8 * DAY), 'Pinned');
+assert.equal(after(chat(), rules.put(chat(), {}, 'return', T + 8 * DAY), T + 9 * DAY), 'Inbox');
+// Like T3: at work by when it was sent, and what only writes on doesn't move.
+const order = (shelf, all, mine = {}) => rules.sort(shelf, all, id => mine[id] || {}).map(c => c.id).join('');
+assert.equal(order('Working', [chat({ id: 'l', at: T + 900, began: T }), chat({ id: 'f', at: T + 60, began: T + 50 })]), 'fl');
+assert.equal(order('Inbox', [chat({ id: 'x' }), chat({ id: 'y', at: T - 9 })], { y: { back: T + 1 } }), 'yx');
+assert.equal(order('Settled', [chat({ id: 'x' }), chat({ id: 'y', at: T - 9 })], { y: { settled: T + 1 } }), 'yx');
+assert.equal(order('Snoozed', [chat({ id: 'x' }), chat({ id: 'y' })], { x: { snoozed: T + 9 }, y: { snoozed: T + 1 } }), 'yx');
+assert.equal(rules.live(chat(), { pinned: true, touched: T - 80 * DAY }, T).touched, T, 'what is still there is not forgotten');
+// Old, but just opened or unpinned: it stays where it is. Reading one that is put away doesn't bring it back.
+const old = T + 8 * DAY, read = rules.put(chat({ unread: true }), {}, 'open', old);
+assert.equal(after(chat(), read, old + 1), 'Inbox');
+assert.equal(after(chat(), rules.put(chat(), { pinned: true }, 'unpin', old), old + 1), 'Inbox');
+assert.equal(after(chat(), rules.put(chat(), {}, 'open', old), old + 1), 'Settled');
+const friday = rules.naps(new Date(2026, 11, 25, 22).getTime()), sunday = rules.naps(new Date(2026, 11, 27, 8).getTime());
+assert.deepEqual([friday.length, friday[3][1], sunday.length], [4, new Date(2026, 11, 28, 9).getTime(), 3]);
+
+// ---- In a page
+const css = cssDir ? fs.readdirSync(cssDir).filter(f => f.endsWith('.css')).map(f => fs.readFileSync(path.join(cssDir, f), 'utf8')).join('\n') : '';
+const html = `<!doctype html><html class="cds-root" data-mode="dark"><meta charset=utf8><style>${css}</style>
+<body style="margin:0;background:var(--cds-surface-1,#191919);color:var(--cds-text-primary,#eee);font-family:var(--cds-font-sans,system-ui)">
+<aside class="dframe-sidebar" style="position:static;width:300px;height:100vh;overflow:auto;padding:8px;box-sizing:border-box;background:var(--cds-surface-0,#0b0b0b)"><div data-todays-list><div id=nav>New session</div><div id=recents><div data-recents-list id=native></div></div></div></aside>
+<script>
+  // Like React: an element points at one of two versions, and the top knows which one is shown.
+  window.opened = [];
+  window.show = chats => {
+    const native = document.getElementById('native');
+    native.innerHTML = chats.map(c => '<div data-row-key="code:' + c.ref.id + '">' + c.title + '</div>').join('');
+    const old = window.now, top = { memoizedProps: null, stateNode: {} };
+    const list = { memoizedProps: { sessions: chats, onOpen: (ref, x, e) => { opened.push(ref.kind + ' ' + ref.id + ' ' + !!e); history.replaceState(null, '', '#'); } }, return: top };
+    const host = { memoizedProps: {}, return: list };
+    top.child = list; list.child = host; top.stateNode.current = top;
+    if (old) { [[top, old.top], [list, old.list], [host, old.host]].forEach(([a, b]) => { a.alternate = b; b.alternate = a; }); old.top.stateNode.current = top; }
+    window.now = { top, list, host };
+    window.press = window.press || [];
+    // The element keeps pointing at the old version.
+    for (const e of native.children) e.__reactFiber$x = (old || window.now).host;
+  };
+  // Claude's rows are dragged from a press on them, and listen in the document for the rest.
+  document.addEventListener('pointerdown', e => { const r = e.target.closest('[data-row-key]'); if (r) { const b = r.getBoundingClientRect(); window.at = null; press.push('down ' + r.dataset.rowKey + ' ' + (e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top - 40 && e.clientY <= b.bottom + 40)); window.dragged = true; } });
+  document.addEventListener('pointermove', e => { if (window.dragged) window.at = Math.round(e.clientX) + ',' + Math.round(e.clientY); });
+  document.addEventListener('pointerup', e => { if (window.dragged) { press.push('up ' + Math.round(e.clientX) + ',' + Math.round(e.clientY)); window.dragged = false; } });
+</script>`;
+
+(async () => {
+  const page = await edge(html, { width: 700, height: 820, shots });
+  const { ev, nap, click, key, shot, over } = page;
+  const made = [], saved = {};
+  const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/epitaxy', on: () => made.push(1), once: () => made.push(1), removeListener: () => made.pop(), executeJavaScript: code => ev(code) };
+  const ctx = { pluginDir: DIR, venclave: { get: async k => saved[k] ? JSON.parse(saved[k]) : null, set: async (k, v) => { saved[k] = JSON.stringify(v); } }, electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
+  const now = Date.now(), min = 60000;
+  const one = (id, title, ago, more = {}, cwd = 'E:\\Projects\\Venclave') => ({ ref: { kind: 'code', id }, title, updatedAtMs: now - ago, isRunning: false, pendingPermissions: 0, liveStatus: 'idle', hasError: false, isUnread: false, isStarred: false, source: { kind: 'code', data: { cwd } }, ...more });
+  let all = [one('p', 'Release checklist', 50 * min, { isStarred: true }), one('q', 'Fix the login page', 2 * min, { isRunning: true, liveStatus: 'awaiting', pendingPermissions: 1 }),
+    one('d', 'Write the inbox plugin', 9 * min, { isUnread: true }), one('f', 'Build fails on Windows', 40 * min, { isUnread: true, hasError: true }, 'E:\\Projects\\Storage'),
+    one('w', 'Port the parser', min, { isRunning: true, liveStatus: 'running' }), one('i', 'Clean up the settings file', 3 * HOUR, {}, 'C:\\x\\scratch-2026-12-25-445edc'), one('o', 'An old idea', 9 * DAY),
+    one('n', 'Never began', 229 * DAY, { isRunning: true, liveStatus: 'running' })];
+  const show = async chats => { all = chats; await ev(`show(${JSON.stringify(chats)})`); await nap(300); };
+  const change = (id, more) => show(all.map(c => c.ref.id === id ? { ...c, ...more } : c));
+  const list = () => ev(`[...document.querySelectorAll('#venclave-inbox .i-head,#venclave-inbox .i-chat')].map(e=>e.dataset.shelf?e.dataset.shelf+e.lastChild.textContent:e.dataset.chat+(e.sign.textContent&&':'+e.sign.textContent))`);
+  const until = async (what, f) => { for (let i = 0; i < 60; i++) { if (await f()) return; await nap(100); } throw new Error('waited too long for ' + what); };
+  let plugin = require(DIR);
+  try {
+    await show(all);
+    await plugin.start(ctx); await until('the inbox', async () => (await list()).length);
+    await nap(200);
+    assert.deepEqual(await list(), ['Pinned1', 'p', 'Working1', 'w:Working', 'Inbox4', 'q:Needs you', 'd:Completed', 'f:Failed', 'i', 'Settled2'], 'a chat that never began does not work');
+    assert.deepEqual(await ev(`[getComputedStyle(document.getElementById('recents')).display,document.querySelector('[data-chat=i] .i-more').textContent,document.getElementById('nav').offsetHeight>0]`), ['none', 'No folder', true]);
+    await over('[data-chat=d]'); await shot('claude-inbox');
+
+    // Opened the way Claude does it.
+    await click('[data-chat=d] .i-open');
+    assert.deepEqual(await ev('opened'), ['code d true']);
+    // React shows the other version now: read again, not the old one.
+    await change('d', { isUnread: false });
+    assert.equal((await list())[6], 'd');
+    await nap(2600);   // nothing changed for longer than the pause
+    await change('w', { isRunning: false, liveStatus: 'idle', isUnread: true, updatedAtMs: Date.now() });
+    assert((await list()).includes('w:Working'), 'a moment between two turns is still work');
+    await until('the end of its work', async () => (await list()).includes('w:Completed'));
+    assert.deepEqual((await list()).slice(2, 5), ['Inbox5', 'w:Completed', 'q:Needs you']);
+
+    // It goes on by itself after its turn: that is work, too.
+    const data = all.find(c => c.ref.id === 'w').source;
+    await change('w', { isUnread: false, source: { ...data, data: { ...data.data, hasBackgroundActivity: true, goesOnByItself: true } } });
+    assert((await list()).includes('w:Working'));
+    await change('w', { isUnread: true, source: data }); await until('the end', async () => (await list()).includes('w:Completed'));
+
+    // Dragged out: Claude's own row gets the press where the mouse was, and the drop. Nothing is opened by it.
+    const from = await page.drag('[data-chat=i] .i-open', [[200, 300], [420, 320], [500, 400]]);
+    assert.deepEqual(await ev('press.splice(0)'), ['down code:i true', 'up 500,400']);
+    await until('that it was opened', async () => saved.inbox && JSON.parse(saved.inbox).chats.i?.used);
+    // Let go in the sidebar it goes back to where it began, since Claude's rows there can't be seen.
+    const again2 = await page.drag('[data-chat=i] .i-open', [[200, 300], [150, 500]]);
+    assert.deepEqual(await ev('press.splice(0)'), ['down code:i true', `up ${Math.round(again2.x)},${Math.round(again2.y)}`]);
+    assert.deepEqual(await ev(`[opened.length,document.getElementById('recents').getAttribute('style'),getComputedStyle(document.getElementById('recents')).display]`), [1, '', 'none']);
+
+    // Settled with its button, which opens nothing; there again when it is written to.
+    await click('[data-chat=d] [data-act=settle]'); await nap(100);
+    assert(!(await list()).includes('d'));
+    assert.equal((await ev('opened')).length, 1);
+    await click('[data-shelf=Settled]');
+    assert.deepEqual((await list()).slice(-3), ['d', 'o', 'n']);
+    await change('d', { isRunning: true, liveStatus: 'running', updatedAtMs: Date.now() });
+    assert.deepEqual((await list()).slice(2, 5), ['Working1', 'd:Working', 'Inbox4']);
+    assert.deepEqual((await list()).slice(-3), ['Settled2', 'o', 'n']);
+
+    // Snoozed from the menu, with the keyboard; Escape only closes it and says nothing to Claude.
+    await ev(`window.heard=0;addEventListener('keydown',e=>{if(e.key==='Escape')heard++})`);
+    await click('[data-chat=i] [data-act=later]'); await shot('claude-inbox-snooze');
+    await key('Escape', 27);
+    assert.deepEqual(await ev(`[!!document.getElementById('venclave-inbox-menu'),heard]`), [false, 0]);
+    await click('[data-chat=i] [data-act=later]'); await key('ArrowDown', 40); await key('Enter', 13); await nap(100);
+    if (await ev(`!!document.getElementById('venclave-inbox-menu')`)) await click('#venclave-inbox-menu button:nth-of-type(2)');
+    await click('[data-shelf=Snoozed]');
+    let l = await list(), at = l.indexOf('Snoozed1');
+    assert.equal(l[at + 1], 'i');
+    assert.equal(await ev(`document.querySelector('[data-chat=i] .i-when').textContent`), 'in 3h');
+    await change('i', { pendingPermissions: 1, liveStatus: 'awaiting' });
+    assert((await list()).includes('i:Needs you') && !(await list()).includes('Snoozed1'), 'a question brings it back');
+    await change('i', { pendingPermissions: 0, liveStatus: 'idle' });
+
+    // The right click has everything.
+    await click('[data-chat=i]', 'right'); await shot('claude-inbox-menu');
+    await ev(`[...document.querySelectorAll('#venclave-inbox-menu button')].find(b=>b.textContent==='Pin').click()`); await nap(100);
+    assert.deepEqual((await list()).slice(0, 3), ['Pinned2', 'i:Back', 'p']);
+
+    // What was done is kept, also when the plugin starts again, and a time that is over brings a chat back.
+    await until('the file', async () => saved.inbox && JSON.parse(saved.inbox).chats.i.pinned);
+    const before = JSON.parse(saved.inbox);
+    before.chats.f = { snoozed: Date.now() + 1500, since: Date.now(), touched: Date.now() };
+    before.chats.gone = { settled: 1, touched: 1 };
+    saved.inbox = JSON.stringify(before);
+    await plugin.stop(); await nap(100);
+    assert.equal(made.length, 0, 'nothing is left listening');
+    assert.deepEqual(await ev(`[!!document.getElementById('venclave-inbox'),getComputedStyle(document.getElementById('recents')).display]`), [false, 'block'], "Claude's own list is there again");
+    for (const f of Object.keys(require.cache)) if (f.startsWith(path.resolve(DIR))) delete require.cache[f];
+    plugin = require(DIR);
+    await plugin.start(ctx); await until('the inbox', async () => (await list()).length);
+    assert((await list()).includes('Snoozed1'));
+    await until('the time', async () => (await list()).includes('f:Failed'));
+    await until('the file', async () => !JSON.parse(saved.inbox).chats.gone);
+
+    // Claude builds its sidebar anew, and later there are no chats to be read: then its own list shows.
+    await ev(`(()=>{const r=document.getElementById('recents');const n=r.cloneNode(true);r.replaceWith(n)})()`); await show(all); await nap(300);
+    assert((await list()).length > 5);
+    assert.equal(await ev(`document.querySelectorAll('#venclave-inbox').length`), 1);
+    await click('[data-act=switch]');
+    assert.deepEqual([await list(), await ev(`getComputedStyle(document.getElementById('recents')).display`)], [[], 'block']);
+    await click('[data-act=switch]');
+    assert((await list()).length > 5);
+    // A write that fails once isn't the last one.
+    const set = ctx.venclave.set, shout = console.error; let failed = 0;
+    console.error = () => {}; ctx.venclave.set = async () => { failed++; throw new Error('EPERM'); };
+    await click('[data-shelf=Pinned]'); await until('the failure', async () => failed);
+    ctx.venclave.set = set; console.error = shout;
+    await click('[data-shelf=Pinned]'); await click('[data-shelf=Pinned]');
+    await until('the file', async () => JSON.parse(saved.inbox).folded.Pinned === true);
+    await click('[data-shelf=Pinned]');
+
+    // Work alone is never written down, or two windows that see it differently would answer each other for ever.
+    let writes = 0; const count = ctx.venclave.set; ctx.venclave.set = async (k, v) => { writes++; return count(k, v); };
+    const same = all; for (let i = 0; i < 4; i++) { await change('p', { isRunning: i % 2 === 0, updatedAtMs: Date.now() }); await nap(i % 2 ? 2200 : 0); }
+    await show(same); await nap(2300); assert.equal(writes, 0); ctx.venclave.set = count;
+
+    // While it runs: no chats, no way to open them, or no list at all. Never the old rows.
+    const native = async what => { await nap(300); assert.deepEqual([await list(), await ev(`getComputedStyle(document.getElementById('recents')).display`)], [[], 'block'], what); };
+    const full = all;
+    await show([]); await native('no chats');
+    await show(full); assert((await list()).length > 5);
+    await ev(`delete now.list.memoizedProps.onOpen;document.getElementById('native').append('x')`); await native('no way to open them');
+    await show(full); assert((await list()).length > 5);
+    await ev(`document.getElementById('native').removeAttribute('data-recents-list');document.getElementById('native').append('x')`); await native('no list');
+    await ev(`document.getElementById('native').setAttribute('data-recents-list','')`); await show(full); assert((await list()).length > 5);
+
+    // An update that opens chats another way: Claude's own list shows, not one that does nothing.
+    await plugin.stop(); await ev('delete now.list.memoizedProps.onOpen'); await plugin.start(ctx); await nap(600);
+    assert.deepEqual([await list(), await ev(`getComputedStyle(document.getElementById('recents')).display`)], [[], 'block']);
+    console.log('inbox ok');
+    return 0;
+  } catch (e) { console.log(e.stack); return 1; } finally { plugin.stop(); await page.close(); }
+})().then(code => process.exit(code));

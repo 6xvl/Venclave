@@ -1,0 +1,21 @@
+{
+  "name": "Ember",
+  "light": {
+    "back": "#fdf8f4",
+    "side": "#f7ece3",
+    "card": "#ffffff",
+    "text": "#2a1a12",
+    "dim": "#6d5344",
+    "accent": "#c25a22",
+    "glow": "#f0b7a4"
+  },
+  "dark": {
+    "back": "#17100c",
+    "side": "#100a07",
+    "card": "#221813",
+    "text": "#f6e9e0",
+    "dim": "#c4aa9b",
+    "accent": "#e88347",
+    "glow": "#7d3f35"
+  }
+}

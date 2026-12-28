@@ -1,0 +1,20 @@
+/// Counts how often Claude was opened.
+namespace plugin
+
+@export("start") pub fn start() {
+    provide { venclave.Claude } {
+        let count = (std.num.parse_u64(venclave.get("starts")) catch { _ => 0u64 }) + 1
+        venclave.set("starts", "${count}")
+        venclave.log("start number ${count}")
+        venclave.css("body { accent-color: ${venclave.setting("color")} }")
+        venclave.every(60.0, 1)
+    }
+}
+
+@export("page") pub fn page() {
+    provide { venclave.Claude } { venclave.log("page: ${venclave.js("return document.title")}") }
+}
+
+@export("timer") pub fn timer(_id: i32) {
+    provide { venclave.Claude } { venclave.log("another minute") }
+}
