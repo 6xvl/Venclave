@@ -32,7 +32,7 @@ function callCfgFlags(cp, root, node, e, n) {
   });
 }
 
-function blockDeviceCheck(ctx) {
+function blockPrivacyRequests(ctx) {
   const net = ctx.electron && ctx.electron.net;
   if (!net || typeof net.fetch !== 'function') return null;
   const original = net.fetch;
@@ -45,7 +45,7 @@ function blockDeviceCheck(ctx) {
         }
       } catch (e) {}
       if (typeof Response === 'function') return Promise.resolve(new Response('', { status: 403, statusText: 'Blocked' }));
-      return Promise.reject(new Error('Venclave: device check blocked'));
+      return Promise.reject(new Error('Venclave: request blocked'));
     }
     return original.apply(this, arguments);
   };
@@ -96,7 +96,7 @@ async function giveBack(ctx, st) {
 
 module.exports = definePlugin({
   name: 'NoTrace',
-  description: 'Turns off Claude telemetry at app level: consent flags, Sentry egress, crash upload, RUM consent, Claude Code child env, and device-check requests.',
+  description: 'Turns off Claude telemetry at app level: consent flags, Sentry egress, crash upload, RUM consent, Claude Code child env, and privacy-sensitive requests.',
   defaultEnabled: true,
   async start(ctx) {
     if (active) return;
@@ -116,7 +116,7 @@ module.exports = definePlugin({
     });
     clearTimeout(st.giveBack);
     Object.assign(st, { cfgNow: null, wcs: new Map(), onWcCreated: null, rumTimer: null });
-    if (!st.blockRestore) st.blockRestore = blockDeviceCheck(ctx);
+    if (!st.blockRestore) st.blockRestore = blockPrivacyRequests(ctx);
 
     const inject = (wc, consent) => {
       const js = `(function(){try{var r=window.DD_RUM;if(r&&typeof r.setTrackingConsent==='function'){r.setTrackingConsent(${JSON.stringify(consent)});return true;}return false;}catch(e){return false;}})()`;
@@ -175,7 +175,7 @@ module.exports = definePlugin({
       ctx.log('cfgflags enable failed: ' + e.message);
     }
 
-    ctx.log('enabled; device checks blocked');
+    ctx.log('enabled; privacy requests blocked');
   },
   async stop(ctx) {
     if (!active) return;
@@ -197,7 +197,7 @@ module.exports = definePlugin({
       sentryEgressOff: globalThis.__sentryEgressClientOff === true,
       crashUpload,
       env,
-      deviceCheckBlocked: !!active && !!active.blockRestore,
+      privacyRequestsBlocked: !!active && !!active.blockRestore,
       telemetryFlags: active && active.cfgApplied ? active.cfgNow : null,
       pagesTracked: active ? active.wcs.size : 0,
     };
