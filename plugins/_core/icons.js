@@ -3,11 +3,11 @@
 //   iconLetter(name) gives a promise of the letter of an icon like "ArrowClockwise", or of '' when Claude has none by that name.
 //                    They are letters of a font
 //   claudeLogo()     gives a promise of the path of Claude's logo, drawn in a box of 100 by 100, or of ''. logoOf(path) makes a
-//                    picture of it for CSS, of which only the shape counts
+//                    picture of it for CSS, in black or in the given colour
 //   inkOn(colour)    white for on a dark colour, black for on a light one, as CSS. The browser compares how light the colour
 //                    looks, so this follows any theme. From 0.72 of 1 it is light: Claude's orange is 0.67 and has white on it
 function inkOn(colour) { return 'oklch(from ' + colour + ' clamp(0,(0.72 - l)*1000,1) 0 0)'; }
-function logoOf(path) { return 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="' + path + '"/></svg>') + '")'; }
+function logoOf(path, colour) { return 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"' + (colour ? ' fill="' + colour + '"' : '') + '><path d="' + path + '"/></svg>') + '")'; }
 function iconLetter(name) {
   return inScripts(name, new RegExp('[{,]"?' + name + '"?:(\\d{5})\\b'), function (found) {
     return +found >= 0xe000 && +found <= 0xf8ff ? String.fromCharCode(+found) : '';   // where fonts keep letters of their own

@@ -246,14 +246,14 @@
 
   // Who answers, like in a group chat: a circle with a logo and a name at the start of each answer, and nothing at the person's
   // own messages. Claude marks the first row of an answer as an article. For an answer of someone else a plugin sets --ven-who
-  // (the name) and --ven-logo (a picture, of which only the shape counts) on it, or --ven-mark (a letter) for one without a logo.
-  function faces() {
+  // (the name) and --ven-logo (a white picture, and a black one in --ven-logo-dark) on it, or --ven-mark (a letter) for one
+  // without a logo. Circle and logo are one layer: as two they came apart while Claude worked.
+  function faces(theme) {
     var ink = names.brand || names.accent, fill = ink ? 'var(' + ink + ')' : '#d97757', answer = '[role="article"]>[data-epitaxy-entry]:has(>[data-row-gap="own"])';
-    var on = inkOn(fill), empty = 'linear-gradient(#0000,#0000)';
-    if (!logo) claudeLogo().then(function (path) { if (path) { logo = logoOf(path); soon(); } });
+    var circle = read(theme ? theme.accent : probe('color', fill)), light = !!circle && lab(circle).l > 0.72, on = light ? '#000' : '#fff';   // as inkOn does
+    if (!logo) claudeLogo().then(function (path) { if (path) { logo = path; soon(); } });
     return answer + '::before{content:var(--ven-mark,"' + (logo ? '' : 'C') + '");position:absolute;top:0;box-sizing:border-box;width:24px;height:24px;margin-left:-26px;border-radius:50%;'
-      + 'display:grid;place-items:center;font:600 12px/1 system-ui;color:' + on + ';background:' + fill + '}\n'
-      + answer + '::after{content:"";position:absolute;top:0;width:24px;height:24px;margin-left:-26px;pointer-events:none;background:' + on + ';mask:var(--ven-logo,' + (logo || empty) + ') center/15px 15px no-repeat}\n'
+      + 'display:grid;place-items:center;font:600 12px/1 system-ui;color:' + on + ';background:' + (light ? 'var(--ven-logo-dark,' : '') + 'var(--ven-logo,' + (logo ? logoOf(logo, on) : 'linear-gradient(#0000,#0000)') + ')' + (light ? ')' : '') + ' center/15px 15px no-repeat,' + fill + '}\n'
       + answer + '>[data-row-gap]::before{content:var(--ven-who,"Claude");display:block;margin:0 0 2px 4px;font-size:12px;line-height:18px;font-weight:600;opacity:.75}\n';
   }
 
@@ -273,7 +273,7 @@
     if (c.mono.trim()) out += everywhere('mono', font(c.mono) + ',monospace');
     ['size', 'monoSize', 'width'].forEach(function (k) { if (length(c[k])) out += everywhere(k, length(c[k])); });
     if (c.wrap) out += 'pre,pre code{white-space:pre-wrap!important;overflow-wrap:anywhere!important}\n';
-    if (c.faces) out += faces();
+    if (c.faces) out += faces(theme);
     if (c.glass < 100 && names.raised) {
       rules.forEach(function (r) {
         if (r.ground.indexOf('var(' + names.raised) !== 0) return;

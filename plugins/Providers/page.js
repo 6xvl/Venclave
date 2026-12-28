@@ -106,7 +106,7 @@ if (window.__VenclaveProviders) window.__VenclaveProviders.leave();
 box = pings(AGENTS, SAFE);   // after the old one has put Claude's lists back
 var panel = pingPanel(AGENTS, SENDERS), slash = slashMenu();
 var faces = document.createElement('style');   // for Themes, which shows who answers
-faces.textContent = SENDERS.map(function (s) { return '[data-epitaxy-entry^="msg_ven_' + s.id + '_"]{--ven-who:' + JSON.stringify(s.name) + (s.logo ? ';--ven-logo:url("' + s.logo + '");--ven-mark:""' : ';--ven-logo:linear-gradient(#0000,#0000);--ven-mark:' + JSON.stringify(s.name.charAt(0))) + '}'; }).join('\n');
+faces.textContent = SENDERS.map(function (s) { return '[data-epitaxy-entry^="msg_ven_' + s.id + '_"]{--ven-who:' + JSON.stringify(s.name) + (s.logo ? ';--ven-logo:url("' + s.logo + '");--ven-logo-dark:url("' + s.logo.replace(/%23fff/g, '%23000') + '");--ven-mark:""' : ';--ven-logo:linear-gradient(#0000,#0000);--ven-logo-dark:var(--ven-logo);--ven-mark:' + JSON.stringify(s.name.charAt(0))) + '}'; }).join('\n');
 document.head.appendChild(faces);
 window.__VenclaveProviders = {
   next: function () { return new Promise(function (r) { waiting = r; hand(); }); },

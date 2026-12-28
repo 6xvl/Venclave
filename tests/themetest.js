@@ -132,9 +132,20 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
   await ev(`window.__VenclaveIcons={'claude logo':Promise.resolve('m19.6 66.5z')}`);
   await click('[data-control=wrap]'); await answer(); await nap(200);
   assert.equal((await faces())[0], '"","Claude"');
-  assert.match(await ev(`getComputedStyle(document.querySelector('#talk [data-epitaxy-entry]'),'::after').maskImage`), /svg.*66\.5z/);
-  const paint = c => ev(`(()=>{const e=document.querySelector('#talk [data-epitaxy-entry]'),k=[...document.styleSheets,...document.adoptedStyleSheets].flatMap(s=>[...s.cssRules]).find(r=>/article.*::after/.test(r.selectorText)),p=document.createElement('i');p.style.color=k.style.background.replace(/var\\([^)]*\\)|#d97757/,'${c}');document.body.append(p);const x=getComputedStyle(p).color;p.remove();return x})()`);
-  for (const [c, on] of [['#d97757', 1], ['#9a78ea', 1], ['#1f2430', 1], ['#000', 1], ['#fff', 0], ['#ffd866', 0], ['#a6e3a1', 0]]) assert.equal(await paint(c), `oklch(${on} 0 0)`, c);
+  // One layer holds the circle and the logo, white on a dark colour and black on a light one.
+  const circle = () => ev(`(()=>{const e=document.querySelector('#talk [data-epitaxy-entry]'),b=getComputedStyle(e,'::before');return {after:getComputedStyle(e,'::after').content,ink:b.color,logo:decodeURIComponent(b.backgroundImage),at:b.backgroundPosition+' '+b.backgroundSize}})()`);
+  let drawn = await circle();
+  assert.equal(drawn.after, 'none');
+  assert.match(drawn.logo, /svg.*fill="#fff".*66\.5z/); assert.equal(drawn.ink, 'rgb(255, 255, 255)');
+  const look = accent => { const t = accent && { back: '#101010', side: '#101010', card: '#202020', text: '#eeeeee', dim: '#999999', accent }; return { dark: t, light: t, contrast: 100, font: '', mono: '', size: '', monoSize: '', width: '', glass: 100, wrap: false, faces: true }; };
+  for (const [c, on] of [[null, '#fff'], ['#d97757', '#fff'], ['#9a78ea', '#fff'], ['#1f2430', '#fff'], ['#ffffff', '#000'], ['#ffd866', '#000'], ['#a6e3a1', '#000']]) {
+    await ev(`__VenclaveThemes.apply(${JSON.stringify(look(c))})`); drawn = await circle();
+    assert(drawn.logo.includes(`fill="${on}"`), c + ' has ' + drawn.logo.slice(0, 160)); assert.equal(drawn.ink, on === '#fff' ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)', c);
+  }
+  // The last one was light. A plugin that gives only a white logo keeps its own there, and never gets Claude's.
+  await ev(`document.querySelector('#talk [data-epitaxy-entry]').style.setProperty('--ven-logo','url("data:image/svg+xml,other")')`);
+  assert.match((await circle()).logo, /^url\("data:image\/svg\+xml,other"\)/);
+  await show();
   await ev(`document.getElementById('talk').remove()`);
   assert((await offered('mono')).length > 2 && (await offered('font')).includes('Arial'), 'the fonts are still there after a change');
   assert.deepEqual([await read('--transcript-measure'), await read('--cds-font-size-prose'), await read('--cds-font-size-code')], ['1280px', '17px', '14px']);
