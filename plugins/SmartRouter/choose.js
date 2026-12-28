@@ -32,8 +32,11 @@ function choose({ size, job, limits, shares = {}, fresh = false }) {
     if (fresh && by.claude?.ready && by.codex?.ready && by.claude.staleAt == null && by.codex.staleAt == null && claude !== null && codex !== null) add('deepseek', 'providers:deepseek', by.deepseek.model ?? 'deepseek-flash');
     else notes.push('Paid routing needs fresh, known limits for both subscriptions; tell the user.');
   }
-  const [best, next] = candidates.sort((a, b) => b.score - a.score).map(({ agent, model }) => ({ agent, model }));
+  const helpers = candidates.sort((a, b) => b.score - a.score).map(({ agent, model }) => ({ agent, model }));
+  // A handoff costs this chat about three steps, and the helper reads everything again. A review needs someone else.
+  const own = job !== 'review' && (size === 'toggle' || size === 'small' && claude !== null && claude < weight.orchestrate);
+  const [best, next] = own ? [{ agent: 'this chat', model: brain }, helpers[0]] : helpers;
   if ([best, next].some(route => route?.agent === 'providers:deepseek')) notes.push(`DeepSeek costs real money.${by.deepseek.why ? ` ${by.deepseek.why}.` : ''}`);
-  return result(best ?? null, next ?? null, best ? 'Highest eligible share after subscription usage; Opus stays in charge.' : 'No eligible helper; tell the user before proceeding.');
+  return result(best ?? null, next ?? null, own ? 'A few steps cost less here than a handoff; use a helper if it means much reading.' : best ? 'Highest eligible share after subscription usage; Opus stays in charge.' : 'No eligible helper; tell the user before proceeding.');
 }
 module.exports = { choose, sizes, jobs, defaults };

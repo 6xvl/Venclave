@@ -7,7 +7,7 @@ const { register } = require('../plugins/SmartRouter/engine/hooks/router.ts');
 const models = ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6-luna'];
 const usage = (id, used, label = '5-hour limit') => ({ id, ready: true, windows: [{ used, label }] });
 const limits = (a, b, ready = false) => [usage('claude', a), { ...usage('codex', b), models }, { id: 'local', ready, model: 'Qwen' }, { id: 'deepseek', ready: true }];
-const pick = (data, size = 'small', job = 'code', shares) => choose({ limits: data, size, job, shares, fresh: true });
+const pick = (data, size = 'medium', job = 'code', shares) => choose({ limits: data, size, job, shares, fresh: true });
 
 (async () => {
   const regressions = [
@@ -15,7 +15,7 @@ const pick = (data, size = 'small', job = 'code', shares) => choose({ limits: da
       let walletReady = true;
       const read = reader({ claude: () => usage('claude', 20), codex: () => usage('codex', 5), deepseek: () => ({ ready: walletReady }) });
       await read(); walletReady = false;
-      const result = await advise('small', 'code', read, { deepseek: 100 }, () => [{ id: 'deepseek', model: 'deepseek-flash' }, { id: 'codex', model: models[0], models }]);
+      const result = await advise('medium', 'code', read, { deepseek: 100 }, () => [{ id: 'deepseek', model: 'deepseek-flash' }, { id: 'codex', model: models[0], models }]);
       assert.doesNotMatch(result, /(?:Best:|next:) providers:deepseek/);
     },
     async () => {
@@ -31,12 +31,12 @@ const pick = (data, size = 'small', job = 'code', shares) => choose({ limits: da
         } });
         const inventory = () => [{ id: 'codex', model: models[0], models }];
         await read(); failed = true; now = 180000;
-        const answer = await advise('small', 'code', read, {}, inventory);
+        const answer = await advise('medium', 'code', read, {}, inventory);
         assert.match(answer, /Codex: weekly 10%.*3 min old/);
         assert.match(answer, /Best: providers:codex/);
         const stale = await read(true);
         assert.equal(attempts, 2);
-        assert.notEqual(pick([...stale, limits(0, 0)[3]], 'small', 'code', { deepseek: 100 }).best.agent, 'providers:deepseek');
+        assert.notEqual(pick([...stale, limits(0, 0)[3]], 'medium', 'code', { deepseek: 100 }).best.agent, 'providers:deepseek');
         now = 240000; assert.equal((await read())[1].ready, false);
         failed = false; now = 255000; await read();
         failed = true; now = 855001; assert.equal((await read())[1].ready, false);
@@ -70,10 +70,10 @@ const pick = (data, size = 'small', job = 'code', shares) => choose({ limits: da
       assert(!JSON.stringify(good).includes(secret));
       const data = limits(20, 5);
       data[3] = { id: 'deepseek', ...good };
-      assert.match(pick(data, 'small', 'code', { deepseek: 100 }).why, /costs real money.*4.12 USD left.*10.00 CNY left/);
+      assert.match(pick(data, 'medium', 'code', { deepseek: 100 }).why, /costs real money.*4.12 USD left.*10.00 CNY left/);
       for (const payload of [response([balance('USD', '4.12')], false), response([balance('USD', '0.00')]), null]) {
         data[3] = { id: 'deepseek', ...await ask(payload) };
-        const result = pick(data, 'small', 'code', { deepseek: 100 });
+        const result = pick(data, 'medium', 'code', { deepseek: 100 });
         assert(![result.best, result.next].some(route => route?.agent === 'providers:deepseek'));
       }
       let now = 0, calls = 0;
@@ -94,7 +94,7 @@ const pick = (data, size = 'small', job = 'code', shares) => choose({ limits: da
         const inventory = () => [{ id: 'deepseek', model: 'deepseek-flash' }, { id: 'codex', model: models[0], models }];
         await ask();
         codex = 91; now = 1;
-        const answer = await advise('small', 'code', ask, { deepseek: 100 }, inventory);
+        const answer = await advise('medium', 'code', ask, { deepseek: 100 }, inventory);
         assert.match(answer, /tell the user and wait/);
         assert.doesNotMatch(answer, /Best: providers:deepseek/);
         codex = 5; now = 15001;
@@ -104,7 +104,7 @@ const pick = (data, size = 'small', job = 'code', shares) => choose({ limits: da
     () => {
       const data = limits(20, 5);
       data[0].windows = [];
-      const answer = choose({ limits: data, size: 'small', job: 'code', shares: { deepseek: 100 }, fresh: true });
+      const answer = choose({ limits: data, size: 'medium', job: 'code', shares: { deepseek: 100 }, fresh: true });
       assert.notEqual(answer.best?.agent, 'providers:deepseek');
       assert.match(answer.why, /tell the user/);
     },
@@ -143,18 +143,18 @@ const pick = (data, size = 'small', job = 'code', shares) => choose({ limits: da
       // Only a model's own window was read, not the plan's: that is no known limit.
       for (const id of ['claude', 'codex']) {
         const data = limits(20, 91).map(l => l.id === id ? { ...l, ready: false } : l);
-        const { best, next, why } = pick(data, 'small', 'code', { deepseek: 100 });
+        const { best, next, why } = pick(data, 'medium', 'code', { deepseek: 100 });
         assert(![best, next].some(route => route?.agent === 'providers:deepseek'), `${id} unknown`);
         assert.match(why, /tell the user/);
       }
     },
     () => {
-      const choice = pick(limits(20, 5), 'small', 'code', { deepseek: 100 });
+      const choice = pick(limits(20, 5), 'medium', 'code', { deepseek: 100 });
       assert.equal(choice.best.agent, 'providers:deepseek');
       assert.match(choice.why, /costs real money/);
-      assert.notEqual(choose({ limits: limits(20, 5), size: 'small', job: 'code', shares: { deepseek: 100 } }).best.agent, 'providers:deepseek');
-      assert.equal(pick(limits(80, 90), 'small', 'code', { deepseek: 100 }).best, null);
-      assert.match(pick(limits(20, 5), 'small', 'code', { deepseek: 50 }).why, /costs real money/);
+      assert.notEqual(choose({ limits: limits(20, 5), size: 'medium', job: 'code', shares: { deepseek: 100 } }).best.agent, 'providers:deepseek');
+      assert.equal(pick(limits(80, 90), 'medium', 'code', { deepseek: 100 }).best, null);
+      assert.match(pick(limits(20, 5), 'medium', 'code', { deepseek: 50 }).why, /costs real money/);
     },
     () => {
       const data = limits(10, 10);
@@ -177,7 +177,10 @@ const pick = (data, size = 'small', job = 'code', shares) => choose({ limits: da
   }
   assert.deepEqual(failures, []);
   for (const size of ['toggle', 'small', 'medium', 'large']) {
-    assert.equal(pick(limits(5, 5), size).best.model, size === 'large' ? models[1] : models[0]);
+    const own = size === 'toggle' || size === 'small', work = pick(limits(5, 5), size);
+    assert.equal(work.best.agent, own ? 'this chat' : 'providers:codex', 'a few steps cost less than a handoff');
+    assert.equal((own ? work.next : work.best).model, size === 'large' ? models[1] : models[0]);
+    assert.notEqual(pick(limits(5, 5), size, 'review').best.agent, 'this chat', 'nobody reviews their own work');
     assert.equal(pick(limits(5, 5), size, 'plan').best.agent, 'this chat');
   }
   assert.equal(pick(limits(5, 5), 'medium', 'review').best.model, models[1]);
@@ -187,11 +190,14 @@ const pick = (data, size = 'small', job = 'code', shares) => choose({ limits: da
   assert.notEqual(pick(limits(5, 60, true), 'large', 'code').best.agent, 'providers:local');
   assert.equal(pick(limits(79, 5)).next.agent, 'general-purpose');
   assert.equal(pick(limits(80, 5)).next, null);
+  assert.equal(pick(limits(80, 5), 'small').best.agent, 'providers:codex', 'Claude is nearly used up');
+  assert.equal(pick(limits(80, 5), 'toggle').best.agent, 'this chat');
+  assert.equal(pick(limits(80, 90), 'toggle').best, null, 'both are nearly used up');
   assert.equal(pick(limits(80, 5), 'large').delegateSize, 'medium');
   assert.equal(pick(limits(96, 5), 'large').delegateSize, 'small');
   assert.match(pick(limits(80, 90, true), 'large', 'read').why, /wait/);
-  assert.equal(pick(limits(60, 20), 'small', 'code', { claude: 100, codex: 0 }).best.agent, 'general-purpose');
-  assert.equal(pick(limits(60, 20), 'small', 'code', { orchestrate: 50 }).next, null);
+  assert.equal(pick(limits(60, 20), 'medium', 'code', { claude: 100, codex: 0 }).best.agent, 'general-purpose');
+  assert.equal(pick(limits(60, 20), 'medium', 'code', { orchestrate: 50 }).next, null);
   for (const c of [0, 80, 99]) for (const x of [0, 90, 100]) {
     const actual = pick(limits(c, x, true), 'large', 'read', { deepseek: 0 });
     assert.doesNotMatch(JSON.stringify(actual), /deepseek/i);
@@ -264,7 +270,7 @@ const pick = (data, size = 'small', job = 'code', shares) => choose({ limits: da
   const [one, two] = await Promise.all([read(), read()]);
   assert.deepEqual(one, two); assert.equal(called, 1); assert(aborted);
   assert.deepEqual(one.map(l => l.why), ['unknown', 'unknown', 'unknown', 'paid']);
-  assert.match(await advise('small', 'code', read, {}, () => []), /Best: none/);
+  assert.match(await advise('medium', 'code', read, {}, () => []), /Best: none/);
 
   const capture = async (enabled, live = enabled, afterStart = live, stillOn = enabled) => {
     const handlers = {}, put = [], name = 'mcp__plugin_smart-router__who_should_do_it';
@@ -283,6 +289,7 @@ const pick = (data, size = 'small', job = 'code', shares) => choose({ limits: da
   assert.deepEqual(first.repeated, first.context);
   assert.deepEqual((await capture(true, true, false)).context, first.context, 'one late answer changes nothing in the chat');
   assert.deepEqual((await capture(true, true, true, false)).context.blocks, [], 'switched off');
+  assert.match(first.context.blocks[0]?.text ?? '', /^Make one known change yourself without asking.*anything bigger ask first/, 'a small fix still asks, since the limits decide');
   assert.match(first.context.blocks[0]?.text ?? '', /mcp__plugin_smart-router__who_should_do_it.*ToolSearch/);
   assert.deepEqual((await capture(false)).context.blocks, []);
   assert.match(first.put[0].description, /explicit AI choice first/);
