@@ -612,7 +612,7 @@
     for (var i = 0; i < buttons.length; i++) {
       var b = buttons[i];
       var text = (b.textContent || '').replace(/\s+/g, ' ').trim();
-      if (!/^Plugins/.test(text) || text.length >= 20 || b.closest('[' + KEY + '], #venclave')) continue;
+      if (!/^Plugins/.test(text) || text.length >= 20 || b.closest('[' + KEY + '], #venclave, [role=dialog]')) continue;   // Claude's settings have a Plugins row too
       var row = b.closest('li') || b.parentElement;
       if (row) return row;
     }
