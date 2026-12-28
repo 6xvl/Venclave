@@ -10,10 +10,14 @@ function windowOf(label, used, reset) {
 }
 
 const readsPlan = api => typeof api?.readPlanUsage === 'function' && typeof api.readGatewayUsage !== 'function';
-const unloadedPlan = (modules, load) => unloadedModule(modules, load, readsPlan, text => text.includes('exports.readPlanUsage=') && !text.includes('exports.readGatewayUsage='));
+function planReader(modules, load) {
+  const written = text => text.includes('exports.readPlanUsage=') && !text.includes('exports.readGatewayUsage=');
+  let search;   // one at a time, also when it takes longer than an answer may
+  return async () => loadedModule(modules, readsPlan) ?? (search ??= unloadedModule(modules, load, readsPlan, written).finally(() => { search = null; }));
+}
 
-async function claude(modules, find) {
-  const read = await (loadedModule(modules, readsPlan) ?? await find?.())?.readPlanUsage();
+async function claude(findPlan) {
+  const read = await (await findPlan())?.readPlanUsage();
   const rates = read?.kind === 'ok' && read.usage?.rate_limits;
   if (!rates) return [];
   const row = (label, entry) => windowOf(label, entry?.utilization, entry?.resets_at);
@@ -175,4 +179,4 @@ function reader(sources, timeout = 3500) {
   }
   return (fresh = false) => Promise.all(Object.entries(sources).map(([id, source]) => one(id, source, fresh && ids[id][1] !== 'free')));
 }
-module.exports = { wallet, reader, claude, unloadedPlan, codex, codexWindows, codexLimits, loaded, gpu, gpuReady };
+module.exports = { wallet, reader, claude, planReader, codex, codexWindows, codexLimits, loaded, gpu, gpuReady };

@@ -1,8 +1,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { choose } = require('../plugins/SmartRouter/choose');
-const { wallet, reader, claude, codexWindows, codexLimits, loaded, gpuReady } = require('../plugins/SmartRouter/limits');
-const { advise, sources } = require('../plugins/SmartRouter');
+const { wallet, reader, claude, planReader, codexWindows, codexLimits, loaded, gpuReady } = require('../plugins/SmartRouter/limits');
+const router = require('../plugins/SmartRouter'), { advise, sources } = router;
 const { register } = require('../plugins/SmartRouter/engine/hooks/router.ts');
 const models = ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6-luna'];
 const usage = (id, used, label = '5-hour limit') => ({ id, ready: true, windows: [{ used, label }] });
@@ -168,7 +168,7 @@ const pick = (data, size = 'small', job = 'code', shares) => choose({ limits: da
         gateway: { exports: { readGatewayUsage() {}, readPlanUsage() { assert.fail('gateway reader'); } } },
         'totally-renamed.js': { exports: { readPlanUsage: () => ({ kind: 'ok', usage: { rate_limits: { seven_day_opus: { utilization: 85 } } } }) } },
       };
-      assert.deepEqual((await claude(modules)).map(w => [w.label, w.used]), [['Weekly · Opus', 85]]);
+      assert.deepEqual((await claude(planReader(modules))).map(w => [w.label, w.used]), [['Weekly · Opus', 85]]);
     },
   ];
   const failures = [];
@@ -213,8 +213,8 @@ const pick = (data, size = 'small', job = 'code', shares) => choose({ limits: da
   assert.equal(await loaded(qwen, undefined, ps([{ name: qwen.real, size_vram: 0 }])), false);
   assert.equal(await loaded(qwen, undefined, ps([{ name: qwen.real, size_vram: 500 }])), true);
   const app = { 'C:/app/index.chunk-hyoleqwf.js': { exports: { readPlanUsage: async () => ({ kind: 'ok', usage: { rate_limits: { five_hour: { utilization: 10 }, seven_day: { utilization: 20 }, model_scoped: [{ display_name: 'Fable', utilization: 99 }, null] } } }) } } };
-  assert.deepEqual((await claude(app)).map(w => w.used), [10, 20, 99]);
-  assert.deepEqual(await claude({}), []);
+  assert.deepEqual((await claude(planReader(app))).map(w => w.used), [10, 20, 99]);
+  assert.deepEqual(await claude(planReader({})), []);
   // Claude loads its usage reader when first asked for usage. Until then it is only a file, next to one for gateways.
   const chunks = fs.mkdtempSync(path.join(os.tmpdir(), 'router-'));
   try {
@@ -223,18 +223,40 @@ const pick = (data, size = 'small', job = 'code', shares) => choose({ limits: da
     usageFile('index.chunk-gateway.js', 99, 'exports.readGatewayUsage=1;');
     usageFile('index.chunk-plan.js', 12);
     const asked = [], load = file => { asked.push(path.basename(file)); return require(file); };
-    const source = sources({ [path.join(chunks, 'index.chunk-main.js')]: { exports: {} } }, () => [], chunks, load);
+    const source = sources(planReader({ [path.join(chunks, 'index.chunk-main.js')]: { exports: {} } }, load), () => [], chunks);
     const [now, again] = await Promise.all([source.claude(), source.claude()]);
     assert.deepEqual([now.ready, now.windows.map(w => w.used)], [true, [12]]);
     assert.deepEqual(again, now);
     assert.deepEqual(asked, ['index.chunk-plan.js'], 'one search, and not the gateway reader');
     let broken = true;
-    const retried = sources({ [path.join(chunks, 'index.chunk-main.js')]: { exports: {} } }, () => [], chunks, file => { if (broken) throw Error(); return require(file); });
+    const retried = sources(planReader({ [path.join(chunks, 'index.chunk-main.js')]: { exports: {} } }, file => { if (broken) throw Error(); return require(file); }), () => [], chunks);
     assert.equal((await retried.claude()).ready, false);
     broken = false;
     assert.equal((await retried.claude()).ready, true, 'a failed search is tried again');
+    // Files that Windows reads for the first time, 408 of them before the right one as in Claude 20.3155.
+    const realRead = fs.promises.readFile;
+    for (let i = 0; i < 407; i++) fs.writeFileSync(path.join(chunks, `index.chunk-a${i}.js`), '');
+    let reading = 0, most = 0;
+    fs.promises.readFile = async (...args) => { most = Math.max(most, ++reading); await new Promise(r => setTimeout(r, 16)); reading--; return realRead(...args); };
+    try {
+      const first = await reader({ claude: sources(planReader({ [path.join(chunks, 'index.chunk-main.js')]: { exports: {} } }, load), () => [], chunks).claude })();
+      assert.deepEqual([first[0].ready, most], [true, 32], 'the first answer is in time');
+    } finally { fs.promises.readFile = realRead; }
+    // One that can't be loaded doesn't hide the next, and a chat that opens starts the search.
+    fs.writeFileSync(path.join(chunks, 'index.chunk-b.js'), 'throw Error("broken"); exports.readPlanUsage=1;');
+    fs.appendFileSync(path.join(chunks, 'index.chunk-plan.js'), 'globalThis.planLoads=(globalThis.planLoads||0)+1;');
+    delete require.cache[path.join(chunks, 'index.chunk-plan.js')];
+    const user = path.join(chunks, 'user'), Port = class { postMessage() {} close() {} };
+    await router.start({ venclave: { setting: async () => undefined }, userDir: user, pluginDir: path.join(__dirname, '../plugins/SmartRouter'), modules: { [path.join(chunks, 'index.chunk-main.js')]: { exports: {} } }, electron: { MessageChannelMain: class { port1 = new Port(); port2 = new Port(); } } });
+    try {
+      const { port, token } = JSON.parse(fs.readFileSync(path.join(user, 'data/SmartRouter/bridge.json'), 'utf8'));
+      assert.equal((await fetch(`http://127.0.0.1:${port}/ready`, { method: 'POST', headers: { authorization: `Bearer ${token}` } })).status, 204);
+      for (let i = 0; i < 100 && !globalThis.planLoads; i++) await new Promise(r => setTimeout(r, 20));
+      assert.equal(globalThis.planLoads, 1, 'found when a chat opens');
+    } finally { router.stop(); }
+    fs.rmSync(path.join(chunks, 'index.chunk-b.js'));
     fs.rmSync(path.join(chunks, 'index.chunk-plan.js'));
-    const none = sources({ [path.join(chunks, 'index.chunk-main.js')]: { exports: {} } }, () => [], chunks, load);
+    const none = sources(planReader({ [path.join(chunks, 'index.chunk-main.js')]: { exports: {} } }, load), () => [], chunks);
     assert.deepEqual(await none.claude(), { windows: [], ready: false, why: 'unknown' });
   } finally { fs.rmSync(chunks, { recursive: true, force: true }); }
   let called = 0, aborted = false;
