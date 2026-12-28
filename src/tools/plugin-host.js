@@ -343,6 +343,7 @@ if (!host) {
         enabled,
         started: !!(entry && entry.started),
         error: (entry && entry.error) || host.lastErrors.get(name) || null,
+        warning: (entry && entry.started && entry.module.warning) || null,
         description,
         defaultEnabled,
         language: info ? info.language : '',

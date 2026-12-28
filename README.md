@@ -16,6 +16,9 @@ Venclave is a community project. It is not affiliated with, endorsed by, or spon
 - A plugin in its own process can crash or hang without taking Claude with it
 - Privacy friendly: built-in NoTrace turns off Claude telemetry out of the box and blocks privacy-sensitive requests
 
+**Coming soon: a standalone harness.** A desktop app of its own for coding agents. It runs Claude Code, Codex, DeepSeek
+or a model on your PC, and has its own plugins.
+
 ## Install
 
 Venclave requires Windows, Claude from the Microsoft Store and [Node.js](https://nodejs.org) 22 or newer. Run
@@ -74,3 +77,13 @@ break it.
 
 Venclave is free software, licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE). The source is
 open in this repository.
+
+## Star History
+
+<a href="https://www.star-history.com/?repos=6xvl%2FVenclave&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=6xvl/venclave&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=6xvl/venclave&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=6xvl/venclave&type=date&legend=top-left" />
+ </picture>
+</a>
