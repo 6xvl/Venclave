@@ -111,3 +111,50 @@ test('a file can mention messages and contain saved markers', () => {
     assert.ok(result.length <= (prefix.endsWith('working:') ? 2300 : 160));
   }
 });
+
+test('existing lean and last-resort views keep their bytes', () => {
+  const hash = require('node:crypto').createHash('sha256').update(JSON.stringify([lean,fit])).digest('hex');
+  assert.equal(hash, '3de2cf2addf4febcc9be4680f9eba7d6d486751b592a0fb7c23f8382fd084178');
+});
+test('460k words into 32k, stable cut and complete tool pairs', () => {
+  const chat = { system: [text('rules')], tools: [{name:'Read',input_schema:{}}], messages: [user('start')] };
+  const append = (id, n) => chat.messages.push(assistant([thinking,text(code.repeat(n)),call(id)]),user([output(id,80),text('ask '+id)]));
+  for (let i=0; i<200; i++) append(String(i), 126);
+  const before = tokens(chat), original = JSON.stringify(chat);
+  assert.ok(Math.abs(before-460000)<30000, String(before));
+  let front, changes = 0;
+  for (let i=0; i<=60; i++) {
+    if (i) append('new'+i, 7);
+    const copy = view(chat,32000), ms = copy.messages;
+    if (!i) assert.equal(JSON.stringify(chat),original);
+    assert.ok(tokens(copy)<=32000);
+    assert.deepEqual(copy.system,chat.system);
+    assert.deepEqual(copy.tools,chat.tools);
+    assert.deepEqual(ms.slice(-2),chat.messages.slice(-2));
+    assert.match(ms[0].content,/earlier chat.*data.*code.*recall.*goals.*decisions/i);
+    if (front && front!==ms[0].content) changes++;
+    front=ms[0].content;
+    for (let j=1; j<ms.length; j+=2) {
+      assert.equal(ms[j].role,'assistant');
+      assert.equal(ms[j+1].role,'user');
+      assert.equal(ms[j].content.at(-1).id, ms[j+1].content[0].tool_use_id);
+    }
+  }
+  console.log({before,changes});
+  assert.ok(changes<=5);
+});
+test('no preceding user; giant newest words or active results refuse', () => {
+  const old = assistant('history '.repeat(30000));
+  const copy = view({messages:[old,user('newest')]},32000);
+  assert.ok(JSON.stringify(copy).includes('newest'));
+  assert.equal(copy.messages[0].role,'user');
+  assert.notEqual(copy.messages[1]?.role,'user');
+  assert.throws(()=>view({messages:[user('first'),old,user('huge '.repeat(50000))]},32000),/tokens.*32000/);
+  assert.throws(()=>view({messages:[user('first'),old,user('hi'),...newest.messages.slice(1)]},3000),/tokens.*3000/);
+});
+test('parallel replies stay with their calls even before fresh user text', () => {
+  const live = [assistant([thinking,call('a'),call('b')]),user([output('a',16)]),user([output('b',16)]),user('next')];
+  const ms = view({messages:[user('start'),assistant('old '.repeat(90000)),user('ask'),...live]},32000).messages;
+  assert.deepEqual(ms.at(-2),live[0]);
+  assert.deepEqual(ms.at(-1).content,[...live[1].content,...live[2].content,text('next')]);
+});

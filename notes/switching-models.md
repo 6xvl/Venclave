@@ -145,7 +145,11 @@ One function, `view(request, room)`: the whole request of Claude Code goes in, t
 - **Lean** means: words stay whole. An old tool result becomes one line with its call's id. Of an old call, long inputs (a written file) become a line too. Call and result stay a pair.
 - **The lines are made from the request itself**, not from the database, so making a view waits for nothing.
 - **`recall(id)`** is a tool of the chat. It asks ChatSearch for the exact output.
-- **Doesn't fit even so?** A clear refusal. Summing up the oldest words is step 3.
+- **Doesn't fit even so?** Only then, `view` uses `brief` for older messages (up to 25% of input room after system and tools), cutting in 20% steps at turn boundaries. It keeps the lean tail and restores the entire newest exchange. If that cannot fit, refuse. No model, saved state or change to the answer allowance. Goals and decisions may be missing.
+- **Room trial:** 460,057 synthetic tokens fit a 32k input, 2 front changes in 60 additions. Stand-in engine main/helper: system 1870/130, tools 11726/3879, total fixed 13677/4091. Reserve 8/16/32k for answers at 32/64/128k. With those fixed costs and recall off, last 61 user boundaries per chat: main 293/304/304 of 305, helper 302/304/304. One malformed boundary failed at every size. View estimates only, not network acceptance: the router rejects bodies above 128 MiB.
+- **Speed:** skip raw sizing once surviving envelopes or the lean prefix prove overflow. No shared cache. Five final main 32k outcomes matched full sizing. Mean/worst ms by chat: 253/966, 27/30, 83/123, 48/135, 104/285. Missed 50/100. Largest: 72,806 messages, original 1060 ms including 791 raw sizing, one 40 ms brief. Warm single lean sizing pass alone 143–153 ms; exact prefix steps still need every lean size. JSON stringify/parse in batches took 1048 ms separately.
+
+- **Worker trial:** 64 KiB inline (2.1 ms mean on dense short messages). Above that, transfer the raw buffer to one lazy worker, return finished bytes and transfer the original back for retries. FIFO, 32 waiting slots, 256 MiB together, 5 s running and 15 s total from submission, 3 min idle or plugin stop releases it. Five largest transcripts exceed transport limits, so tested latest user-ending tails capped at 120 MiB, 32k model. Event-loop histogram peak ms inline 130/116/131/145/152, worker 16/16/16/16/16. Preparation including worker handoff, not HTTP or transcript loading. Identical bytes 5/5. Worker elapsed ms 151/138/139/160/161 (4839 ms spare at worst).
 
 Pieces, each works alone:
 1. The function, with measurements on real chats. Nothing uses it yet.
@@ -175,3 +179,30 @@ A routed call keeps text in the page. The next WebRTC initialization after a Tal
 The Talk click can identify the chat pane through `data-session-id`, but there is no existing ordered transcript reader for this path, so pre-call chat is not sent. A new WebRTC initialization on the active socket clears its history and needs a new routed click. An abandoned click stays pending until the next Talk click or WebRTC initialization; there is no timeout. A WebRTC initialization without another click can therefore claim the abandoned target. Stand-in tests cover delayed handoff and migration from v9 on new sockets; existing v9 sockets stay native. Old anonymous listeners cannot be detached retroactively.
 
 An interruption before an assistant `agent_chat_line` cancels the provider request and passes native events through until the next such marker. The first user line after it routes again. This uses the same assistant marker the original code used to end buffering; it is not proof that the marker belongs to a specific sentence. Live ordering, including whether another end marker can arrive after that next user line, audio playback, and latency were not tested.
+
+## The brief's second half: goals, decisions, what failed (plan, 2026-12-28)
+
+Installed since 10:54: the half made by code (`brief.js`), only for chats that don't fit otherwise.
+
+What code can't tell: the goal, why something was decided, what was tried and failed, which finding is proven. Only a model that has read the chat can.
+
+1. **Trial first, nothing wired in.** One long transcript that already ran on Codex, so nothing new leaves this PC. The big model writes the notes once, at most 3,000 tokens, in fixed parts: goal, limits, decisions with their because, tried and failed, findings with proof, open work. Each line names the message or call it comes from; a line without a source is dropped by code.
+2. **20 questions** made from the transcript by another model, with the answers. A small model answers them from: the code brief alone, the same room with the notes in it, and a summary written with Claude Code's nine sections.
+3. **It is built only if** the notes give at least 3 more right answers of 20 than the best of the others, with no wrong statement in them that the transcript contradicts.
+4. Open until then: who asks the big model and when. Before a switch it costs one request on a chat that is still in the cache; asking all the time would cost it on every chat.
+
+### What the trial said (2026-12-28)
+
+One chat of 474k tokens (a Codex agent's own), 20 questions and the key written before anyone saw the texts, answered by `gpt-6-luna`, scored by hand by the one who wrote them.
+
+| What the small model got | Tokens | Right of 20 |
+|---|---:|---:|
+| Code brief as installed | 7,953 | 12 |
+| Code brief and the model's last text of each turn, by code | 7,981 | 18 |
+| Big model's notes and code brief | 7,953 | 18 |
+| Summary with Claude Code's nine sections | 2,991 | 17 |
+
+- So no big model is asked at a switch. The reports of each turn already hold the findings and numbers, and cost nothing.
+- The idea for the reports came after seeing which answers were missing, so 18 is a little flattering. One chat with very detailed messages; try a normal one before trusting the numbers.
+- A trap: messages from another chat or a coordinator carry `isMeta` in the transcript but not in the request. Texts for a trial have to be made from what the request really holds. The big model's notes were scored with that mistake in their brief part.
+- What a model says about its own name is no proof; look at `model` in the transcript.

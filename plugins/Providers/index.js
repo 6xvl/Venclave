@@ -1,8 +1,10 @@
 // Other providers in Claude's own chats. One file in `providers` is one provider; the docs say what goes into it.
 const fs = require('fs'), path = require('path');
+const { Worker } = require('worker_threads');
 const { definePlugin } = require('../_api');
 const { open } = require('./router');
 const older = require('./claude');
+const { claudeRooms } = require('./rooms');
 const { reload } = require('../_core/chats');
 const { manager, chats, mostUsed, engines, untitled, titleModule, agentEnv } = require('./app');
 
@@ -157,6 +159,12 @@ function catchUp(app, has, log) {
   return () => offs.forEach(off => off());
 }
 
+// What chatsize.js finds, from a thread that ends when it has answered.
+const sizeOf = (folder, id) => new Promise(done => {
+  const worker = new Worker(path.join(folder, 'chatsize.js'), { workerData: { chatSize: id } });
+  worker.once('message', done).once('error', () => done(null)).once('exit', () => done(null));
+});
+
 const plugin = definePlugin({
   name: 'Providers',
   description: 'Codex, DeepSeek and others in Claude\'s own chats: pick one in the model menu, or let Claude start one as an agent.',
@@ -171,11 +179,13 @@ const plugin = definePlugin({
     const usable = Object.entries(providers).filter(([, p]) => ready(p)), asked = usable.map(([, p]) => p).filter(p => p.list), when = new Map();
     const names = [...new Map(usable.map(([, p]) => [p.name, { name: p.name, local: !p.key && !!p.list }])).values()];
     const owner = new Map();   // also of models that are gone from the menu: a chat can still be on one, and the server only busy
+    // As the router has it, or 0.
+    const roomOf = (id, model) => { const listed = providers[id]?.rooms?.[model], limit = kept.limits?.get(`${id}/${model}`); return (limit && limit.listed === listed ? limit.room : listed) || 0; };
     let all = [];
     const count = async () => {
       const now = Date.now();
       await Promise.all(asked.filter(p => !(now < when.get(p))).map(p => { when.set(p, p.key ? now + HOUR : 0); return look(p, p.key && keyIn(file, p.key)); }));
-      all = usable.flatMap(([id, p]) => Object.entries(p.models).map(([model, name]) => ({ id: model, name, version: (p.versions || {})[model] || '', note: (p.notes || {})[model] || '', provider: p.name, of: id })));
+      all = usable.flatMap(([id, p]) => Object.entries(p.models).map(([model, name]) => ({ id: model, name, version: (p.versions || {})[model] || '', note: (p.notes || {})[model] || '', provider: p.name, of: id, room: roomOf(id, model) })));
       all.forEach(m => owner.set(m.id, m.of));
       all.push(...older.filter(m => now < Date.parse(m.until)).map(({ id, name, until }) => ({ id, name, version: '', note: 'until ' + new Date(until).toLocaleDateString('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }), provider: 'Anthropic' })));
     };
@@ -230,7 +240,16 @@ const plugin = definePlugin({
       const titles = untitled(app, namer, text => calledBy(Object.values(told(agents)))(text));
       if (titles) turn.undo.push(titles); else ctx.log('Claude names chats in another way now, so a private message could reach it by that. @ offers no agents.');
       const safe = () => titles ? [...app.sessions.values()].filter(c => c.query && has(c)).map(c => c.sessionId).sort() : [];
-      const menu = pages(ctx, turn, () => JSON.stringify([all, names, mostUsed(app).slice(0, 10), callable(who()), senders(usable, path.join(ctx.pluginDir, 'logos')), safe()]), askProvider);
+      const chatSize = async id => {
+        const cli = app.sessions.get(id)?.cliSessionId, found = cli && await sizeOf(ctx.pluginDir, cli);
+        if (!found) return null;
+        const { size, model, provider, answered } = found, real = providers[provider]?.real || {};
+        return { size, answered, shown: provider && roomOf(provider, Object.keys(real).find(id => real[id] === model) || model) };
+      };
+      const rooms = claudeRooms(app, (model, room) => menu.room(model, room), kept);
+      turn.undo.push(rooms.stop);
+      const want = models => rooms.want(models.filter(m => /^\w[\w.:[\]-]*$/.test(m) && !providerOf(m)));
+      const menu = pages(ctx, turn, () => JSON.stringify([all, names, mostUsed(app).slice(0, 10), callable(who()), senders(usable, path.join(ctx.pluginDir, 'logos')), safe()]), askProvider, chatSize, want);
       // A local server can start or stop, and the most used models change. The pages hear of it only when something did.
       const again = async () => {
         await count();
@@ -250,8 +269,8 @@ const plugin = definePlugin({
   },
 });
 
-function pages(ctx, turn, shown, ask) {
-  const code = ['../_core/motion.js', '../_core/icons.js', 'menu.js', 'pings.js', 'pingpanel.js', 'slashmenu.js', 'page.js', 'voice.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
+function pages(ctx, turn, shown, ask, chatSize, want) {
+  const code = ['../_core/motion.js', '../_core/icons.js', 'switchline.js', 'menu.js', 'pings.js', 'pingpanel.js', 'slashmenu.js', 'page.js', 'voice.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
   let now = shown();
   const script = () => `(function(all){var MODELS=all[0],PROVIDERS=[{name:'Anthropic'}].concat(all[1]),TOP=all[2],AGENTS=all[3],SENDERS=all[4],SAFE=all[5];\n${code}\n})(${now});0`;
   const { app, webContents } = ctx.electron, tracked = new Map();
@@ -286,6 +305,18 @@ function pages(ctx, turn, shown, ask) {
       cancel();
     }
   };
+  // The page asks for a chat and for Claude's models when its model menu opens. It says null when a new script takes over, and then that one is asked.
+  const sizeLoop = async (wc, signal) => {
+    while (!signal.aborted) {
+      const question = await run(wc, 'window.__VenclaveProviders?.next()');
+      if (question === undefined) return;
+      if (question === null || signal.aborted) continue;
+      if (question.models) { want(question.models); continue; }
+      const id = question.chat;
+      const chat = await chatSize(id).catch(() => null);
+      if (!signal.aborted) await run(wc, `window.__VenclaveProviders?.load(${JSON.stringify(id)}, ${JSON.stringify(chat)});0`);
+    }
+  };
   const track = wc => {
     if (tracked.has(wc)) return;
     const page = { ready, gone, loop: null };
@@ -295,7 +326,7 @@ function pages(ctx, turn, shown, ask) {
       try {
         await run(wc, 'window.__VenclaveVoice?.leave?.();0');
         if (!signal.aborted) await run(wc, script());
-        if (!signal.aborted) await voiceLoop(wc, signal);
+        if (!signal.aborted) { sizeLoop(wc, signal).catch(() => {}); await voiceLoop(wc, signal); }
       } catch {}
     }
     function gone() { page.loop?.abort(); tracked.delete(wc); }
@@ -314,7 +345,8 @@ function pages(ctx, turn, shown, ask) {
       run(wc, 'window.__VenclaveVoice?.leave?.();window.__VenclaveProviders?.leave();0').catch(() => {});
     }
   });
-  return { refresh: () => { const next = shown(); if (next === now) return; now = next; for (const wc of tracked.keys()) run(wc, script()); } };
+  const room = (model, room) => { for (const wc of tracked.keys()) run(wc, `window.__VenclaveProviders?.room(${JSON.stringify(model)}, ${room});0`).catch(() => {}); };
+  return { room, refresh: () => { const next = shown(); if (next === now) return; now = next; for (const wc of tracked.keys()) run(wc, script()); } };
 }
 
 module.exports = Object.assign(plugin, { catchUp, keyIn, look, shortNames, callable, calledBy, senders, helpers, writeAgents });

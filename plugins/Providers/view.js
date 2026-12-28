@@ -62,6 +62,8 @@ function resultWords(block, name, recall) {
   if ((refusal || name === 'Agent' || name === 'Task') && tokens(parts) <= 2000) return parts;
 
   // Only a trailing annotation belongs to Claude Code. A copied log can look identical.
+  if (!text.endsWith('</system-reminder>') && !text.trimEnd().endsWith('</system-reminder>') &&
+      !text.includes('The user sent a new message while you were working:')) return [];
   const marker = /^(?:<system-reminder>\r?\n)?The user sent a new message while you were working:\r?\n/gm;
   let start = text.length;
   for (const match of text.matchAll(marker)) start = match.index;
@@ -102,18 +104,98 @@ function lean(message, calls, recall) {
   return content.length ? { ...message, content } : null;
 }
 
+// Only entered after the old view has exhausted every cut. Keep the original
+// last exchange, not the emergency abbreviation attempted by measure().
+function compact(request, messages, sizes, room, recall, base) {
+  const source = request.messages;
+  const header = 'Earlier chat data, made by code. ' +
+    (recall ? 'Use recall(id) for exact output. ' : 'Recall is unavailable. ') +
+    'Goals and decisions may be missing.\n';
+  const heading = { role: 'user', content: header };
+  const available = room - base - tokens(heading) - 2;
+  const refuse = needed => { throw Object.assign(new RangeError(
+    `Keeping the newest turn needs about ${needed} tokens; room is ${room}.`), { needed }); };
+  const last = source.findLastIndex(m => m.role === 'user');
+  if (last < 0) refuse(base + tokens(source));
+  let active = last;
+  const results = m => Array.isArray(m.content) && m.content.some(b => b.type === 'tool_result');
+  // Parallel results may occupy separate user blocks followed by fresh text.
+  while (active && source[active - 1].role === 'user' && results(source[active - 1])) active--;
+  if (results(source[active])) {
+    while (active && source[active - 1].role === 'assistant') active--;
+    if (source[active].role !== 'assistant') throw new Error('Missing active tool call');
+  }
+  const live = source.slice(active);
+  const free = available - tokens(live);
+  if (!active || free < 10) refuse(room + Math.max(1, 10 - free));
+
+  // Align the dropped prefix to fixed token intervals from the beginning,
+  // not from the moving end. A growing tail spends the slack between cuts.
+  const budget = Math.min(Math.floor((room - base) / 4), free);
+  const step = Math.max(1, Math.floor((room - base) / 5));
+  let history = 0;
+  for (let i = 0; i < active; i++) history += sizes[i];
+  const drop = Math.ceil((history + budget - free) / step) * step;
+  let cut = 0, removed = 0;
+  while (cut < active) {
+    removed += sizes[cut++];
+    if (removed >= drop && source[cut - 1].role === 'user' && !results(source[cut])) break;
+  }
+  const { brief } = require('./brief');
+  heading.content += brief({ messages: source.slice(0, cut) }, budget);
+  const tail = messages.slice(cut, active).filter(Boolean).concat(live);
+  const packed = [heading];
+  const blocks = m => typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
+  for (const m of tail) {
+    const prev = packed.at(-1);
+    if (prev.role !== m.role) packed.push(m);
+    else packed[packed.length-1] = { ...prev, content: [...blocks(prev), ...blocks(m)] };
+  }
+  const needed = base + tokens(packed);
+  if (needed > room) refuse(needed);
+  return { packed, needed };
+}
+
 function measure(request, room, { recall = true, onCut } = {}) {
   if (!Number.isFinite(room) || room <= 0) throw new RangeError(`Invalid room: ${room}`);
   const result = { ...request, messages: [] };
   const messages = result.messages;
   const calls = new Map();
   const sizes = [];
-  let total = tokens(result), oldest = 0, cuts = 0;
+  const base = tokens(result);
+  let total = base, oldest = 0, cuts = 0, leanSize = base;
+  // Every surviving role/content envelope costs at least eleven, even
+  // without its content. Thinking-only messages may vanish altogether.
+  let floor = base;
+  if (request.messages.length * 11 > room - base) {
+    for (const m of request.messages) {
+      if (typeof m.content === 'string' || m.content.some(b => b.type !== 'thinking' && b.type !== 'redacted_thinking')) floor += 11;
+      if (floor > room) break;
+    }
+  }
+  const finish = () => {
+    const { packed, needed } = compact(request, messages, sizes, room, recall, base);
+    result.messages = packed;
+    onCut?.(Math.max(total, leanSize), needed);
+    cuts++;
+  };
   for (const message of request.messages) {
     const blocks = Array.isArray(message.content) ? message.content : [];
     for (const block of blocks) if (block.type === 'tool_use') calls.set(block.id, block);
     // Keep the assistant's signed thinking with the current tool exchange.
     const end = blocks.some(b => b.type === 'tool_result') ? messages.length - 1 : messages.length;
+    // Once the immutable lean prefix exceeds room, every later pass must
+    // reach its end. Never size raw history that can no longer be sent.
+    if (floor > room || leanSize > room) {
+      while (oldest < end) {
+        const next = lean(messages[oldest], calls, recall);
+        messages[oldest] = next;
+        sizes[oldest] = tokens(next);
+        leanSize += sizes[oldest++];
+      }
+      messages.push(message);
+      continue;
+    }
     messages.push(message);
     sizes.push(tokens(message));
     total += sizes.at(-1);
@@ -126,14 +208,18 @@ function measure(request, room, { recall = true, onCut } = {}) {
       while (oldest < stop) {
         const old = messages[oldest];
         const next = lean(old, calls, recall);
-        total += tokens(next) - sizes[oldest];
+        const size = next === old ? sizes[oldest] : tokens(next);
+        leanSize += size;
+        total += size - sizes[oldest];
+        sizes[oldest] = size;
         messages[oldest++] = next;
       }
     }
     if (total !== before) { cuts++; onCut?.(before, total); }
   }
-  if (!oldest && total < room * .85) return { request, cuts };
-  if (total > room) {
+  if (!oldest && floor <= room && total < room * .85) return { request, cuts };
+  if (floor > room || leanSize > room) finish();
+  else if (total > room) {
     const before = total, last = messages.at(-1);
     if (Array.isArray(last?.content)) {
       const content = last.content.slice();
@@ -149,7 +235,7 @@ function measure(request, room, { recall = true, onCut } = {}) {
       messages[messages.length - 1] = { ...last, content };
     }
     if (total < before) onCut?.(before, total);
-    if (total > room) throw Object.assign(new RangeError(`Keeping all words and the newest turn needs about ${total} tokens; room is ${room}.`), { needed: total });
+    if (total > room) finish();
   }
   // Keep the earliest breakpoints so appending a mark cannot invalidate the prefix.
   let marks = request.cache_control ? 1 : 0;
@@ -159,7 +245,7 @@ function measure(request, room, { recall = true, onCut } = {}) {
     return rest;
   }
   for (const key of ['tools', 'system']) if (Array.isArray(result[key])) result[key] = result[key].map(limit);
-  result.messages = messages.filter(Boolean).map(m => Array.isArray(m.content) ? { ...m, content: m.content.map(limit) } : m);
+  result.messages = result.messages.filter(Boolean).map(m => Array.isArray(m.content) ? { ...m, content: m.content.map(limit) } : m);
   return { request: result, cuts };
 }
 

@@ -58,10 +58,140 @@ async function whole(events) {
 }
 
 async function body(req) {
-  const parts = [];
-  let size = 0;
-  for await (const p of req) { if ((size += p.length) > MOST) throw new Refused(400, 'This chat is over 128 MB, more than can be sent.'); parts.push(p); }
-  try { return JSON.parse(Buffer.concat(parts)); } catch (e) { throw new Refused(400, 'The request is not JSON.'); }
+  const size = Number(req.headers['content-length']);
+  if (size > MOST) throw new Refused(400, 'This chat is over 128 MB, more than can be sent.');
+  const bytes = size ? Buffer.allocUnsafeSlow(size) : null, parts = [];
+  let used = 0;
+  for await (const chunk of req) {
+    if (used + chunk.length > MOST) throw new Refused(400, 'This chat is over 128 MB, more than can be sent.');
+    if (bytes) chunk.copy(bytes, used); else parts.push(chunk);
+    used += chunk.length;
+  }
+  if (bytes && used !== size) throw new Refused(400, 'Incomplete request.');
+  if (bytes) return bytes.buffer;
+  const joined = new Uint8Array(used);
+  let offset = 0;
+  for (const part of parts) {
+    joined.set(part, offset);
+    offset += part.length;
+    if (offset % (4 * 1024 * 1024) < part.length) await new Promise(resolve => setImmediate(resolve));
+  }
+  return joined.buffer;
+}
+
+function parse(raw) {
+  try { return JSON.parse(Buffer.from(raw)); }
+  catch { throw new Refused(400, 'The request is not JSON.'); }
+}
+
+function prepare(asked, { model, format, room, requested, capacity, count, chat }) {
+  const ask = plain(asked);
+  ask.model = model;
+  const cuts = [];
+  const copy = limited(ask, room, (before, after) => cuts.push([before, after]));
+  let size = tokens(copy);
+  if (requested && size + requested > capacity) {
+    copy.max_tokens = reserve(capacity, requested);
+    size += tokens(copy.max_tokens) - tokens(requested);
+  }
+  const body = count ? null : JSON.stringify(SHAPES[format].ask(copy, { chat }));
+  return { size, cuts, body, tools: SHAPES[format].answer && ask.tools?.map(({ name }) => ({ name })) };
+}
+
+const reserve = (capacity, requested) => Math.min(requested, Math.max(1024, Math.floor(capacity / 4)), Math.floor(capacity / 2));
+const { parentPort, workerData } = require('node:worker_threads');
+if (parentPort && workerData?.providerView && require.main === module) {
+  let raw, asked;
+  parentPort.on('message', job => {
+    try {
+      if (job.raw) {
+        raw = job.raw;
+        asked = parse(raw);
+        const { model, max_tokens, stream, thread } = asked;
+        if (typeof model !== 'string' || model.length > 4096 || (max_tokens != null && typeof max_tokens !== 'number'))
+          throw new Refused(400, 'Invalid model or answer size.');
+        return parentPort.postMessage({ info: { model, max_tokens, stream: !!stream, continuing: thread?.type === 'continue' } });
+      }
+      const done = prepare(asked, job);
+      const bytes = done.body === null ? null : new TextEncoder().encode(done.body);
+      parentPort.postMessage({ ...done, body: bytes, raw }, bytes ? [raw, bytes.buffer] : [raw]);
+      raw = asked = null;
+    } catch (e) {
+      parentPort.postMessage({ error: e instanceof Refused ? e.message : 'Could not prepare this chat. Nothing was sent.' });
+    }
+  });
+}
+
+// One exchange at a time: only the active job can own the transferred buffer.
+function views(room = 256 << 20) {
+  const queue = [];
+  let worker, idle, active, stopped = false;
+  function end() {
+    clearTimeout(idle);
+    const old = worker;
+    worker = null;
+    old?.terminate().catch(() => {});
+  }
+  function finish(job, error, result) {
+    clearTimeout(job.deadline);
+    clearTimeout(job.timer);
+    job.signal.removeEventListener('abort', job.cancel);
+    if (job === active) {
+      active = null;
+      if (error) end();
+      else idle = setTimeout(end, 180000).unref();
+    } else {
+      const index = queue.indexOf(job);
+      if (index < 0) return;
+      queue.splice(index, 1);
+    }
+    if (error) job.reject(error); else job.resolve(result);
+    next();
+  }
+  function next() {
+    if (active || stopped || !queue.length) return;
+    clearTimeout(idle);
+    const job = active = queue.shift();
+    job.timer = setTimeout(() => job.fail(new Refused(400, 'Preparing this chat took over 5 seconds. Nothing was sent.')), 5000);
+    try {
+      if (!worker) {
+        const { Worker } = require('node:worker_threads');
+        const current = worker = new Worker(__filename, { workerData: { providerView: true } });
+        const failed = () => { if (worker === current) active ? active.fail() : end(); };
+        current.on('error', failed).on('exit', failed);
+        current.on('message', data => { if (worker === current) active?.receive(data); });
+      }
+      worker.postMessage({ raw: job.raw }, [job.raw]);
+    } catch { job.fail(); }
+  }
+  return {
+    submit(raw, options, signal) {
+      return new Promise((resolve, reject) => {
+        if (stopped || signal.aborted) return reject(new Refused(400, 'Request cancelled.'));
+        const waiting = queue.reduce((sum, job) => sum + job.raw.byteLength, raw.byteLength);
+        if (queue.length >= 32 || queue.length && waiting > room) return reject(new Refused(429, 'Chat preparation queue is full. Try again. Nothing was sent.'));
+        const job = { raw, signal, resolve, reject,
+          cancel: () => job.fail(new Refused(400, 'Request cancelled.')),
+          fail(error = new Refused(400, 'Could not prepare this chat. Nothing was sent.')) { finish(job, error); },
+          receive(data) {
+            if (data.error) return job.fail(new Refused(400, data.error));
+            if (data.info) {
+              try { worker.postMessage(options(data.info)); } catch (e) { job.fail(e); }
+            } else finish(job, null, data);
+          },
+        };
+        job.deadline = setTimeout(() => job.fail(new Refused(400, 'Chat preparation exceeded 15 seconds including queue time. Nothing was sent.')), 15000);
+        signal.addEventListener('abort', job.cancel, { once: true });
+        queue.push(job);
+        next();
+      });
+    },
+    close() {
+      stopped = true;
+      for (const job of [...queue]) job.cancel();
+      if (active) active.cancel(); else end();
+    },
+  };
 }
 
 const fallback = 32000;
@@ -94,48 +224,54 @@ async function responses(reply) {
   }
 }
 
-async function handle(req, res, providers, secret, keyOf, limits, log) {
+async function handle(req, res, providers, secret, keyOf, limits, log, pool) {
   const given = Buffer.from(String(req.headers.authorization || '')), wanted = Buffer.from('Bearer ' + secret);
   if (given.length !== wanted.length || !crypto.timingSafeEqual(given, wanted)) throw new Refused(403, 'Only for chats of this PC.');
   const [, id, path] = /^\/([\w-]+)(\/[^?]*)/.exec(req.url) || [];
   const provider = Object.hasOwn(providers, id || '') && providers[id];
   if (!provider || req.method !== 'POST' || !path.startsWith('/v1/messages')) throw new Refused(404, 'Not here.');
-  const asked = await body(req);
-  // To Anthropic, Claude Code sends only what is new, and the server has the rest. Others keep nothing, and for this answer Claude
-  // Code sends the whole chat (platform.claude.com, "Message threads").
-  if (asked.thread && asked.thread.type === 'continue') throw new Refused(404, `${provider.name} keeps no chats.`, 'thread_not_found');
-  const ask = plain(asked), shape = SHAPES[provider.shape || 'messages'];
-  // `real` also has those a server on this PC had before: it can be too busy to say what it has, and still answer.
-  if (!Object.hasOwn(provider.models, ask.model) && !Object.hasOwn(provider.real || {}, ask.model)) {
-    // Claude Code asks a Haiku for small jobs, like a title. Anything else was meant for Claude and must not end up elsewhere.
-    if (!/haiku/i.test(ask.model)) throw new Refused(400, `${ask.model} is not a model of ${provider.name}. Pick it in the model menu to switch this chat.`);
-    ask.model = provider.small || last.get(provider);
-    if (!ask.model) throw new Refused(400, `${provider.name} has no model for this.`);
-  }
-  const model = ask.model, key = `${id}/${model}`, count = path === '/v1/messages/count_tokens';
-  if (!count) last.set(provider, model);
-  const listed = provider.rooms?.[model];
-  const remembered = limits.get(key);
-  if (remembered && remembered.listed !== listed) limits.delete(key);
-  let capacity = limits.get(key)?.room ?? (Number.isSafeInteger(listed) && listed > 0 ? listed : fallback);
-  const requested = shape === SHAPES.messages ? ask.max_tokens ?? 0 : 0;
-  if (!Number.isSafeInteger(requested) || requested < 0) throw new Refused(400, 'Invalid answer size.');
-  ask.model = (provider.real || {})[ask.model] || ask.model;
   const left = new AbortController();
   res.on('close', () => left.abort());
-  let reply, stream, guess = Infinity;
-  for (let attempt = 0; ; attempt++) {
-    const reserve = Math.min(requested, Math.max(1024, Math.floor(capacity / 4)), Math.floor(capacity / 2));
+  let raw = await body(req);
+  const large = raw.byteLength > 65536;
+  const asked = large ? null : parse(raw);
+  const format = provider.shape || 'messages', shape = SHAPES[format];
+  const count = path === '/v1/messages/count_tokens', chat = req.headers['x-claude-code-session-id'];
+  let reply, stream, guess = Infinity, model, key, listed, capacity, requested, room, ask, streaming;
+  function options(info) {
+    if (!ask) {
+      if ((large && info.continuing) || info.thread?.type === 'continue') throw new Refused(404, `${provider.name} keeps no chats.`, 'thread_not_found');
+      model = info.model;
+      if (!Object.hasOwn(provider.models, model) && !Object.hasOwn(provider.real || {}, model)) {
+        if (!/haiku/i.test(model)) throw new Refused(400, `${model} is not a model of ${provider.name}. Pick it in the model menu to switch this chat.`);
+        model = provider.small || last.get(provider);
+        if (!model) throw new Refused(400, `${provider.name} has no model for this.`);
+      }
+      if (!count) last.set(provider, model);
+      key = `${id}/${model}`;
+      listed = provider.rooms?.[model];
+      if (limits.get(key)?.listed !== listed) limits.delete(key);
+      capacity = limits.get(key)?.room ?? (Number.isSafeInteger(listed) && listed > 0 ? listed : fallback);
+      requested = shape === SHAPES.messages ? info.max_tokens ?? 0 : 0;
+      if (!Number.isSafeInteger(requested) || requested < 0) throw new Refused(400, 'Invalid answer size.');
+      ask = { model: provider.real?.[model] || model };
+      streaming = info.stream;
+    }
     if (capacity < 2) throw new Refused(400, 'This model has no room for this chat. Pick a model with more room.');
-    const room = Math.min(capacity - reserve, guess);
-    const copy = limited(ask, room, (before, after) => log(`${model} ${before} ${after}`));
-    // The room for the chat stays the same whatever is asked for the answer, or the cuts would move.
-    if (requested) copy.max_tokens = tokens(copy) + requested <= capacity ? requested : reserve;
-    if (count) return send(res, 200, { input_tokens: tokens(copy) });
+    room = Math.min(capacity - reserve(capacity, requested), guess);
+    return { model: ask.model, format, room, requested, capacity, count, chat };
+  }
+  for (let attempt = 0; ; attempt++) {
+    const done = large ? await pool.submit(raw, options, left.signal) : prepare(asked, options(asked));
+    if (left.signal.aborted) return;
+    if (large) raw = done.raw;
+    ask.tools = done.tools;
+    for (const [before, after] of done.cuts) log(`${model} ${before} ${after}`);
+    if (count) return send(res, 200, { input_tokens: done.size });
     reply = await fetch(provider.url, {
       method: 'POST', signal: left.signal,
       headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', ...(provider.key && { 'x-api-key': keyOf(provider) }), ...(provider.headers && provider.headers()) },
-      body: JSON.stringify(shape.ask(copy, { chat: req.headers['x-claude-code-session-id'] })),
+      body: done.body,
     }).catch(e => { throw left.signal.aborted ? e : new Refused(502, `${provider.name} doesn't answer. Is it running?`); });
     let error;
     if (reply.ok) {
@@ -170,7 +306,7 @@ async function handle(req, res, providers, secret, keyOf, limits, log) {
       limits.set(key, { listed, room: reported });
     } else {
       // No measured limit: shrink this attempt only, never future calls.
-      guess = Math.floor(Math.min(room, tokens(copy)) * .8);
+      guess = Math.floor(Math.min(room, done.size) * .8);
     }
     if (attempt) throw new Refused(400, 'This chat is too long for this model even after a second try. Pick a model with more room.');
   }
@@ -181,7 +317,7 @@ async function handle(req, res, providers, secret, keyOf, limits, log) {
     return (/event-stream/.test(type) ? body.pipe(signed(id)) : body).pipe(res);
   }
   const events = shape.answer(stream, ask);
-  if (!asked.stream) return send(res, 200, await whole(events));
+  if (!streaming) return send(res, 200, await whole(events));
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   for await (const e of events) {
     if (e.type === 'message_start') e.message.id = idOf(id);
@@ -216,13 +352,23 @@ const send = (res, status, value) => { res.writeHead(status, { 'content-type': '
 function open(providers, keyOf, kept, log) {
   kept.limits ||= new Map();
   kept.secret ||= crypto.randomBytes(24).toString('hex');
-  const server = http.createServer((req, res) => handle(req, res, providers, kept.secret, keyOf, kept.limits, log).catch(e => {
-    if (res.destroyed) return;
-    if (!(e instanceof Refused)) log('request failed: ' + e.message);
-    if (res.headersSent) return res.destroy();
-    const status = e.status || 502;
-    send(res, status, { type: 'error', error: { type: TYPES[status] || 'api_error', message: e.message, ...(e.code && { details: { error_code: e.code } }) } });
-  }));
+  const pool = views();
+  const sessions = new Map();
+  const server = http.createServer((req, res) => {
+    const chat = req.headers['x-claude-code-session-id'];
+    const start = () => !res.destroyed && handle(req, res, providers, kept.secret, keyOf, kept.limits, log, pool);
+    const task = (sessions.get(chat) || Promise.resolve()).then(start).catch(e => {
+      if (res.destroyed) return;
+      if (!(e instanceof Refused)) log('request failed: ' + e.message);
+      if (res.headersSent) return res.destroy();
+      const status = e.status || 502;
+      send(res, status, { type: 'error', error: { type: TYPES[status] || 'api_error', message: e.message, ...(e.code && { details: { error_code: e.code } }) } });
+    });
+    if (chat) {
+      sessions.set(chat, task);
+      task.finally(() => { if (sessions.get(chat) === task) sessions.delete(chat); });
+    }
+  });
   return new Promise((resolve, reject) => {
     // Another program can have taken the port in the meantime.
     server.on('error', e => { if (e.code === 'EADDRINUSE' && kept.port) { kept.port = 0; server.listen(0, '127.0.0.1'); } else reject(e); });
@@ -236,9 +382,9 @@ function open(providers, keyOf, kept, log) {
         ANTHROPIC_BASE_URL: `http://127.0.0.1:${kept.port}/${id}`, ANTHROPIC_AUTH_TOKEN: kept.secret,
         ...names(id, model), CLAUDE_CODE_MAX_CONTEXT_TOKENS: '1000000',
       });
-      resolve({ env, close: () => { server.close(); server.closeAllConnections(); } });
+      resolve({ env, close: () => { pool.close(); server.close(); server.closeAllConnections(); } });
     });
   });
 }
 
-module.exports = { open, signed, plain };
+module.exports = { open, signed, plain, views };

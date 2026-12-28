@@ -19,7 +19,7 @@ function findClient() {
 }
 
 function entry(like, m) {
-  var made = Object.assign({}, like, { id: m.id, name: m.name, short_name: m.name, description: m.provider, venProvider: m.provider, venTag: m.version, venNote: m.note });
+  var made = Object.assign({}, like, { id: m.id, name: m.name, short_name: m.name, description: m.provider, venProvider: m.provider, venTag: m.version, venNote: m.note, venRoom: m.room });
   delete made.safeguard_fallback_notices;
   if (like.thinking && like.thinking.effort_options) {
     made.thinking = { type: 'effort', description: 'Higher effort thinks longer.', effort_options: like.thinking.effort_options
@@ -87,12 +87,18 @@ function bring(id) {
   return true;
 }
 
+// What the menu wants to know. index.js takes the questions with `next` and answers with `load` and `room`.
+var questions = [], waiting = null, open = null, rooms = {};
+function hand() { if (waiting && questions.length) { waiting(questions.shift()); waiting = null; } }
+function ask(question) { questions.push(question); hand(); }
+function askChat(id, then) { open = { id: id, then: then, chat: null }; ask({ chat: id }); }
+
 function begin(tries) {
   client = findClient();
   if (!client) { if (tries) timer = setTimeout(begin, 500, tries - 1); return; }
   apply(true);
   menu = modelMenu(PROVIDERS);
-  leave = [menu.watch({ models: function () { return list; }, bring: bring }), client.getQueryCache().subscribe(function (e) { if (!writing && e.type === 'updated' && e.query.queryKey[0] === KEY) apply(true); })];
+  leave = [menu.watch({ models: function () { return list; }, bring: bring, chat: askChat, rooms: rooms, want: function (ids) { ask({ models: ids }); } }), client.getQueryCache().subscribe(function (e) { if (!writing && e.type === 'updated' && e.query.queryKey[0] === KEY) apply(true); })];
 }
 
 if (window.__VenclaveProviders) window.__VenclaveProviders.leave();
@@ -101,5 +107,10 @@ var panel = pingPanel(AGENTS, SENDERS), slash = slashMenu();
 var faces = document.createElement('style');   // for Themes, which shows who answers
 faces.textContent = SENDERS.map(function (s) { return '[data-epitaxy-entry^="msg_ven_' + s.id + '_"]{--ven-who:' + JSON.stringify(s.name) + (s.logo ? ';--ven-logo:url("' + s.logo + '");--ven-mark:""' : ';--ven-logo:linear-gradient(#0000,#0000);--ven-mark:' + JSON.stringify(s.name.charAt(0))) + '}'; }).join('\n');
 document.head.appendChild(faces);
-window.__VenclaveProviders = { leave: function () { clearTimeout(timer); box.leave(); panel.leave(); slash.leave(); faces.remove(); leave.forEach(function (f) { f(); }); if (menu) menu.leave(); if (client) apply(false); delete window.__VenclaveProviders; } };
+window.__VenclaveProviders = {
+  next: function () { return new Promise(function (r) { waiting = r; hand(); }); },
+  load: function (id, chat) { if (open && open.id === id) open.then(open.chat = chat); },
+  room: function (model, room) { rooms[model] = room; if (open) open.then(open.chat); },
+  leave: function () { if (waiting) waiting(null); clearTimeout(timer); box.leave(); panel.leave(); slash.leave(); faces.remove(); leave.forEach(function (f) { f(); }); if (menu) menu.leave(); if (client) apply(false); delete window.__VenclaveProviders; },
+};
 begin(120);
