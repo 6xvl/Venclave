@@ -42,8 +42,8 @@ function modelMenu(providers) {
   function families(models) {
     var all = new Map();
     models.forEach(function (m) {
-      var found = /V?\d+(\.\d+)?/.exec(m.name), version = found ? found[0] : '';
-      var family = m.name.replace(version, '').replace(m.venProvider || '', '').replace(/GPT-?/, '').trim() || m.name;
+      var found = m.venOwn ? null : /V?\d+(\.\d+)?/.exec(m.name), version = found ? found[0] : '';
+      var family = m.name.replace(version, '').replace(m.venOwn ? '' : m.venProvider || '', '').replace(/GPT-?/, '').trim() || m.name;
       if (!all.has(family)) all.set(family, []);
       all.get(family).push({ model: m, version: version, number: parseFloat(version.replace('V', '')) || 0 });
     });

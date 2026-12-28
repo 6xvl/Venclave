@@ -1,10 +1,7 @@
 // OpenAI's Responses format. `ask` turns Claude Code's request into one, `answer` turns the reply's events back.
-const crypto = require('crypto');
+const { short, list, begin } = require('./parts');
 
-const LONGEST = 64;   // a tool name may not be longer there
 const MARK = 'venclave:';   // reasoning goes through the chat as the signature of a thinking block
-const short = name => name.length <= LONGEST ? name : name.slice(0, LONGEST - 9) + '_' + crypto.createHash('sha1').update(name).digest('hex').slice(0, 8);
-const list = content => typeof content === 'string' ? [{ type: 'text', text: content }] : content || [];
 
 function part(block, said) {
   if (block.type === 'text') return { type: said ? 'output_text' : 'input_text', text: block.text };
@@ -66,7 +63,7 @@ async function* answer(events, body) {
   const more = delta => ({ type: 'content_block_delta', index, delta });
   const stop = () => { open = null; return { type: 'content_block_stop', index }; };
 
-  yield { type: 'message_start', message: { id: 'msg_' + crypto.randomUUID(), type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } } };
+  yield begin(body.model);
   for await (const e of events) {
     const made = e.item || {};
     if (e.type === 'response.output_text.delta' || e.type === 'response.refusal.delta') {

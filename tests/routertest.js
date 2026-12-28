@@ -171,6 +171,25 @@ const pick = (data, size = 'medium', job = 'code', shares) => choose({ limits: d
       assert.deepEqual((await claude(planReader(modules))).map(w => [w.label, w.used]), [['Weekly · Opus', 85]]);
     },
   ];
+  // One the user added is suggested by its own share, never without one, and always as paid.
+  regressions.push(async () => {
+    const read = reader({ claude: () => usage('claude', 20), codex: () => usage('codex', 5), deepseek: () => ({ why: 'not connected; paid' }) });
+    const codex = { id: 'codex', model: models[0], models }, groq = more => ({ id: 'groq', name: 'Groq', own: true, paid: true, share: 100, model: 'groq:llama', models: ['groq:llama'], ...more });
+    const say = (size, more, source = read) => advise(size, 'code', source, {}, () => [codex, groq(more)]);
+    const best = await say('medium'); assert.match(best, /Best: providers:groq \(groq:llama\)/); assert.match(best, /Groq: paid/); assert.match(best, /Groq costs real money/);
+    for (const more of [{ share: 0 }, { share: undefined }, { model: null }]) assert.doesNotMatch(await say('medium', more), /providers:groq/);
+    const blind = reader({ claude: () => usage('claude', 20), codex: () => { throw Error(); } });
+    assert.doesNotMatch(await say('medium', {}, blind), /(?:Best:|next:) providers:groq/); assert.match(await say('medium', {}, blind), /tell the user/);
+    assert.match(await say('medium', { paid: false }, blind), /Best: providers:groq/);
+    // Gone from the tab, or switched off like DeepSeek here: neither is there, and nothing breaks.
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'router-home-')), { inventory } = require('../plugins/SmartRouter/engine');
+    fs.mkdirSync(path.join(home, 'Providers'));
+    fs.writeFileSync(path.join(home, 'Providers/providers.json'), JSON.stringify({ deepseek: { name: 'DeepSeek', model: null, models: [], env: {}, gone: 'off' }, groq: { name: 'Groq', model: null, models: [], env: {}, own: true, gone: 'removed' }, mine: { name: 'Mine', own: true, paid: true, share: 5, model: 'mine:a', models: ['mine:a'], env: {} } }));
+    try {
+      assert.deepEqual(inventory(home).map(p => [p.id, p.paid, p.share]), [['mine', true, 5]]);
+      assert.equal((await sources(async () => null, () => inventory(home), home).deepseek()).why, 'not connected; paid');
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  });
   const failures = [];
   for (const [i, test] of regressions.entries()) {
     try { await test(); } catch (error) { failures.push(`${i + 1}: ${error.message}`); }

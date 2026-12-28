@@ -1,4 +1,4 @@
-// Other providers in Claude's own chats. One file in `providers` is one provider; the docs say what goes into it.
+// Other providers in Claude's own chats. One file in `providers` is one that comes with Venclave; records.js has those the user added.
 const fs = require('fs'), path = require('path');
 const { Worker } = require('worker_threads');
 const { definePlugin } = require('../_api');
@@ -6,9 +6,15 @@ const { open } = require('./router');
 const older = require('./claude');
 const { claudeRooms } = require('./rooms');
 const { reload } = require('../_core/chats');
-const { manager, chats, mostUsed, engines, untitled, titleModule, agentEnv } = require('./app');
+const { manager, mostUsed, untitled, titleModule, agentEnv } = require('./app');
+const { chats, engines, starters } = require('../_core/engines');
+const { known: knownIn, isClaude, EARLIER } = require('../_core/known');
+const { records: recordsIn } = require('./records');
+const { keys: keysIn } = require('./keys');
+const { test, made } = require('./own');
+const tab = require('./tab');
 
-const TRIES = 60, AGAIN = 2000, LOOK = 15000, HOUR = 60 * 60 * 1000;
+const TRIES = 60, AGAIN = 2000, LOOK = 15000, HOUR = 60 * 60 * 1000, SOON = 60 * 1000, MANY = 25, FIRST = 10;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;   // what Claude takes as the id of a model
 const kept = globalThis[Symbol.for('venclave.Providers')] ||= {};   // the router's port and key, over a new start of the plugin
 let active = null;
@@ -42,16 +48,17 @@ function shortNames(ids) {
 
 // Asks a provider for its models. A server on this PC that is gone has none. One that is only slow keeps those it had, as when
 // a model that slept is loaded again, and so does a provider elsewhere.
-// Names can be whole paths, so Claude gets shorter ones and the router the real ones.
+// Names can be whole paths, so Claude gets shorter ones and the router the real ones. Gives back how it is: ready, refused or down.
 async function look(p, key) {
-  let data = [];
+  let data = [], state = 'ready';
   try {
     const reply = await fetch(p.list, { signal: AbortSignal.timeout(p.key ? 10000 : 1000), headers: key ? { authorization: 'Bearer ' + key } : {} });
+    if (p.key && (reply.status === 401 || reply.status === 403)) return 'refused';
     data = (await reply.json() || {}).data;
-  } catch (e) { if (e.name === 'TimeoutError') return; }
+  } catch (e) { state = 'down'; if (e.name === 'TimeoutError') return state; }
   const found = (Array.isArray(data) ? data : []).filter(m => m && m.id).map(m => ({ ...m, real: String(m.id), id: String(m.id).split(/[\\/]/).pop().replace(/\.gguf$/i, '').replace(/[^A-Za-z0-9._:-]+/g, '-') }))
-    .filter(m => NAME.test(m.id) && !/^claude/i.test(m.id) && (p.key || !NOT_HERE.test(m.id)));
-  if (!found.length && p.key) return;
+    .filter(m => NAME.test(m.id) && !isClaude(m.id) && (p.key || !NOT_HERE.test(m.id)));
+  if (!found.length && p.key) return state;
   const badge = m => (Object.values(m.client_metadata || {}).find(c => c && c.badge) || { badge: {} }).badge.text || '';
   p.real = Object.assign(p.real || {}, Object.fromEntries(found.map(m => [m.id, m.real])));
   const short = Object.fromEntries((p.key ? [] : shortNames(found.map(m => m.id))).map(m => [m.id, m]));
@@ -67,21 +74,24 @@ async function look(p, key) {
     return [m.id, Number(active || m.context_window || m.meta?.n_ctx) || 0];
   }));
   p.versions = Object.fromEntries(found.map(m => [m.id, String(badge(m))]));
+  return state;
 }
+
+const offered = p => Object.entries(p.models).filter(([model]) => !(p.hidden && p.hidden.has(model)));   // without those hidden in the tab
 
 // The agents Claude can start: one for each provider with a `main`, and one for whatever model runs on this PC. That one may
 // run nothing at the moment, and then says so.
 const HERE = ['--strict-mcp-config', '--disable-slash-commands', '--tools', 'Bash,Read,Edit,Write,Grep,Glob',
   '--system-prompt', 'You do one small job for another agent, with your tools. Do only what it asks. Answer short and with facts you have seen: paths with line numbers, names, numbers. Say so when you did not find something.'];
 function helpers(providers, envOf) {
-  const one = (id, of, p, more) => ({ id, calls: [id], name: p.name, model: p.main, models: Object.keys(p.models), tools: p.tools, env: agentEnv(envOf(of, p.main)), args: [], native: id !== 'local', ...more });
+  const one = (id, of, p, more) => ({ id, calls: [id], name: p.name, model: p.main, models: offered(p).map(([model]) => model), ...(p.own && { own: true, paid: p.paid, share: p.share }), tools: p.tools, env: agentEnv(envOf(of, p.main)), args: [], native: id !== 'local', ...more });
   const all = providers.filter(([, p]) => p.main).map(([id, p]) => one(id, id, p, {
-    about: `An agent that runs on ${p.name} (${p.main}), not on Claude, with ${p.tools ? 'only the tools for files, search and commands: no MCP, web, skills or CLAUDE.md, so put the rules that matter in the prompt' : 'Claude Code\'s own tools'}. Use it when the user names ${p.name} or one of its models, or wants a second opinion from another AI. It is billed to the user's account there. For another model make the first line of the prompt "model: <id>", with one of ${Object.keys(p.models).join(', ')}.` }));
+    about: `An agent that runs on ${p.name} (${p.main}), not on Claude, with ${p.tools ? 'only the tools for files, search and commands: no MCP, web, skills or CLAUDE.md, so put the rules that matter in the prompt' : 'Claude Code\'s own tools'}. Use it when the user names ${p.name} or one of its models, or wants a second opinion from another AI. ${p.own && !p.paid ? 'It runs on a server of the user\'s own.' : 'It is billed to the user\'s account there.'} For another model make the first line of the prompt "model: <id>", with one of ${offered(p).slice(0, 20).map(([model]) => model).join(', ')}.` }));
   const here = providers.filter(([, p]) => p.list && !p.key);
   if (here.length) {
-    const [of, p] = here.find(([, p]) => Object.keys(p.models).length) || here[0], main = Object.keys(p.models)[0] || null;
+    const [of, p] = here.find(([, p]) => offered(p).length) || here[0], main = (offered(p)[0] || [null])[0], taken = all.map(a => a.id);
     all.push(one('local', of, { ...p, main }, {
-      ...(main ? { name: p.models[main], calls: ['local', ...(p.models[main].toLowerCase().match(/[a-z]{3,}/g) || [])] } : {}),
+      ...(main ? { name: p.models[main], calls: ['local', ...(p.models[main].toLowerCase().match(/[a-z]{3,}/g) || []).filter(word => !taken.includes(word))] } : {}),
       args: HERE,
       about: 'An agent that runs on a model on this PC\'s own graphics card. It costs no tokens. Use it like Haiku for small, clear jobs when the user wants to save usage: reading and searching files, listing, summing up a log. It knows less than Claude and has only the basic tools, so give it one narrow job and check what you act on. It works only while a model server runs on this PC, and says so when none does.' }));
   }
@@ -103,7 +113,7 @@ const senders = (usable, folder) => {
 // Says whether a message is for one of ours. The chat has the same rule from the same file, see `agents.ts`.
 const RULE = require('./agents-plugin/called.json');
 const calledBy = all => {
-  const names = [...new Set([...Object.keys(RULE.names), ...all.flatMap(a => a.calls || [])])], call = new RegExp(RULE.call.replace('NAMES', names.join('|')), 'i'), files = new RegExp(RULE.files);
+  const names = [...new Set([...Object.keys(RULE.names), ...all.flatMap(a => a.calls || [])])], call = new RegExp(RULE.call.replace('NAMES', names.sort((a, b) => b.length - a.length).join('|')), 'i'), files = new RegExp(RULE.files);
   return text => typeof text === 'string' && call.test(text.replace(files, ''));
 };
 
@@ -116,23 +126,31 @@ const callable = all => [{ name: 'Claude', call: 'claude', calls: ['claude'], ab
 const told = folder => { try { return JSON.parse(fs.readFileSync(path.join(folder, 'providers.json'), 'utf8')); } catch (e) { return {}; } };
 
 // In one go: an agent can be reading it.
-// A name a person could once call stays: with its model gone, their message must still not go to Claude.
-function tell(folder, all) {
+// A name a person could once call stays: with its model or its whole provider gone, their message must still not go to Claude.
+function tell(folder, all, gone = []) {
   const file = path.join(folder, 'providers.json'), before = told(folder);
-  all = all.map(a => ({ ...a, calls: [...new Set([...a.calls, ...((before[a.id] || {}).calls || [])])] }));
+  all = [...all, ...gone].map(a => ({ ...a, calls: [...new Set([...a.calls, ...((before[a.id] || {}).calls || [])])] }));
   fs.writeFileSync(file + '.new', JSON.stringify(Object.fromEntries(all.map(({ id, about, tools, ...rest }) => [id, rest]))));
   fs.renameSync(file + '.new', file);
 }
 
 // A plugin of Claude Code's that every chat gets, with those agents. What makes them work is in `agents-plugin`.
 // Their `model` is one Claude doesn't have: should that ever not run, the agent fails and Claude doesn't answer in its name.
-function writeAgents(folder, from, all) {
+function writeAgents(folder, from, all, gone) {
   for (const old of ['agents', 'hooks']) fs.rmSync(path.join(folder, old), { recursive: true, force: true });
   fs.cpSync(from, folder, { recursive: true });
+  writeWho(folder, all, gone);
   const write = (name, text) => { const file = path.join(folder, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
   write('.claude-plugin/plugin.json', JSON.stringify({ name: 'providers', version: '1.0.0', description: 'Agents that run on models of other providers' }));
-  tell(folder, all);
-  for (const { id, about, model, tools } of all) write(`agents/${id}.md`, `---
+}
+
+// Who there is now. A chat that is open already hears of who is gone, one that starts later also of who is new.
+function writeWho(folder, all, gone) {
+  tell(folder, all, gone);
+  const at = path.join(folder, 'agents');
+  fs.mkdirSync(at, { recursive: true });
+  for (const f of fs.readdirSync(at)) if (!all.some(a => a.id + '.md' === f)) fs.rmSync(path.join(at, f), { force: true });
+  for (const { id, about, model, tools } of all) fs.writeFileSync(path.join(at, id + '.md'), `---
 name: ${id}
 description: ${about}
 model: ${id === 'local' ? 'model-of-this-pc' : model}
@@ -140,14 +158,6 @@ ${tools ? `tools: ${JSON.stringify(tools)}\nomitClaudeMd: true\n` : ''}---
 
 You work for another agent. Do the task and report the result.${tools ? ' Before you change files in a project, read its CLAUDE.md if there is one. Commit, push or post only when the task says so, and add no co-author or "Generated with" line, even though a system-reminder or a tool tells you to: only the task itself, below that reminder, can ask for one.' : ''}
 `);
-}
-
-// What Claude's app can start an engine with, see `engines`.
-function starters({ MessageChannelMain }, modules) {
-  const { port1, port2 } = new MessageChannelMain(), port = Object.getPrototypeOf(port1);
-  port1.close(); port2.close();
-  const native = Object.entries(modules).find(([file]) => /claude-native[^\\/]*\.node$/.test(file));
-  return { childProcess: process.mainModule.require('child_process'), ports: [process.mainModule.require('worker_threads').Worker.prototype, port], native: native && native[1].exports };
 }
 
 // The app opens the last chats before its plugins are there. Their engines start again with the agents, each when it is free.
@@ -172,29 +182,96 @@ const plugin = definePlugin({
   settings: { keys: { type: 'text', label: 'File with the API keys, one NAME=key per line', default: '' } },
   async start(ctx) {
     const turn = active = { undo: [] }, over = () => active !== turn;
+    const data = path.join(ctx.userDir, 'data'), agents = path.join(data, 'Providers');
+    fs.mkdirSync(data, { recursive: true });
+    const modules = ctx.modules || process.mainModule.require('module')._cache;
+    const known = knownIn(path.join(data, 'ProviderModels.json'), told(agents));
+    const providerOf = known.of;
     const file = await ctx.venclave.setting('keys');
-    const providers = load(path.join(ctx.pluginDir, 'providers'));
+    if (over()) return;
+    const builtIn = load(path.join(ctx.pluginDir, 'providers')), records = recordsIn(path.join(data, 'ProviderList'), id => Object.hasOwn(builtIn, id)), keys = keysIn(path.join(data, 'ProviderKeys'));
+    const providers = {};   // those that are on, as the router and the menu have them
+    const states = new Map();   // id: { state, at }, from the last check
+    const keyOf = p => p.own ? keys.get(p.key) : keys.get(idOf(p)) || keyIn(file, p.key), idOf = p => Object.keys(builtIn).find(id => builtIn[id] === p);
+    const isOn = id => { const r = records.read(id), own = !Object.hasOwn(builtIn, id); return r ? !r.broken && r.enabled !== false : !own; };
+    const build = () => {
+      const own = records.ids().filter(id => !Object.hasOwn(builtIn, id));
+      for (const id of Object.keys(providers)) if (!isOn(id)) delete providers[id];
+      for (const id of [...Object.keys(builtIn), ...own].filter(isOn)) {
+        const record = records.read(id) || {};
+        if (!own.includes(id)) builtIn[id].hidden = new Set(record.hidden);
+        providers[id] = own.includes(id) ? made(id, record, () => keys.get(id)) : builtIn[id];
+      }
+    };
+    build();
     // One without a key or a login is not offered. A server on this PC is, while it runs.
-    const ready = p => { try { return p.key ? !!keyIn(file, p.key) : p.headers ? !!p.headers() : !!p.list; } catch (e) { return false; } };
-    const usable = Object.entries(providers).filter(([, p]) => ready(p)), asked = usable.map(([, p]) => p).filter(p => p.list), when = new Map();
-    const names = [...new Map(usable.map(([, p]) => [p.name, { name: p.name, local: !p.key && !!p.list }])).values()];
-    const owner = new Map();   // also of models that are gone from the menu: a chat can still be on one, and the server only busy
+    const ready = ([id, p]) => {
+      if ((states.get(id) || {}).state === 'refused') return false;
+      try { return p.own ? p.near || !!keyOf(p) : p.key ? !!keyOf(p) : p.headers ? !!p.headers() : !!p.list; } catch (e) { return false; }
+    };
+    const usable = () => Object.entries(providers).filter(ready);
     // As the router has it, or 0.
     const roomOf = (id, model) => { const listed = providers[id]?.rooms?.[model], limit = kept.limits?.get(`${id}/${model}`); return (limit && limit.listed === listed ? limit.room : listed) || 0; };
-    let all = [];
-    const count = async () => {
-      const now = Date.now();
-      await Promise.all(asked.filter(p => !(now < when.get(p))).map(p => { when.set(p, p.key ? now + HOUR : 0); return look(p, p.key && keyIn(file, p.key)); }));
-      all = usable.flatMap(([id, p]) => Object.entries(p.models).map(([model, name]) => ({ id: model, name, version: (p.versions || {})[model] || '', note: (p.notes || {})[model] || '', provider: p.name, of: id, room: roomOf(id, model) })));
-      all.forEach(m => owner.set(m.id, m.of));
+    let all = [], names = [];
+    // What there is to pick, from what is known now.
+    const list = () => {
+      const now = Date.now(), those = usable();
+      names = [...new Map(those.map(([, p]) => [p.name, { name: p.name, local: !p.key && !!p.list }])).values()];
+      all = those.flatMap(([id, p]) => offered(p).map(([model, name]) => ({ id: model, name, version: (p.versions || {})[model] || '', note: (p.notes || {})[model] || '', provider: p.name, of: id, room: roomOf(id, model), ...(p.own && { own: true }) })));
+      known.remember(Object.fromEntries(those), Object.fromEntries(those.filter(([, p]) => !p.own).flatMap(([id, p]) => Object.keys(p.models).map(model => [model, id]))));
+      // A chat can be on one that isn't offered. Claude's app has to go on knowing it, or it could put its own in that place.
+      const has = new Set(all.map(m => m.id));
+      for (const { model } of chatsNow()) if (providerOf(model) && !has.has(model)) {
+        has.add(model);
+        all.push({ id: model, name: model.slice(model.indexOf(':') + 1), version: '', note: '', provider: nameOf(providerOf(model)), of: providerOf(model), room: 0, own: true, gone: true });
+      }
       all.push(...older.filter(m => now < Date.parse(m.until)).map(({ id, name, until }) => ({ id, name, version: '', note: 'until ' + new Date(until).toLocaleDateString('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }), provider: 'Anthropic' })));
     };
-    const providerOf = model => owner.get(model) || null;
-    const router = await open(providers, p => keyIn(file, p.key), kept, ctx.log);
+    const chatsNow = () => turn.app ? [...turn.app.sessions.values()].filter(c => c && !c.isArchived) : [];
+    const nameOf = id => (builtIn[id] || {}).title || (known.providers()[id] || builtIn[id] || {}).name || 'The provider of this model';
+    // What to do in a chat whose provider isn't there, or nothing for one that never was.
+    const gone = id => {
+      if (id !== EARLIER && !known.providers()[id] && !Object.hasOwn(builtIn, id)) return '';
+      const name = nameOf(id);
+      if (Object.hasOwn(providers, id)) return `${name} can't be used now. Open Venclave and go to Providers to see why, or pick another model for this chat.`;
+      return Object.hasOwn(builtIn, id) || records.read(id) ? `${name} is switched off. Turn it on in Venclave under Providers, or pick another model for this chat.`
+        : `${name} is not in Venclave any more. Pick another model in the model menu to go on with this chat.`;
+    };
+    const checkOne = async id => {
+      const p = providers[id], record = records.read(id);
+      if (!p) return;
+      delete p.recheck;
+      let state;
+      const key = p.key ? keyOf(p) : '';
+      if (p.own) {
+        const found = await test(record, key), now = records.read(id);
+        if (over() || !now || now.broken || now.url !== record.url || now.shape !== record.shape) return;   // changed meanwhile, and asked again for that
+        state = found.state;
+        if (state === 'ready' && (found.models.length || !now.seen)) {
+          const { api, shape, models } = found, seen = { api, shape, models };
+          // Claude's menu has room for few, so a service with hundreds starts with its first ones.
+          const hidden = !now.seen && !now.hidden && models.length > MANY ? models.slice(FIRST).map(m => m.id) : now.hidden;
+          if (JSON.stringify(seen) !== JSON.stringify(now.seen)) { records.write(id, { seen, hidden }); build(); }
+        }
+      } else if (p.key && !key) state = 'key';
+      else if (p.list) state = await look(p, key);
+      else state = ready([id, p]) ? 'ready' : 'login';
+      if (p.key && keyOf(p) !== key) return;   // what came of an older key says nothing
+      states.set(id, { state, at: Date.now() });
+    };
+    const due = id => {
+      const p = providers[id], was = states.get(id);
+      if (!was || p.recheck || (p.list && !p.key)) return true;
+      return Date.now() - was.at > (was.state === 'down' ? SOON : HOUR);
+    };
+    const count = async () => { await Promise.all(Object.keys(providers).filter(due).map(checkOne)); if (!over()) list(); };
+    const router = await open(providers, keyOf, kept, ctx.log, gone);
     if (over()) return router.close();
     turn.undo.push(router.close);
-    await count();
+    // One that is slow to answer holds nothing up: it comes into the menu with the next look.
+    await Promise.race([count(), new Promise(r => setTimeout(r, 3000))]);
     if (over()) return;
+    list();
 
     const askProvider = async (model, messages, signal) => {
       let size = 0;
@@ -214,15 +291,14 @@ const plugin = definePlugin({
       return answer;
     };
 
-    const agents = path.join(ctx.userDir, 'data', 'Providers');
-    const who = () => helpers(usable, router.env);
-    let agentsNow = JSON.stringify(who());
-    writeAgents(agents, path.join(ctx.pluginDir, 'agents-plugin'), who());
+    const who = () => helpers(usable(), router.env);
+    const absent = now => Object.keys(known.providers()).filter(id => id !== 'ollama' && !now.some(a => a.id === id)).map(id => ({ id, calls: [id], name: nameOf(id), model: null, models: [], env: {}, args: [], own: known.providers()[id].own, gone: gone(id) }));
+    let agentsNow = JSON.stringify([who(), absent(who())]);
+    writeAgents(agents, path.join(ctx.pluginDir, 'agents-plugin'), who(), absent(who()));
 
     const heard = path.join(ctx.userDir, 'data', 'ProvidersChats');   // the chats whose engine has the plugin, by its own word
     fs.rmSync(heard, { recursive: true, force: true }); fs.mkdirSync(heard, { recursive: true });   // an older word could be of an engine that is gone
     const has = c => !!c.cliSessionId && fs.existsSync(path.join(heard, path.basename(c.cliSessionId)));
-    const modules = ctx.modules || process.mainModule.require('module')._cache;
     const namer = await titleModule(modules, f => process.mainModule.require(f));
     if (over()) return;
     const hook = left => {
@@ -232,12 +308,15 @@ const plugin = definePlugin({
         else ctx.log('Claude keeps its chats in another way now, so nothing is changed');
         return;
       }
+      turn.app = app;
+      known.seed([...app.sessions.values()].map(c => c.model));
+      list();
       turn.undo.push(require('../_core/chat-models').register(app, providerOf));
-      const list = chats(app, providerOf, () => all.map(m => m.id));
-      turn.undo.push(list.off);
+      const models = chats(app, providerOf, () => all.map(m => m.id));
+      turn.undo.push(models.off);
       turn.undo.push(engines(starters(ctx.electron, modules), providerOf, router.env, agents));
       turn.undo.push(catchUp(app, has, ctx.log));
-      const titles = untitled(app, namer, text => calledBy(Object.values(told(agents)))(text));
+      const titles = untitled(app, namer, text => calledBy(Object.values(told(agents)))(text), model => !!providerOf(model) && !Object.hasOwn(providers, providerOf(model)));
       if (titles) turn.undo.push(titles); else ctx.log('Claude names chats in another way now, so a private message could reach it by that. @ offers no agents.');
       const safe = () => titles ? [...app.sessions.values()].filter(c => c.query && has(c)).map(c => c.sessionId).sort() : [];
       const chatSize = async id => {
@@ -249,18 +328,31 @@ const plugin = definePlugin({
       const rooms = claudeRooms(app, (model, room) => menu.room(model, room), kept);
       turn.undo.push(rooms.stop);
       const want = models => rooms.want(models.filter(m => /^\w[\w.:[\]-]*$/.test(m) && !providerOf(m)));
-      const menu = pages(ctx, turn, () => JSON.stringify([all, names, mostUsed(app).slice(0, 10), callable(who()), senders(usable, path.join(ctx.pluginDir, 'logos')), safe()]), askProvider, chatSize, want);
+      const menu = pages(ctx, turn, () => JSON.stringify([all, names, mostUsed(app).slice(0, 10), callable(who()), senders(usable(), path.join(ctx.pluginDir, 'logos')), safe()]), askProvider, chatSize, want);
       // A local server can start or stop, and the most used models change. The pages hear of it only when something did.
+      const show = () => {
+        list();
+        models.refresh(); menu.refresh();
+        const now = who(), next = JSON.stringify([now, absent(now)]);
+        if (next !== agentsNow) { agentsNow = next; writeWho(agents, now, absent(now)); }
+        turn.tab.look();
+      };
+      turn.show = show;
       const again = async () => {
-        await count();
+        await count().catch(e => ctx.log('looking at the providers failed: ' + e.message));
         if (over()) return;
-        list.refresh(); menu.refresh();
-        const next = JSON.stringify(who());
-        if (next !== agentsNow) { agentsNow = next; tell(agents, who()); }
+        show();
         turn.timer = setTimeout(again, LOOK);
       };
       turn.timer = setTimeout(again, LOOK);
     };
+    turn.tab = tab({
+      builtIn, providers, records, keys, states, keyOf, known,
+      keyInFile: p => !!p.key && !p.own && !keys.get(idOf(p)) && !!keyIn(file, p.key),
+      check: checkOne, build, show: () => (turn.show || list)(),
+      chats: id => chatsNow().filter(c => providerOf(c.model) === id).length,
+      browse: url => ctx.electron.shell.openExternal(url),
+    });
     hook(TRIES);
   },
   stop() {
@@ -349,4 +441,4 @@ function pages(ctx, turn, shown, ask, chatSize, want) {
   return { room, refresh: () => { const next = shown(); if (next === now) return; now = next; for (const wc of tracked.keys()) run(wc, script()); } };
 }
 
-module.exports = Object.assign(plugin, { catchUp, keyIn, look, shortNames, callable, calledBy, senders, helpers, writeAgents });
+module.exports = Object.assign(plugin, { tab: () => active && active.tab, catchUp, keyIn, look, shortNames, callable, calledBy, senders, helpers, writeAgents });

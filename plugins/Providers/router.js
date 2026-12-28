@@ -3,7 +3,7 @@
 const http = require('http'), crypto = require('crypto');
 const { Readable, Transform } = require('stream');
 
-const SHAPES = { messages: require('./shapes/messages'), responses: require('./shapes/responses') };
+const SHAPES = { messages: require('./shapes/messages'), responses: require('./shapes/responses'), chat: require('./shapes/chat') };
 const { view, tokens } = require('./view');
 const MOST = 128 * 1024 * 1024;
 const TYPES = { 400: 'invalid_request_error', 401: 'authentication_error', 403: 'permission_error', 404: 'not_found_error', 413: 'request_too_large', 429: 'rate_limit_error', 529: 'overloaded_error' };
@@ -37,7 +37,7 @@ async function* eventsOf(stream) {
     text += read.decode(bytes, { stream: true });
     const lines = text.split('\n');
     text = lines.pop();
-    for (const line of lines) if (line.startsWith('data:') && line.trim() !== 'data: [DONE]') yield JSON.parse(line.slice(5));
+    for (const line of lines) if (line.startsWith('data:') && line.slice(5).trim() !== '[DONE]') yield JSON.parse(line.slice(5));
   }
 }
 
@@ -84,7 +84,7 @@ function parse(raw) {
   catch { throw new Refused(400, 'The request is not JSON.'); }
 }
 
-function prepare(asked, { model, format, room, requested, capacity, count, chat }) {
+function prepare(asked, { model, format, room, requested, capacity, count, chat, provider, usage }) {
   const ask = plain(asked);
   ask.model = model;
   const cuts = [];
@@ -94,7 +94,7 @@ function prepare(asked, { model, format, room, requested, capacity, count, chat 
     copy.max_tokens = reserve(capacity, requested);
     size += tokens(copy.max_tokens) - tokens(requested);
   }
-  const body = count ? null : JSON.stringify(SHAPES[format].ask(copy, { chat }));
+  const body = count ? null : JSON.stringify(SHAPES[format].ask(copy, { chat, provider, usage }));
   return { size, cuts, body, tools: SHAPES[format].answer && ask.tools?.map(({ name }) => ({ name })) };
 }
 
@@ -224,12 +224,19 @@ async function responses(reply) {
   }
 }
 
-async function handle(req, res, providers, secret, keyOf, limits, log, pool) {
+async function handle(req, res, providers, secret, keyOf, limits, log, pool, gone) {
   const given = Buffer.from(String(req.headers.authorization || '')), wanted = Buffer.from('Bearer ' + secret);
   if (given.length !== wanted.length || !crypto.timingSafeEqual(given, wanted)) throw new Refused(403, 'Only for chats of this PC.');
   const [, id, path] = /^\/([\w-]+)(\/[^?]*)/.exec(req.url) || [];
   const provider = Object.hasOwn(providers, id || '') && providers[id];
-  if (!provider || req.method !== 'POST' || !path.startsWith('/v1/messages')) throw new Refused(404, 'Not here.');
+  if (!path || req.method !== 'POST' || !path.startsWith('/v1/messages') || (!provider && !gone(id))) throw new Refused(404, 'Not here.');
+  if (!provider) throw new Refused(400, gone(id) + ' Nothing was sent.');
+  const login = provider.key ? keyOf(provider) : '';
+  if (provider.key && !login && !provider.near) throw new Refused(400, `${provider.name} has no key. Open Venclave, go to Providers and give it one, or pick another model for this chat. Nothing was sent.`);
+  // With the address of now, for the whole request: both can change meanwhile, and a new key must not get to the old address.
+  let headers = provider.own ? provider.headers() : null;
+  // Some services repeat the key in what they say about it.
+  const clean = text => login ? text.split(login).join('(your key)') : text;
   const left = new AbortController();
   res.on('close', () => left.abort());
   let raw = await body(req);
@@ -243,7 +250,7 @@ async function handle(req, res, providers, secret, keyOf, limits, log, pool) {
       if ((large && info.continuing) || info.thread?.type === 'continue') throw new Refused(404, `${provider.name} keeps no chats.`, 'thread_not_found');
       model = info.model;
       if (!Object.hasOwn(provider.models, model) && !Object.hasOwn(provider.real || {}, model)) {
-        if (!/haiku/i.test(model)) throw new Refused(400, `${model} is not a model of ${provider.name}. Pick it in the model menu to switch this chat.`);
+        if (!/haiku/i.test(model)) throw new Refused(400, `${model} is not a model of ${provider.name} now. Pick another one in the model menu to go on. Nothing was sent.`);
         model = provider.small || last.get(provider);
         if (!model) throw new Refused(400, `${provider.name} has no model for this.`);
       }
@@ -254,12 +261,12 @@ async function handle(req, res, providers, secret, keyOf, limits, log, pool) {
       capacity = limits.get(key)?.room ?? (Number.isSafeInteger(listed) && listed > 0 ? listed : fallback);
       requested = shape === SHAPES.messages ? info.max_tokens ?? 0 : 0;
       if (!Number.isSafeInteger(requested) || requested < 0) throw new Refused(400, 'Invalid answer size.');
-      ask = { model: provider.real?.[model] || model };
+      ask = { model: provider.real?.[model] || model, provider: id };
       streaming = info.stream;
     }
     if (capacity < 2) throw new Refused(400, 'This model has no room for this chat. Pick a model with more room.');
     room = Math.min(capacity - reserve(capacity, requested), guess);
-    return { model: ask.model, format, room, requested, capacity, count, chat };
+    return { model: ask.model, format, room, requested, capacity, count, chat, provider: id, usage: provider.usage };
   }
   for (let attempt = 0; ; attempt++) {
     const done = large ? await pool.submit(raw, options, left.signal) : prepare(asked, options(asked));
@@ -268,12 +275,14 @@ async function handle(req, res, providers, secret, keyOf, limits, log, pool) {
     ask.tools = done.tools;
     for (const [before, after] of done.cuts) log(`${model} ${before} ${after}`);
     if (count) return send(res, 200, { input_tokens: done.size });
+    headers ||= { ...(provider.key && { 'x-api-key': login }), ...(provider.headers && provider.headers()) };
     reply = await fetch(provider.url, {
-      method: 'POST', signal: left.signal,
-      headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', ...(provider.key && { 'x-api-key': keyOf(provider) }), ...(provider.headers && provider.headers()) },
+      method: 'POST', signal: left.signal, ...(provider.own && { redirect: 'error' }),
+      headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', ...headers },
       body: done.body,
     }).catch(e => { throw left.signal.aborted ? e : new Refused(502, `${provider.name} doesn't answer. Is it running?`); });
     let error;
+    if (reply.status === 401) provider.recheck = true;   // index.js asks whether the key is still good
     if (reply.ok) {
       if (shape.answer) {
         stream = await responses(reply);
@@ -297,7 +306,7 @@ async function handle(req, res, providers, secret, keyOf, limits, log, pool) {
         const why = error?.message || said?.detail || said?.message;
         // Never relay Code's compaction trigger, even for an unclassified error.
         if (typeof why === 'string' && /prompt is too long/i.test(why)) throw new Refused(400, 'The model refused this chat. Pick a model with more room.');
-        throw new Refused(reply.status, `${provider.name}: ${typeof why === 'string' ? why : 'error ' + reply.status}`);
+        throw new Refused(reply.status, `${provider.name}: ${typeof why === 'string' ? clean(why) : 'error ' + reply.status}`);
       }
     }
     const reported = error?.n_ctx;
@@ -316,7 +325,7 @@ async function handle(req, res, providers, secret, keyOf, limits, log, pool) {
     const body = Readable.fromWeb(reply.body).on('error', () => res.destroy());
     return (/event-stream/.test(type) ? body.pipe(signed(id)) : body).pipe(res);
   }
-  const events = shape.answer(stream, ask);
+  const events = cleaned(shape.answer(stream, ask), clean);
   if (!streaming) return send(res, 200, await whole(events));
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   for await (const e of events) {
@@ -324,6 +333,10 @@ async function handle(req, res, providers, secret, keyOf, limits, log, pool) {
     res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
   }
   res.end();
+}
+
+async function* cleaned(events, clean) {
+  for await (const e of events) yield e.type === 'error' ? { ...e, error: { ...e.error, message: clean(String(e.error.message)) } } : e;
 }
 
 // A message's id says who wrote it. It is all the page has of an answer.
@@ -349,14 +362,16 @@ function signed(provider) {
 const send = (res, status, value) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
 
 // `kept` has the port and the key of the last start, so chats that are open go on after the plugin was loaded anew.
-function open(providers, keyOf, kept, log) {
+// `providers` can change while it runs: an answer goes on with what it began with. `gone(id)` says what to do in a chat whose
+// provider isn't there any more, or nothing for one that never was.
+function open(providers, keyOf, kept, log, gone = () => '') {
   kept.limits ||= new Map();
   kept.secret ||= crypto.randomBytes(24).toString('hex');
   const pool = views();
   const sessions = new Map();
   const server = http.createServer((req, res) => {
     const chat = req.headers['x-claude-code-session-id'];
-    const start = () => !res.destroyed && handle(req, res, providers, kept.secret, keyOf, kept.limits, log, pool);
+    const start = () => !res.destroyed && handle(req, res, providers, kept.secret, keyOf, kept.limits, log, pool, gone);
     const task = (sessions.get(chat) || Promise.resolve()).then(start).catch(e => {
       if (res.destroyed) return;
       if (!(e instanceof Refused)) log('request failed: ' + e.message);
@@ -375,14 +390,15 @@ function open(providers, keyOf, kept, log) {
     server.listen(kept.port || 0, '127.0.0.1');
     server.once('listening', () => {
       kept.port = server.address().port;
+      kept.open = true;   // ProviderGuard passes on to it what came there meanwhile
       // "opus" and the other short names mean the chat's own model there, so agents that ask for one still work.
-      const names = (id, model) => Object.fromEntries([['OPUS', model], ['SONNET', model], ['FABLE', model], ['HAIKU', providers[id].small || model]].map(([k, v]) => [`ANTHROPIC_DEFAULT_${k}_MODEL`, v]));
+      const names = (id, model) => Object.fromEntries([['OPUS', model], ['SONNET', model], ['FABLE', model], ['HAIKU', providers[id]?.small || model]].map(([k, v]) => [`ANTHROPIC_DEFAULT_${k}_MODEL`, v]));
       // The engine owns the complete history. Only the outgoing copy has a smaller budget.
       const env = (id, model) => ({
         ANTHROPIC_BASE_URL: `http://127.0.0.1:${kept.port}/${id}`, ANTHROPIC_AUTH_TOKEN: kept.secret,
         ...names(id, model), CLAUDE_CODE_MAX_CONTEXT_TOKENS: '1000000',
       });
-      resolve({ env, close: () => { pool.close(); server.close(); server.closeAllConnections(); } });
+      resolve({ env, close: () => { kept.open = false; pool.close(); server.close(); server.closeAllConnections(); } });
     });
   });
 }

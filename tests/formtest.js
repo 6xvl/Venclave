@@ -1,7 +1,7 @@
 const fs=require('fs'),path=require('path'),{spawn}=require('child_process');
 // The settings form with a real mouse and keyboard, in Edge without a window. node formtest.js
 const P=path.join(__dirname,'../plugins/PluginsV2/'), R=fs.mkdtempSync(path.join(require('os').tmpdir(),'venclave-form-'));
-const ui='(function(){'+['mark.js','themes.js','ui.js'].map(f=>fs.readFileSync(P+f,'utf8')).join('\n')+'\n})();';
+const ui='(function(){'+['mark.js','themes.js','providers.js','ui.js'].map(f=>fs.readFileSync(P+f,'utf8')).join('\n')+'\n})();';
 const list=[{name:'Alpha',enabled:true,started:true,settings:[{key:'t',type:'text',label:'Text',value:'',default:''},{key:'u',type:'text',label:'Other',value:'',default:''}]},{name:'Beta',enabled:false,settings:[]}];
 fs.writeFileSync(R+'/form.html','<!doctype html><meta charset=utf8><body><script>'+ui+'</script><script>window.L='+JSON.stringify(list)+';window.sent=[];window.drain=()=>{let c;while(c=__ClaudePluginsV2.poll())sent.push(c)};__ClaudePluginsV2.open();__ClaudePluginsV2.render({plugins:L});</script>');
 const edge=spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',['--headless=new','--disable-gpu','--remote-debugging-port=9377','--window-size=1000,800','--user-data-dir='+path.join(R,'edge3'),'file:///'+R.replace(/\\/g,'/')+'/form.html']);
