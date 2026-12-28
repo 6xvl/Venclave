@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { definePlugin } = require('../../_api');
-const { watch } = require('../Updates/run');
+const { watch } = require('../updating');
 
 let active = null;
 

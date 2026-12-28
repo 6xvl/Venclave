@@ -2,7 +2,7 @@
 //   node settingstabtest.js [folder for pictures] [Claude's stylesheet, for pictures that look like the app]
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const edge = require('./edge'), settings = require('./settingspage');
-const PLUGIN = path.join(__dirname, '../plugins/_core/SettingsTab'), plugin = require(PLUGIN), { run } = require('../plugins/_core/Updates/run');
+const PLUGIN = path.join(__dirname, '../plugins/_core/SettingsTab'), plugin = require(PLUGIN), { run } = require('../plugins/_core/updating');
 const [, , shots, sheet] = process.argv, claude = sheet ? fs.readFileSync(sheet, 'utf8') : '';
 const until = async (what, fn, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 40))) if (await fn()) return; throw new Error('never: ' + what); };
 
