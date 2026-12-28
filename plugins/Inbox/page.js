@@ -16,14 +16,15 @@ var ICONS = {
   list: ['M3 12h18', 'M3 6h18', 'M3 18h18'],
   inbox: ['M22 12h-6l-2 3h-4l-2-3H2', 'M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11'],
   arrow: ['m9 18 6-6-6-6'],
+  chat: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
 };
 var CSS = `
-  #${ID}{--i-text:var(--cds-text-primary,#eee);--i-dim:var(--cds-text-secondary,#999);--i-over:var(--cds-fill-ghost-hover,#ffffff12);--i-accent:var(--cds-fill-accent,#257de0);display:block;padding:4px 0 16px;font-size:13px;line-height:1.4;color:var(--i-text)}
+  #${ID}{--i-text:var(--cds-text-primary,#eee);--i-dim:var(--cds-text-secondary,#999);--i-over:var(--cds-fill-ghost-hover,#ffffff12);--i-accent:var(--cds-fill-accent,#257de0);--i-ink:var(--cds-fill-brand,var(--cds-fill-accent,#c6613f));display:block;padding:4px 0 16px;font-size:13px;line-height:1.4;color:var(--i-text)}
   #${ID}[data-on]+*{display:none!important}
   #${ID} button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:start}
   #${ID} button:focus-visible{outline:2px solid var(--i-accent);outline-offset:-2px}
   #${ID} svg{display:block;flex:none}
-  #${ID} .i-head{display:flex;align-items:center;gap:4px;width:100%;height:30px;padding:0 8px;border-radius:6px;font-size:12px;font-weight:500;color:var(--i-dim)}
+  #${ID} .i-head{display:flex;align-items:center;gap:4px;width:100%;height:28px;margin-top:8px;padding:0 8px;border-radius:6px;font-size:11px;font-weight:600;color:var(--i-dim)}
   #${ID} .i-head:hover{color:var(--i-text)}
   #${ID} .i-head svg{transition:transform .15s}
   #${ID} .i-head[aria-expanded=true] svg{transform:rotate(90deg)}
@@ -31,40 +32,40 @@ var CSS = `
   #${ID} .i-top{display:flex;align-items:center;padding:0 2px 0 8px;height:30px;font-size:12px;color:var(--i-dim)}
   #${ID} .i-top>span{flex:1}
   #${ID} .i-empty{padding:4px 8px 10px;font-size:12px;color:var(--i-dim)}
-  #${ID} .i-chat{position:relative;margin-bottom:1px;border-radius:8px}
+  #${ID} .i-chat{position:relative;margin-bottom:2px;border-radius:8px}
   #${ID} .i-chat:hover,#${ID} .i-chat:focus-within{background:var(--i-over)}
   #${ID} .i-chat[data-here]{background:var(--cds-fill-ghost-selected,#ffffff1f)}
-  #${ID} .i-open{display:block;width:100%;padding:7px 8px;border-radius:8px}
+  #${ID} .i-open{display:flex;align-items:center;gap:10px;width:100%;padding:7px 8px;border-radius:8px}
+  #${ID} .i-text{flex:1;min-width:0}
   #${ID} .i-line{display:flex;align-items:center;gap:8px;min-width:0;height:18px}
-  #${ID} .i-line>:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  #${ID} .i-name{font-weight:450}
+  #${ID} .i-name,#${ID} .i-says{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #${ID} .i-name{font-weight:500}
   #${ID} [data-new] .i-name{font-weight:600}
-  #${ID} .i-more{margin-top:2px;font-size:12px;color:var(--i-dim)}
-  #${ID} .i-models{display:inline-flex;align-items:center;flex:none;gap:0;font-variant-numeric:tabular-nums}
-  #${ID} .i-models:empty{display:none}
-  #${ID} .i-models>i{--i-disc:var(--cds-fill-brand,var(--cds-fill-accent,#c6613f));position:relative;display:grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--i-disc)}
-  /* The one before cuts its shape and a gap out of the next, so they stay apart on any colour. */
-  #${ID} .i-models>i+i{margin-inline-start:-2px;mask:radial-gradient(circle at -6px 50%,#0000 9.5px,#000 10px)}
-  #${ID} .i-models>i::before{content:"";width:10px;height:10px;background:${inkOn('var(--i-disc)')};mask:var(--i-model) center/contain no-repeat}
-  #${ID} .i-models>b{margin-inline-start:4px;font-size:10px;font-weight:500}
-  #${ID} .i-when{font-size:12px;color:var(--i-dim)}
-  #${ID} .i-sign{display:flex;align-items:center;gap:5px;flex:none}
-  #${ID} .i-sign:empty{display:none}
-  #${ID} .i-sign::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
-  #${ID} .i-asks{color:var(--cds-text-warning,#e0a030)} #${ID} .i-failed{color:var(--cds-text-danger,#f0716a)}
-  #${ID} .i-done,#${ID} .i-back{color:var(--cds-text-accent,var(--i-accent))}
-  #${ID} .i-works::before{animation:i-pulse 1.6s ease-in-out infinite}
+  #${ID} .i-more{gap:0;margin-top:1px;font-size:12px;color:var(--i-dim)}
+  /* The tile in front: the model that wrote last, how many there were, and a ring while it works. */
+  #${ID} .i-models{position:relative;display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:7px;background:var(--cds-fill-ghost-hover,#ffffff12);color:var(--i-dim)}
+  #${ID} .i-models:has(i){background:color-mix(in srgb,var(--i-ink) 20%,transparent)}
+  #${ID} .i-models>i{width:14px;height:14px;background:color-mix(in srgb,var(--i-ink) 75%,var(--i-text));mask:var(--i-model) center/contain no-repeat}
+  #${ID} .i-models>b{position:absolute;inset-inline-end:-4px;bottom:-4px;min-width:14px;height:14px;padding:0 3px;border-radius:7px;background:var(--i-ink);color:${inkOn('var(--i-ink)')};font-size:9px;font-weight:600;line-height:14px;text-align:center}
+  #${ID} [data-works] .i-models::after{content:"";position:absolute;inset:-3px;border:1.5px solid var(--i-ink);border-radius:10px;animation:i-pulse 1.6s ease-in-out infinite}
+  #${ID} .i-when{flex:none;font-size:11px;font-variant-numeric:tabular-nums;color:var(--i-dim)}
+  #${ID} .i-sign{flex:none}
+  #${ID} .i-sign:not(:empty,.i-done)+.i-says:not(:empty)::before{content:"·";margin:0 5px;color:var(--i-dim)}
+  #${ID} .i-asks,#${ID} .i-failed,#${ID} .i-back{font-weight:500}
+  #${ID} .i-asks{color:var(--cds-text-warning,#e0a030)} #${ID} .i-failed{color:var(--cds-text-danger,#f0716a)} #${ID} .i-back{color:var(--cds-text-accent,var(--i-accent))}
+  /* Done and not looked at yet: a dot at the end. Its word is there for screen readers. */
+  #${ID} .i-done{order:1;width:7px;height:7px;margin-inline-start:8px;border-radius:50%;background:var(--cds-text-accent,var(--i-accent));font-size:0}
   @keyframes i-pulse{50%{opacity:.3}}
-  #${ID} .i-do{position:absolute;top:4px;inset-inline-end:5px;display:flex;gap:1px;opacity:0;pointer-events:none}
+  #${ID} .i-do{position:absolute;top:4px;inset-inline-end:4px;display:flex;opacity:0;pointer-events:none}
   #${ID} .i-chat:hover .i-do,#${ID} .i-chat:focus-within .i-do{opacity:1;pointer-events:auto}
-  #${ID} .i-chat:hover .i-when,#${ID} .i-chat:focus-within .i-when{visibility:hidden}
-  #${ID} .i-act{display:grid;place-items:center;width:24px;height:24px;border-radius:6px;color:var(--i-dim)}
+  #${ID} .i-chat:hover .i-when,#${ID} .i-chat:focus-within .i-when{visibility:hidden;min-width:40px}
+  #${ID} .i-act{display:grid;place-items:center;width:22px;height:24px;border-radius:6px;color:var(--i-dim)}
   #${ID} .i-act:hover{background:var(--i-over);color:var(--i-text)}
   #${ID}-menu{position:fixed;margin:0;inset:auto;min-width:190px;padding:5px;border:0;border-radius:12px;background:var(--cds-surface-popover,#303030);color:var(--cds-text-primary,#eee);box-shadow:inset 0 0 0 1px var(--cds-border,#ffffff1f),0 12px 32px rgba(0,0,0,.35);font-size:13px}
   #${ID}-menu button{display:block;width:100%;padding:7px 10px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}
   #${ID}-menu button:hover,#${ID}-menu button:focus-visible{background:var(--cds-fill-ghost-hover,#ffffff12);outline:0}
   #${ID}-menu p{margin:6px 10px 2px;font-size:12px;color:var(--cds-text-secondary,#999)}
-  @media (prefers-reduced-motion:reduce){#${ID} .i-works::before{animation:none}}
+  @media (prefers-reduced-motion:reduce){#${ID} [data-works] .i-models::after{animation:none}}
 `;
 
 var kept = { on: true, chats: {}, folded: FOLDED }, ready = false, tell = null, dirty = false;
@@ -131,7 +132,7 @@ function readChats(list) {
     return {
       id: c.ref.id, ref: c.ref, title: c.title || 'New chat', at: d.lastWorkAtMs || c.updatedAtMs, made: c.createdAtMs, starred: !!c.isStarred,
       asks: status.asks,
-      works: !!began, began: began, failed: !!c.hasError || last.status_category === 'failed', unread: !!c.isUnread, place: placeOf(d),
+      works: !!began, began: began, failed: !!c.hasError || last.status_category === 'failed', unread: !!c.isUnread, place: placeOf(d), detail: text(last.status_detail), wants: text(last.needs_action),
     };
   });
 }
@@ -150,9 +151,17 @@ function since(id, at, working) {
   known.add(id);
   return run ? run.began : 0;
 }
+function text(v) { return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''; }
 function placeOf(d) {
   var name = String(d.repoInfo && d.repoInfo.name || String(d.cwd || '').split(/[\\/]/).filter(Boolean).pop() || '');
-  return !name || /^scratch-\d/.test(name) ? 'No folder' : name;
+  return /^(No folder$|scratch-\d)/.test(name) ? '' : name;   // Claude's own words for a chat without one
+}
+
+// The second line is never empty: the folder and where the chat stands, or else when it began. What Claude wrote about the
+// last turn is old while the next one runs.
+function saysOf(c, sign) {
+  var stands = c.works ? '' : sign === 'asks' ? c.wants : c.detail;
+  return [c.place, stands].filter(Boolean).join(' · ') || (sign && sign !== 'done' || !c.made ? '' : 'Started ' + new Date(c.made).toLocaleDateString([], { day: 'numeric', month: 'short' }));
 }
 
 // ---- What was done with them here
@@ -170,7 +179,9 @@ function put(chat, what, until) {
 }
 // The one below it in the inbox, else the one above.
 function neighbour(id) {
-  var now = Date.now(), all = sorted('Inbox', now, id), at = all.findIndex(function (c) { return c.id === id; });
+  var now = Date.now(), shelf = chats.some(function (c) { return c.id === id && (c.asks || c.unread && c.failed); }) ? 'Needs you' : 'Inbox';
+  var all = sorted(shelf, now, id); if (shelf !== 'Inbox') all = all.concat(sorted('Inbox', now));
+  var at = all.findIndex(function (c) { return c.id === id; });
   return all[at + 1] || all[at - 1] || null;
 }
 function sorted(shelf, now, also) {
@@ -210,38 +221,32 @@ function fillModels(stack, models) {
   if ((models || []).some(function (m) { return m.key === 'claude'; })) findModelLogo();
   models = (models || []).filter(function (m) { return m.key === 'claude' ? modelClaude : modelLogos[m.key]; });
   var label = models.map(function (m, i) { return i === 0 ? m.name + ' (' + m.model + ')' : m.name; }).join(', ');
-  if (stack.title === label) return;
+  if (stack.firstChild && stack.title === label) return;
   stack.title = label;
   if (label) stack.setAttribute('aria-label', label); else stack.removeAttribute('aria-label');
-  stack.replaceChildren();
-  models.slice(0, 3).forEach(function (m) {
-    var mark = el('i');
-    mark.style.setProperty('--i-model', m.key === 'claude' ? modelClaude : modelLogos[m.key]);
-    mark.setAttribute('aria-hidden', 'true');
-    stack.append(mark);
-  });
-  if (models.length > 3) {
-    var more = el('b', '', '+' + (models.length - 3));
-    more.setAttribute('aria-hidden', 'true'); stack.append(more);
-  }
+  if (!models.length) { stack.replaceChildren(icon('chat', 13)); return; }
+  var mark = el('i');
+  mark.style.setProperty('--i-model', models[0].key === 'claude' ? modelClaude : modelLogos[models[0].key]);
+  stack.replaceChildren(mark);
+  if (models.length > 1) stack.append(el('b', '', String(models.length)));
 }
 function row(id) {
-  var r = el('div', 'i-chat'), main = el('button', 'i-open'), one = el('span', 'i-line'), two = el('span', 'i-line i-more');
+  var r = el('div', 'i-chat'), main = el('button', 'i-open'), text = el('span', 'i-text'), one = el('span', 'i-line'), two = el('span', 'i-line i-more');
   r.dataset.chat = id;
   main.type = 'button'; main.dataset.act = 'open';
-  r.name = el('span', 'i-name'); r.when = el('span', 'i-when'); r.place = el('span'); r.sign = el('span', 'i-sign'); r.acts = el('div', 'i-do');
+  r.name = el('span', 'i-name'); r.when = el('span', 'i-when'); r.says = el('span', 'i-says'); r.sign = el('span', 'i-sign'); r.acts = el('div', 'i-do');
   r.models = el('span', 'i-models'); r.models.setAttribute('role', 'img');
-  one.append(r.name, r.when); two.append(r.place, r.sign, r.models); main.append(one, two); r.append(main, r.acts);
+  one.append(r.name, r.when); two.append(r.sign, r.says); text.append(one, two); main.append(r.models, text); r.append(main, r.acts);
   return r;
 }
 function fill(r, c, shelf, now) {
   var mine = mineOf(c.id), sign = InboxRules.sign(c, mine), away = shelf === 'Snoozed' || shelf === 'Settled';
   set(r.name, c.title); r.name.title = c.title;
-  set(r.place, c.place);
+  set(r.says, saysOf(c, sign)); r.says.title = r.says.textContent;
   fillModels(r.models, Object.hasOwn(modelRows, c.id) ? modelRows[c.id] : []);
   set(r.when, mine.snoozed ? 'in ' + InboxRules.age(now, mine.snoozed + 59999) : InboxRules.age(InboxRules.time(c, mine, shelf), now));
   set(r.sign, sign ? SIGNS[sign] : ''); r.sign.className = 'i-sign' + (sign ? ' i-' + sign : '');
-  r.toggleAttribute('data-new', !!sign && sign !== 'works');
+  r.toggleAttribute('data-new', !!sign && sign !== 'works'); r.toggleAttribute('data-works', sign === 'works');
   r.toggleAttribute('data-here', isHere(c));
   var kind = away ? 'away' : c.works ? 'works' : 'here';
   if (r.kind === kind) return;
@@ -249,9 +254,13 @@ function fill(r, c, shelf, now) {
   r.acts.replaceChildren.apply(r.acts, away ? [act('return', 'back', 'Back to the inbox')]
     : [act('later', 'clock', 'Snooze')].concat(c.works ? [] : [act('settle', 'check', 'Settle')]));
 }
-function draw() {
+// What moves by itself waits while the mouse moves over the list, so that no row goes away under a click. What the user does shows at once.
+var aimed = 0, aiming = 0, AIM = 1500;
+function aim() { aimed = Date.now(); }
+function rest() { aimed = 0; if (aiming) { clearTimeout(aiming); aiming = 0; soon(); } }
+function draw(byItself) {
   if (!box || !ready) return;
-  if (held) { over = true; return; }
+  if (held) { over = byItself && over !== 'now' ? 'later' : 'now'; return; }
   over = false;
   box.toggleAttribute('data-on', !!kept.on && !!chats.length);
   var now = Date.now(), all = [], key = [];
@@ -263,7 +272,7 @@ function draw() {
   all.push(top); key.push('top' + on);
   if (on) InboxRules.SHELVES.forEach(function (shelf) {
     var here = sorted(shelf, now), folded = !!kept.folded[shelf];
-    if (!here.length && shelf !== 'Inbox') return;
+    if (!here.length && (shelf !== 'Inbox' || key.indexOf('Needs you') > 0)) return;
     var h = items.get('#' + shelf);
     if (!h) {
       h = el('button', 'i-head'); h.type = 'button'; h.dataset.act = 'fold'; h.dataset.shelf = shelf;
@@ -285,7 +294,10 @@ function draw() {
     });
   });
   key = key.join(' ');
-  if (key !== order || box.childElementCount !== all.length) {
+  var left = aimed + AIM - now;
+  if (byItself && on && key !== order && left > 0 && box.childElementCount) {
+    clearTimeout(aiming); aiming = setTimeout(function () { aiming = 0; refresh(); }, left);
+  } else if (key !== order || box.childElementCount !== all.length) {
     order = key;
     var active = document.activeElement;
     box.replaceChildren.apply(box, all);
@@ -317,7 +329,7 @@ function refresh() {
     });
     if (changed) keep();
   } else { chats = []; open = null; }
-  draw();
+  draw(true);
 }
 function soon() { if (!later) later = setTimeout(refresh, 120); }
 
@@ -333,8 +345,9 @@ function menu(chat, x, y, whole) {
     b.addEventListener('click', function () { closeMenu(); put(chat, what, until); });
     m.appendChild(b);
   };
-  if (whole) add(shelf === 'Pinned' ? 'Unpin' : 'Pin', shelf === 'Pinned' ? 'unpin' : 'pin');
-  if (whole && (shelf === 'Snoozed' || shelf === 'Settled')) add('Back to the inbox', 'return');
+  var away = shelf === 'Snoozed' || shelf === 'Settled', pinned = !away && InboxRules.pinned(chat, mine);
+  if (whole) add(pinned ? 'Unpin' : 'Pin', pinned ? 'unpin' : 'pin');
+  if (whole && away) add('Back to the inbox', 'return');
   else {
     if (whole && !chat.works) add('Settle', 'settle');
     if (whole) m.appendChild(el('p', '', 'Snooze'));
@@ -354,6 +367,8 @@ function menu(chat, x, y, whole) {
   m.querySelector('button').focus();
 }
 function listen(b) {
+  ['pointermove', 'wheel'].forEach(function (n) { b.addEventListener(n, aim, { passive: true }); });
+  b.addEventListener('pointerleave', rest);
   b.addEventListener('click', function (e) {
     var t = e.target.closest('[data-act]'), r = e.target.closest('[data-chat]');
     if (!t) return;
@@ -404,7 +419,7 @@ function move(e) {
 function release(e) {
   if (!e.isTrusted) return;
   press = null;
-  setTimeout(function () { held = false; if (over) draw(); }, 0);
+  setTimeout(function () { held = false; if (over) draw(over === 'later'); }, 0);
   if (!drag) return;
   // Over the sidebar are Claude's rows and groups that nobody sees: back to where it began, so that nothing is moved there.
   var side = box && box.closest('.dframe-sidebar'), r = side && side.getBoundingClientRect();
@@ -443,7 +458,7 @@ window.__VenclaveInbox = {
   // Answers when there is something to keep.
   next: function () { return new Promise(function (done) { tell = done; if (dirty) keep(); }); },
   leave: function () {
-    claude.disconnect(); sidebar.disconnect(); clearTimeout(later); clearTimeout(logoWait); clearTimeout(wake); clearTimeout(pause); unlay(); window.removeEventListener('pointermove', move, true); ready = false;
+    claude.disconnect(); sidebar.disconnect(); clearTimeout(later); clearTimeout(logoWait); clearTimeout(wake); clearTimeout(pause); clearTimeout(aiming); unlay(); window.removeEventListener('pointermove', move, true); ready = false;
     ['pointerup', 'pointercancel'].forEach(function (n) { window.removeEventListener(n, release, true); });
     window.removeEventListener('focus', soon);
     if (window.navigation) navigation.removeEventListener('currententrychange', soon);
