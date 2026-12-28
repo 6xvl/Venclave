@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 )
 
 //go:embed all:dist
@@ -60,6 +62,19 @@ func runHiddenErr(name string, args ...string) (string, error) {
 func runHidden(name string, args ...string) string {
 	out, _ := runHiddenErr(name, args...)
 	return out
+}
+
+// runHiddenFor runs a hidden command but gives up after d, so a stuck PowerShell never freezes the window.
+func runHiddenFor(d time.Duration, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	out, err := cmd.Output()
+	if ctx.Err() == context.DeadlineExceeded {
+		return "", ctx.Err()
+	}
+	return strings.TrimSpace(string(out)), err
 }
 
 var errClaudeNotFound = errors.New("Claude Desktop (Microsoft Store) was not found.")
@@ -421,7 +436,9 @@ func install() error {
 		return err
 	}
 	logStep("close Claude")
-	stopClaudeForAsar()
+	if err := stopClaudeForAsar(); err != nil {
+		return err
+	}
 	logStep("put Venclave in place")
 	if err := swapRuntime(stage); err != nil {
 		return err
@@ -472,7 +489,9 @@ func repairHelperInstalled() bool {
 
 func uninstall() error {
 	stopLoaders()
-	stopClaudeForAsar()
+	if err := stopClaudeForAsar(); err != nil {
+		return err
+	}
 	restore, err := asarRestoreNeeded()
 	if err != nil && !errors.Is(err, errClaudeNotFound) {
 		return fmt.Errorf("check Claude installation: %w", err)

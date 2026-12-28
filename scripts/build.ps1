@@ -15,6 +15,19 @@ $sounds = Join-Path $dist 'sounds'
 New-Item -ItemType Directory -Path $sounds | Out-Null
 Copy-Item -Path (Join-Path $project 'assets\sounds\*.wav') -Destination $sounds
 
+# Stamp venclave.rc from the single version source in update.go, so they never drift.
+$verLine = Select-String -Path (Join-Path $here 'update.go') -Pattern 'venclaveVersion = "([0-9]+\.[0-9]+\.[0-9]+)"'
+if (-not $verLine) { throw 'could not read venclaveVersion from update.go' }
+$ver = $verLine.Matches[0].Groups[1].Value
+$comma = ($ver -replace '\.', ',') + ',0'
+$rcPath = Join-Path $here 'venclave.rc'
+$rc = Get-Content -LiteralPath $rcPath -Raw
+$rc = $rc -replace 'FILEVERSION [0-9,]+', "FILEVERSION $comma"
+$rc = $rc -replace 'PRODUCTVERSION [0-9,]+', "PRODUCTVERSION $comma"
+$rc = $rc -replace '"FileVersion", "[0-9.]+"', ('"FileVersion", "' + $ver + '"')
+$rc = $rc -replace '"ProductVersion", "[0-9.]+"', ('"ProductVersion", "' + $ver + '"')
+Set-Content -LiteralPath $rcPath -Value $rc -NoNewline -Encoding utf8
+
 Push-Location $here   # windres reads the icon relative to where it runs
 try { windres venclave.rc -O coff -o rsrc_windows_amd64.syso } finally { Pop-Location }
 if ($LASTEXITCODE -ne 0) { throw 'icon build failed' }

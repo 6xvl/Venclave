@@ -19,13 +19,27 @@ Venclave is a community project. It is not affiliated with, endorsed by, or spon
 ## Install
 
 Venclave requires Windows, Claude from the Microsoft Store and [Node.js](https://nodejs.org) 22 or newer. Run
-`VenclaveInstaller.exe`, choose Install, approve the administrator prompt and restart Claude. Venclave runs from
-Claude's local `app.asar`; it does not install a background loader or a scheduled task.
+`VenclaveInstaller.exe` and choose Install. The installer closes Claude, installs Venclave and opens Claude again; if
+it stays closed, open it yourself. Venclave runs from Claude's local `app.asar`; it does not install a background loader
+or a scheduled task.
 
 Claude updates may restore Claude's own files. Open the installer again to reapply Venclave; it detects that state and
 starts repair automatically. The custom asar also uses the `_app.asar` backup at launch if the extracted `_app` folder
 is incomplete. If repair fails, the installer reports that Venclave needs repair. Uninstall restores Claude's files
 and removes Venclave; your plugins stay.
+
+## How it works
+
+Venclave is a client mod for the Claude desktop app, in the same spirit as [Vencord](https://github.com/Vendicated/Vencord)
+for Discord: it changes only your own local copy of the app, on your own machine, to load plugins. It installs no
+background service and adds no scheduled task. The installer swaps Claude's local `app.asar` for a small stub that
+loads your plugins, keeps Claude's original as `_app.asar`, and updates the integrity check in `Claude.exe` so Claude
+accepts the stub. Uninstall restores Claude's original files and the integrity check. On startup the installer checks
+this repository's Releases for a newer installer and downloads and runs it if one exists. That update check is the
+installer's only network request; it sends no account, usage or telemetry data. Venclave does not change a paid
+feature, a licence or a server-side entitlement; it runs on your own subscription and your own files. This project is
+not affiliated with Anthropic, Claude, or Claude Code.
+
 
 ## Write a plugin
 

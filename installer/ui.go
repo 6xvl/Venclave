@@ -152,15 +152,22 @@ func check() {
 }
 
 func startInstall() {
-	run("Installing Venclave", "Venclave is installed. Restart Claude if it's open.", moodWork, moodCheer, "done", startInstall, install)
+	run("Installing Venclave", "Venclave is installed. Open Claude if it doesn't reopen.", moodWork, moodCheer, "done", startInstall, func() error {
+		if err := install(); err != nil {
+			return err
+		}
+		relaunchClaude()
+		return nil
+	})
 }
 
 func startRepair() {
-	run("Repairing Venclave", "Venclave is repaired. Restart Claude if it's open.", moodWork, moodCheer, "done", startRepair, func() error {
+	run("Repairing Venclave", "Venclave is repaired. Open Claude if it doesn't reopen.", moodWork, moodCheer, "done", startRepair, func() error {
 		if err := repairFromInstaller(); err != nil {
 			return err
 		}
 		refreshStatus()
+		relaunchClaude()
 		return nil
 	})
 }
@@ -681,6 +688,9 @@ func wndProc(hwnd, msg, w, l uintptr) uintptr {
 }
 
 func runWindow() {
+	if checkForUpdate() {
+		return
+	}
 	runtime.LockOSThread()
 	ui.result = make(chan func(), 1)
 	user32.NewProc("SetProcessDpiAwarenessContext").Call(^uintptr(3)) // per monitor, v2
