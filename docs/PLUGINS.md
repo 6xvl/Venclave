@@ -118,6 +118,23 @@ The Themes tab sets Claude's mode, a colour theme for light and one for dark mod
   gives a variable a colour, moved into the theme, so colours that an update adds are themed too. The few names it does
   look for are in `ROLES`, by their ending; if one is gone, its control is left out of the tab.
 
+## Updates
+
+`_core/Updates` looks on GitHub 5 seconds after Claude's start and then every 30 minutes, without a login and without a word about
+you. Turn "Look by itself" off on its card to stop that; **Check now** in the tab still works.
+
+- **A new plugin** shows in the tab with "New", switched off. It lies in `%APPDATA%\Venclave\updates\new` until you turn it on, because a
+  plugin's first lines run as soon as it is in the plugins folder, on or off. One that GitHub no longer has is stopped and moved to
+  `updates\backup`. One you deleted yourself doesn't come back.
+- **A new release** is asked about at each start. Update downloads and checks everything first. Plugins work at once, Venclave's own
+  part from Claude's next start. The part inside Claude's app needs the installer, and you get a button to the release page.
+- **Yours stays**: your own plugins, extra files, settings, and every plugin with a file that no release had. The card says so.
+  Plugins change only with a release. What was replaced is in `updates\backup`. If you changed a file that plugins share, or
+  Venclave's own part, the plugins wait too, because the new ones may need it.
+- `plugins.js` and `release.js` do the work, `rules.js` decides, `shapes.js` checks what comes in, `lock.js` lets one Claude work at a time.
+  `swap.js` puts files in place. While it does, and until the next start for Venclave's own part, `tools\plugin-host.js` is a small
+  script that finishes the rest, or takes it back, at that start. `node tests/updatestest.js` cuts it off at every step.
+
 ## Inbox
 
 Shows Claude's chats as an inbox, in the sidebar where Claude's own list is. The button next to "Chats" switches between both.

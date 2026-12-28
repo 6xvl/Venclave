@@ -27,7 +27,8 @@ module.exports = async function edge(html, { width = 1100, height = 900, shots }
   const middle = sel => ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});if(!e)throw new Error('not there');e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
   const mouse = (type, p, button = 'none') => send('Input.dispatchMouseEvent', { type, ...p, button, clickCount: button === 'none' ? 0 : 1 });
   const over = async sel => { const p = await middle(sel); await mouse('mouseMoved', p); await nap(30); return p; };
-  while (await ev('document.readyState') !== 'complete') await nap(50);
+  // The empty page before it is complete too.
+  while (!await ev(`document.readyState === 'complete' && location.href.includes('venclave-test.html')`)) await nap(50);
   return {
     home, ev, nap, over,
     async click(sel, button = 'left') { const p = await over(sel); await mouse('mousePressed', p, button); await mouse('mouseReleased', p, button); await nap(60); },
