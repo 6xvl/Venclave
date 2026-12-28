@@ -5,7 +5,7 @@ const shapes = require('./shapes');
 const rules = require('./rules');
 const { scan } = require('./files');
 
-const EMPTY = () => ({ known: {}, learned: [], releases: {}, latest: null, main: {}, waiting: {}, had: [], fresh: {}, listKept: {}, releaseKept: {}, version: '', checked: 0 });
+const EMPTY = () => ({ known: {}, learned: [], releases: {}, latest: null, main: {}, waiting: {}, had: [], fresh: {}, listKept: {}, releaseKept: {}, version: '', tried: '', checked: 0 });
 const file = st => path.join(st.dir, 'state.json');
 
 // What is missing or doesn't fit is no record. It is looked up again, and what does fit stays: such as which plugins were deleted.

@@ -3,6 +3,7 @@
 // %APPDATA%\Venclave\updates:
 //   state.json   what came from GitHub, and what was found      new\     plugins that nobody has turned on yet
 //   backup\      whatever was replaced or removed               stage\   the release being installed
+const fs = require('fs');
 const path = require('path');
 const { definePlugin } = require('../../_api');
 const rules = require('./rules');
@@ -13,14 +14,20 @@ const plugins = require('./plugins');
 const release = require('./release');
 const lock = require('./lock');
 const ask = require('./ask');
+const { run } = require('./run');
+const { manager } = require('../chats');
 
 const FIRST = 5000, EVERY = 30 * 60 * 1000;
-const RUN = Symbol.for('venclave.updates');
 let active = null;
 
-// What holds until Claude is started again, also when this file is replaced.
-const run = () => globalThis[RUN] || (globalThis[RUN] = { rev: 0, checked: 0, later: null, done: null, stuck: new Set() });
-const changed = () => { run().rev++; if (active) ask(module.exports.status(), act); };
+function changed() {
+  run().rev++;
+  if (!active) return;
+  const now = module.exports.status();
+  ask(now, act);
+  if (now.done && now.done.alone && !now.done.installer) run().done.seen = true;   // a note leaves by itself
+  for (const fn of run().heard) try { fn(now); } catch (e) { active.log(e.message); }
+}
 
 function act(what) {
   if (what === 'page') { const url = module.exports.page(); if (url) active.open(url); changed(); }   // the question stays
@@ -41,11 +48,28 @@ const JOBS = {
     },
     failed(st) { st.quiet = true; },
   },
-  update: {
-    async go(st) { st.failed = ''; run().done = await release.install(st, run().done) || run().done; },
+  update: { go: st => put(st), failed(st, e) { st.failed = e.message; } },
+  // Without a question. Plugins are loaded anew then, which cuts off answers they carry, here and in another Claude.
+  alone: {
+    async go(st) {
+      await release.offer(st, run().done);
+      const app = manager(st.modules), may = async () => !(app && [...app.sessions.values()].some(chat => chat.isRunning)) && await st.place.alone();
+      if (release.mayAlone(st) && await may()) await put(st, may);
+    },
     failed(st, e) { st.failed = e.message; },
   },
 };
+
+async function put(st, may) {
+  st.failed = '';
+  try {
+    const done = await release.install(st, run().done, may);
+    if (done) run().done = { ...done, alone: !!may };
+  } catch (e) {
+    if (!st.stop.signal.aborted && st.state.latest) st.state.tried = st.state.latest.tag;
+    throw e;
+  }
+}
 
 // Nobody else works on the files meanwhile, in this Claude or another, and what another one wrote down is read first.
 async function locked(st, patience, work) {
@@ -69,7 +93,12 @@ function begin(st, name) {
 function schedule(st) {
   if (active !== st || !st.auto) return;
   const wait = run().checked ? Math.max(FIRST, run().checked + EVERY - Date.now()) : FIRST;
-  st.timer = setTimeout(() => begin(st, 'check').then(() => schedule(st)), wait);
+  st.timer = setTimeout(async () => {
+    const first = !run().checked;
+    await begin(st, 'check');
+    if (first && st.install && release.mayAlone(st)) await begin(st, 'alone');
+    schedule(st);
+  }, wait);
 }
 
 const WHY = {
@@ -82,16 +111,27 @@ const WHY = {
 };
 const PARTS = { runtime: 'Venclave itself', shared: 'the files plugins share', guide: 'the guide and examples' };
 
+function installed(root) { try { return String(JSON.parse(fs.readFileSync(path.join(root, 'config.json'), 'utf8').replace(/^\uFEFF/, '')).version || ''); } catch (e) { return ''; } }
+// The newer of what the installer and the last update brought. After one that was taken back it can't be told.
+function versionOf({ state: s, offer, installed }) {
+  const taken = offer && offer.files && s.latest.tag === s.version;
+  return taken ? '' : (rules.newer(s.version, installed) ? s.version : installed).replace(/^v/, '');
+}
+
 function needed() { if (!active) throw new Error('Updates is not running'); return active; }
 
 module.exports = definePlugin({
   name: 'Updates',
   description: 'Looks on GitHub for new plugins and new versions of Venclave.',
   defaultEnabled: true,
-  settings: { auto: { type: 'switch', label: 'Look by itself', default: true } },
+  settings: {
+    auto: { type: 'switch', label: 'Look for updates', default: true },
+    install: { type: 'switch', label: 'Update automatically', default: true },
+  },
   async start(ctx) {
     const st = {
-      root: ctx.userDir, dir: path.join(ctx.userDir, 'updates'), log: ctx.log, open: url => ctx.electron.shell.openExternal(url), auto: await ctx.venclave.setting('auto'), state: null,
+      root: ctx.userDir, dir: path.join(ctx.userDir, 'updates'), log: ctx.log, open: url => ctx.electron.shell.openExternal(url), auto: await ctx.venclave.setting('auto'), install: await ctx.venclave.setting('install'), state: null,
+      modules: ctx.modules || process.mainModule.require('module')._cache, place: await lock.attend(ctx.userDir), installed: installed(ctx.userDir),
       stop: new AbortController(), work: Promise.resolve(), click: null, timer: null, locked: false,
       busy: null, offer: null, failed: '', quiet: false, unfinished: swap.unfinished(ctx.userDir),
     };
@@ -108,12 +148,15 @@ module.exports = definePlugin({
     clearTimeout(st.timer);
     st.stop.abort();
     await Promise.allSettled([st.work, st.click]);
+    await st.place.leave();
   },
   status() {
-    const { state: s, auto, quiet, busy, failed, offer, unfinished } = needed(), { rev, later, done } = run(), notes = {}, parts = [], heldParts = [];
+    const st = needed(), { state: s, auto, quiet, failed, offer, unfinished } = st, { rev, later, done } = run(), notes = {}, parts = [], heldParts = [];
     for (const [u, why] of Object.entries({ ...s.releaseKept, ...s.listKept })) if (PARTS[u]) (why === 'held' ? heldParts : parts).push(PARTS[u]); else notes[u.split('/').pop()] = WHY[why];
     return {
-      rev, auto, checked: s.checked, quiet, busy, failed, offer, done, unfinished, notes, parts, heldParts,
+      rev, auto, install: st.install, checked: s.checked, quiet, busy: st.busy === 'alone' ? 'update' : st.busy, failed, offer, done, unfinished, notes, parts, heldParts,
+      version: versionOf(st), quietly: st.busy === 'alone',
+      atStart: auto && st.install && !done && !failed && release.mayAlone(st),   // comes by itself, now or at the next start
       later: !!offer && later === offer.version,
       waiting: Object.values(s.waiting).map(({ name, description }) => ({ name, description })),
     };

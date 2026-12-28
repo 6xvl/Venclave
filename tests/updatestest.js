@@ -58,7 +58,7 @@ globalThis.ran = [];
 const plugin = (name, v, on = true) => `globalThis.ran.push('${name} ${v} read');\nmodule.exports = { name: '${name}', description: 'It\\'s ${name}, ${v}.', defaultEnabled: ${on}, start() { globalThis.ran.push('${name} ${v} on'); }, stop() { globalThis.ran.push('${name} ${v} off'); } };\n`;
 const real = {};
 for (const [from, to] of [['src/tools', 'src/tools/'], ['plugins/_core/Updates', 'plugins/_core/Updates/'], ['plugins/_core/Notices', 'plugins/_core/Notices/'], ['plugins/PluginsV2', 'plugins/PluginsV2/']]) for (const f of walk(path.join(REPO, from))) real[to + f] = fs.readFileSync(path.join(REPO, from, f));
-for (const p of ['plugins/_api.js', 'plugins/_core/motion.js']) real[p] = fs.readFileSync(path.join(REPO, p));
+for (const p of ['plugins/_api.js', 'plugins/_core/motion.js', 'plugins/_core/chats.js']) real[p] = fs.readFileSync(path.join(REPO, p));
 const ONE = {
   ...real, 'src/door.js': 'door 1\n', 'src/hook/a.dll': 'dll 1', 'installer/asar_index.js': 'stub 1\n', 'docs/PLUGINS.md': 'guide 1\n', 'plugins/_core/shared.js': 'module.exports = 1;\n',
   'plugins/Alpha/index.js': plugin('Alpha', 1), 'plugins/Alpha/old.js': 'old\n', 'plugins/Alpha/part.js': 'a\nb\n', 'plugins/Beta/index.js': plugin('Beta', 1), 'plugins/Gone/index.js': plugin('Gone', 1), 'plugins/Kept/index.js': plugin('Kept', 1),
@@ -90,13 +90,31 @@ async function boot() {
   await new Function('require', '__venclaveRoot', read('tools/plugin-host.js'))(require, ROOT);
   assert(host().entries.get('Updates') && host().entries.get('Updates').started, 'Updates runs: ' + host().lastErrors.get('Updates'));
 }
-// kill: as if the power went.
+// kill: as if the power went. Windows then takes back what the process listened on.
+const net = require('net'), createServer = net.createServer, servers = new Set();
+net.createServer = (...args) => { const s = createServer(...args); servers.add(s); s.on('close', () => servers.delete(s)); return s; };
 async function quit(kill) {
   clearInterval(host()._watchTimer);
   if (!kill) for (const name of [...host().entries.keys()]) await host()._alone(name, () => host()._end(name));
-  else { const e = host().entries.get('PluginsV2'); if (e) await host()._stop(e); }
+  else { const e = host().entries.get('PluginsV2'); if (e) await host()._stop(e); for (const s of servers) s.close(); }
   delete globalThis.__claudePlugins;
 }
+
+// A start with the settings as they come, and its first look at once. Gives back every notice of this run.
+const wait = globalThis.setTimeout, noticed = () => globalThis[Symbol.for('venclave.notices')].list.map(n => n.title);
+async function start(settings = {}) {
+  put('data/Updates.settings.json', JSON.stringify(settings));
+  globalThis.setTimeout = (fn, ms, ...rest) => wait(fn, ms === 5000 ? 30 : ms, ...rest);
+  try { await boot(); } finally { globalThis.setTimeout = wait; }
+  const queue = require(at('plugins/_core/Notices/queue.js')), said = [], show = queue.show;
+  queue.show = (n, how) => { said.push(n); return show(n, how); };
+  await until('the first look', () => globalThis[RUN].checked && !status().busy); await nap(100); await until('its end', () => !status().busy);
+  return said;
+}
+const releases = (one, two) => { install(one); hub.tags['v0.1.0'] = commit(one); if (two) hub.tags['v0.2.0'] = hub.main = commit(two); else hub.main = hub.tags['v0.1.0']; };
+// Claude's chats, as the app has them.
+const chats = [], claude = { sessions: { values: () => chats }, canRestartForModelNow: c => !c.isRunning, restartLosesWorkKind: () => undefined };
+require.cache['claude chats'] = { exports: { claudeCodeSessionManager: claude } };
 
 // The first error is the one that is shown: what fails while cleaning up after it is only told when there is no other.
 async function cleaning(work, ...cleanups) {
@@ -225,7 +243,7 @@ const tests = {
     assert.equal(require(at('plugins/_core/shared.js')), 1);
     const tools = read('tools/languages/gate.js');
     await mod().update();
-    assert.deepEqual(status().done, { version: '0.2.0', restart: true, installer: false, seen: false }); assert.equal(status().offer, null);
+    assert.deepEqual(status().done, { version: '0.2.0', restart: true, installer: false, seen: false, alone: false }); assert.equal(status().offer, null);
     assert.equal(require(at('plugins/_core/shared.js')), 2, 'no old copy in memory');
     await until('Alpha 2 runs', () => ran.includes('Alpha 2 on')); assert(ran.includes('Alpha 1 off'));
     assert(!fs.existsSync(at('plugins/Alpha/old.js'))); assert.equal(read('plugins/Alpha/custom_system_prompt.txt'), 'my own'); assert.match(read('plugins/Kept/index.js'), /mine/);
@@ -366,6 +384,75 @@ const tests = {
     await boot(); await mod().check(); await mod().update(); await quit(); await boot(); await mod().check();
     delete hub.tags['v0.2.0']; await mod().check(); assert.equal(status().offer, null); await mod().update(); assert.equal(read('door.js'), 'door 2\n');
     hub.tags['v0.3.0'] = commit({ ...TWO, 'src/door.js': 'door 3\n' }); await mod().check(); assert.equal(status().offer.version, '0.3.0'); await quit();
+  },
+
+  async 'alone: installed in the first look, with one note and no question'() {
+    releases(ONE, { ...TWO, 'plugins/_core/Updates/index.js': real_('plugins/_core/Updates/index.js') + '\n// 2\n' });
+    const said = await start();
+    assert(status().done.alone); assert.equal(read('plugins/Beta/index.js'), TWO['plugins/Beta/index.js']); assert.equal(read('door.js'), 'door 1\n', 'what runs is not changed under it');
+    await until('the updater itself is loaded anew', () => ran.includes('Alpha 2 on') && read('loader/plugins.log').split('started Updates').length > 2); await nap(300);
+    assert.deepEqual(said.map(n => [n.type, n.title]), [['note', 'Venclave 0.2.0 is installed']]); assert.deepEqual(noticed(), ['Venclave 0.2.0 is installed'], 'and it stays until its time is over');
+    assert.equal(status().version, '0.2.0');
+    await quit(); assert.deepEqual(await start(), []); assert.equal(read('door.js'), 'door 2\n'); await quit();
+  },
+
+  async 'alone: a release found later waits for the next start, or for a click'() {
+    releases(ONE); const said = await start(); hub.tags['v0.2.0'] = hub.main = commit(TWO);
+    await mod().check(); await nap(100); assert.deepEqual(said, []); intact(ONE); assert(status().atStart);
+    await host().reload('Updates'); await until('it knows', () => status().offer); await nap(100); intact(ONE);
+    await quit(); await start(); assert(status().done.alone); await quit();
+    releases(ONE); await start(); hub.tags['v0.2.0'] = hub.main = commit(TWO); await mod().check(); await mod().update(); assert.equal(status().done.alone, false); await quit();
+  },
+
+  async 'alone: never under an answer, also one that begins meanwhile'() {
+    for (const meanwhile of [false, true]) {
+      releases(ONE, TWO); chats.push({ query: {}, isRunning: !meanwhile }); if (meanwhile) hub.spoil = (n, t) => { chats[0].isRunning = true; return t; };
+      const said = await start(); intact(ONE); assert.deepEqual(said, []); assert(status().atStart); assert.equal(status().failed, '');
+      await quit(); chats.length = 0; hub.spoil = null; await start(); assert(status().done.alone); await quit();
+    }
+  },
+
+  async 'alone: not while another Claude runs, whose plugins these are too'() {
+    releases(ONE, TWO);
+    const code = `require(${JSON.stringify(path.join(REPO, 'plugins/_core/Updates/lock.js'))}).attend(${JSON.stringify(ROOT)}).then(() => { console.log('here'); setInterval(() => {}, 1000); })`;
+    const other = require('child_process').spawn(process.execPath, ['-e', code]); await new Promise(r => other.stdout.once('data', r));
+    const said = await start(); intact(ONE); assert.deepEqual(said, []); assert(status().atStart); await quit();
+    other.kill('SIGKILL'); await new Promise(r => other.once('exit', r)); await start(); assert(status().done.alone); await quit();
+  },
+
+  async 'alone: what failed is said once, and asked about from then on'() {
+    releases(ONE, TWO); hub.spoil = (n, t) => n === 'plugins/Beta/index.js' ? String(t).replace('Beta', 'Evil') : t;
+    let said = await start(); assert.deepEqual(said.map(n => n.title), ['The update did not work']); intact(ONE);
+    hub.asked.length = 0; await mod().check(); assert.equal(said.length, 1); assert(!hub.asked.some(a => a.url.includes('raw.')), 'not tried again'); await quit();
+    hub.spoil = null; said = await start(); assert.deepEqual(said.map(n => n.title), ['Venclave 0.2.0 is out']); intact(ONE); assert(!status().atStart);
+    // The next release has its own try.
+    hub.tags['v0.3.0'] = hub.main = commit({ ...TWO, 'src/door.js': 'door 3\n' }); await quit(); await start(); assert.equal(status().done.version, '0.3.0'); assert(status().done.alone); await quit();
+  },
+
+  async 'alone: one that was taken back at the start, or files somebody set back, are asked about'() {
+    releases(ONE, TWO); await start(); await quit();
+    const rename = fs.renameSync; fs.renameSync = (a, b) => { if (String(a).endsWith(path.join('stage', 'hook', 'a.dll'))) throw new Error('EPERM'); return rename(a, b); };
+    let said; try { said = await start(); } finally { fs.renameSync = rename; }
+    assert.equal(read('door.js'), 'door 1\n'); assert.deepEqual(said.map(n => n.title), ['Venclave 0.2.0 is out']); assert.equal(status().version, ''); await quit();
+    releases(TWO, TWO); hub.tags['v0.1.0'] = commit(ONE); await start(); await quit(); put('plugins/Beta/index.js', ONE['plugins/Beta/index.js']);
+    said = await start(); assert.equal(read('plugins/Beta/index.js'), ONE['plugins/Beta/index.js']); assert.deepEqual(said.map(n => n.title), ['Venclave 0.2.0 is out']); await quit();
+  },
+
+  async 'alone: without network nothing is said or tried, and closing Claude in the middle is no failure'() {
+    releases(ONE, TWO); hub.down = 'offline'; let said = await start(); assert(status().quiet); hub.down = 0; await mod().check(); await nap(100); assert.deepEqual(said, []); intact(ONE); assert(status().atStart); await quit();
+    let held; const stopped = new Promise(r => { held = r; }); hub.spoil = (n, t) => { held(); hub.hold = true; return t; };
+    put('data/Updates.settings.json', '{}'); globalThis.setTimeout = (fn, ms, ...rest) => wait(fn, ms === 5000 ? 30 : ms, ...rest); await boot(); globalThis.setTimeout = wait; await stopped; await quit();
+    hub.hold = false; hub.spoil = null; intact(ONE); await start(); assert(status().done.alone); await quit();
+  },
+
+  async 'alone: what the installer has to do is still asked, after the rest'() {
+    releases(ONE, { ...TWO, 'installer/asar_index.js': 'stub 2\n' }); const said = await start();
+    assert(status().done.alone); assert.deepEqual(said.map(n => [n.type, n.buttons]), [['question', ['OK', 'Open release page']]]); await quit();
+  },
+
+  async 'switched off it asks, and without looking there is no installing'() {
+    releases(ONE, TWO); const said = await start({ install: false }); assert.deepEqual(said.map(n => [n.title, n.buttons]), [['Venclave 0.2.0 is out', ['Later', 'Update']]]); assert(!status().atStart); intact(ONE); await quit();
+    put('data/Updates.settings.json', '{"auto":false}'); hub.asked.length = 0; await boot(); await nap(300); assert.equal(hub.asked.length, 0); await mod().check(); assert(!status().atStart); assert.deepEqual(noticed(), ['Venclave 0.2.0 is out']); intact(ONE); await quit();
   },
 
   async 'a linked plugins folder is left alone'() {

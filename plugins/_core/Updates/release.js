@@ -58,14 +58,21 @@ async function offer(st, done) {
   return plan;
 }
 
+// Whether the offer may be installed without asking: each release once. One that did not work, was taken back at a start or
+// has files that somebody set back is asked about.
+function mayAlone(st) {
+  const s = st.state;
+  return !!st.offer && st.offer.files && s.tried !== s.latest.tag && rules.standing(s.latest.tag, s.version, s.learned) === 'newer';
+}
+
 // In pieces of about 10 ms, so that Claude's window goes on meanwhile.
 async function paced(steps) {
   let from = performance.now();
   for (const _ of steps) if (performance.now() - from > 10) { await new Promise(r => setTimeout(r, 0)); from = performance.now(); }
 }
 
-// Returns what is to be told, or null when there was nothing to do.
-async function install(st, done) {
+// Returns what is to be told, or null when there was nothing to do. `may` is asked last, right before anything changes.
+async function install(st, done, may = () => true) {
   const s = st.state, stage = path.join(st.dir, 'stage'), plan = await offer(st, done);
   if (swap.unfinished(st.root)) throw new Error('An update is waiting for the next start of Claude.');
   if (!st.offer || !st.offer.files) return null;
@@ -73,6 +80,9 @@ async function install(st, done) {
   await download(st, s.latest.commit, plan.put, f => path.join(stage, f.to));
   if (JSON.stringify(await makePlan(st)) !== JSON.stringify(plan)) throw new Error('Files changed in the meantime.');
   st.stop.signal.throwIfAborted();
+  if (!await may()) return null;
+  s.tried = s.latest.tag;   // written down first: Claude can be closed in the middle
+  record.save(st);
 
   const groups = rules.units([...plan.put.map(f => ({ to: f.to, put: true, had: f.had })), ...plan.drop]);
   const atStart = groups.get('runtime') || [];   // what runs already would find its other half changed
@@ -104,4 +114,4 @@ async function install(st, done) {
   return told;
 }
 
-module.exports = { look, offer, install };
+module.exports = { look, offer, mayAlone, install };

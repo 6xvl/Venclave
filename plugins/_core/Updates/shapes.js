@@ -18,7 +18,7 @@ const sha = like(/^[0-9a-f]{40}$/), folder = v => safe(v) && !v.includes('/');
 const target = v => safe(v) && /^((tools|hook|plugins)\/|door\.js$)/.test(v);   // a file of Venclave's, under its folder
 
 const STATE = {
-  known: map(list(text)), learned: list(text), had: list(text), fresh: map(text), listKept: map(text), releaseKept: map(text), version: text, checked: count,
+  known: map(list(text)), learned: list(text), had: list(text), fresh: map(text), listKept: map(text), releaseKept: map(text), version: text, tried: maybe(text), checked: count,
   releases: object({ etag: maybe(text), tags: maybe(list(text)) }), main: object({ etag: maybe(text), sha: maybe(sha) }),
   latest: maybe(object({ tag: text, commit: sha, stub: maybe(sha), files: list(object({ to: target, from: text, sha, size: count })) })),
   waiting: map(object({ name: folder, tree: sha, description: text })),
