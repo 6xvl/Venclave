@@ -13,10 +13,11 @@ function manager(modules) {
 }
 
 // Claude restarts a chat between two answers, also while a command of it runs in the background, and that ends the command.
-// So its other check, for what would be lost, has to agree.
+// So its other check, for what would be lost, has to agree. `asWait` also counts the moment after background work has ended and
+// before Claude's answer to it begins, which a restart would cut off. It leaves out some loops, so both are asked.
 function busy(app, chat) {
   if (!app.canRestartForModelNow(chat)) return 'answer';
-  const loses = app.restartLosesWorkKind(chat, Date.now());
+  const now = Date.now(), loses = app.restartLosesWorkKind(chat, now) ?? app.restartLosesWorkKind(chat, now, { asWait: true });
   return loses === undefined ? '' : { turn: 'answer', background_task: 'background', loop: 'loop' }[loses] || 'other';
 }
 
