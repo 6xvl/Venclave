@@ -12,13 +12,14 @@ module.exports = {
     if (!tokens || !tokens.access_token) throw new Error('Codex is not signed in on this PC. Open Codex and sign in with ChatGPT.');
     return { authorization: 'Bearer ' + tokens.access_token, 'chatgpt-account-id': tokens.account_id, originator: 'venclave' };
   },
-  // Codex writes down which models this account has.
-  get models() {
-    try {
-      const { models } = JSON.parse(fs.readFileSync(path.join(home(), 'models_cache.json'), 'utf8'));
-      return Object.fromEntries(models.filter(m => m.visibility === 'list').map(m => [m.slug, m.display_name.replace(/^(GPT-[\d.]+)-/, '$1 ')]));
-    } catch (e) { return {}; }
-  },
+  get models() { return Object.fromEntries(list().map(m => [m.slug, m.display_name.replace(/^(GPT-[\d.]+)-/, '$1 ')])); },
+  get rooms() { return Object.fromEntries(list().map(m => [m.slug, Math.floor(m.context_window * (m.effective_context_window_percent || 100) / 100)])); },
   get main() { const ids = Object.keys(this.models); return ids.find(id => id.endsWith('-sol')) || ids[0]; },
   get small() { const ids = Object.keys(this.models); return ids.find(id => id.endsWith('-luna')) || ids[0]; },
 };
+
+function list() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(home(), 'models_cache.json'), 'utf8')).models.filter(m => m.visibility === 'list');
+  } catch { return []; }
+}

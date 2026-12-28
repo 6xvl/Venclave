@@ -1,3 +1,4 @@
+const { recall } = require('../_core/recall');
 // The three places in Claude's app where it matters whose model a chat uses.
 //   setModel    the person picks another model: the same chat goes on, with an engine started for that provider
 //   childModel  a chat starts a helper chat: any provider's model may do it, not only a cheaper Claude
@@ -102,18 +103,21 @@ function engines({ childProcess, ports = [], native }, providerOf, envOf, guide)
     if (!/claude-code[\\/].*claude(\.exe)?$/i.test(String(file)) || !Array.isArray(args) || !args.includes('stream-json') || args.includes(guide)) return null;
     const model = modelOf(args), provider = providerOf(model);
     const clean = provider ? { ...Object.fromEntries(Object.entries(env).filter(([k]) => !HIDDEN.test(k))), ...OTHERS, ...envOf(provider, model) } : env;
-    return { args: [...args, '--plugin-dir', guide], env: { ...clean, VENCLAVE_ENGINE: file } };
+    const extra = provider && recall(args);
+    return { args: [...args, '--plugin-dir', guide, ...(extra ? ['--plugin-dir', extra.folder] : [])], env: { ...clean, ...extra?.env, VENCLAVE_ENGINE: file } };
   };
   const undo = [wrap(childProcess, 'spawn', was => function (file, args, options) {
     const it = ours(file, args, (options && options.env) || process.env);
     return it ? was.call(this, file, it.args, { ...options, env: it.env }) : was.apply(this, arguments);
   }), ...ports.map(port => wrap(port, 'postMessage', was => function (message, ...more) {
     const it = message && message.type === 'spawn' && ours(message.command, message.args, message.env || process.env);
-    return was.call(this, it ? { ...message, ...it } : message, ...more);
+    return was.call(this, it ? { ...message, args: it.args, env: it.env } : message, ...more);
   }))];
   if (native && typeof native.startProcess === 'function') undo.push(wrap(native, 'startProcess', was => function (start, ...more) {
-    const it = start && Array.isArray(start.environment) && ours(start.program, wordsOf(start.commandLine).slice(1), objectOf(start.environment));
-    return was.call(this, it ? { ...start, commandLine: `${start.commandLine} --plugin-dir ${quoted(guide)}`, environment: linesOf(it.env) } : start, ...more);
+    if (!start || !Array.isArray(start.environment)) return was.call(this, start, ...more);
+    const args = wordsOf(start.commandLine).slice(1);
+    const it = ours(start.program, args, objectOf(start.environment));
+    return was.call(this, it ? { ...start, commandLine: `${start.commandLine} ${it.args.slice(args.length).map(quoted).join(' ')}`, environment: linesOf(it.env) } : start, ...more);
   }));
   return () => undo.forEach(f => f());
 }

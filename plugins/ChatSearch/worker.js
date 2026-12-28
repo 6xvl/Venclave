@@ -18,7 +18,12 @@ parentPort.on('message', async request => {
   if (request.type === 'calls' || request.type === 'recall') {
     const { id, type, chats, limit = 40, toolId } = request;
     try {
-      if (type === 'recall') return parentPort.postMessage({ id, recall: store.recall(chats, toolId) });
+      if (type === 'recall') {
+        const read = () => store.recall(chats, toolId, request.distinguishPending);
+        let value = read();
+        if (request.distinguishPending && refresh && (value === null || value?.pending)) { await refresh; value = read(); }
+        return parentPort.postMessage({ id, recall: value });
+      }
       const calls = [], count = Math.max(0, Math.trunc(limit));
       let before = request.before ?? null;
       while (calls.length < count) {

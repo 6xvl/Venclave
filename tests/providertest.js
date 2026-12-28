@@ -257,7 +257,7 @@ async function app() {
     let job = seen.slice(since).filter(x => x.who === 'deepseek' && x.text.includes('TASK_FOR_local') && (x.body.tools || []).length);
     assert(job.length && job.every(x => x.body.model === 'C:\\m\\Small Model.gguf')); assert.deepEqual(job[0].body.tools.map(t => t.name).sort(), ['Bash', 'Edit', 'Glob', 'Grep', 'Read', 'Write']);
     console.log('letters sent to a local model at first:', JSON.stringify(job[0].body).length);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(guide, 'providers.json'), 'utf8')).local.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS, '64000');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(guide, 'providers.json'), 'utf8')).local.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS, '1000000');
     homeAgents({ models: {} }); since = seen.length;
     await turn(login, 'claude-opus-5-6', 'ASK_THE_LOCAL');
     assert(seen.slice(since).every(x => x.who === 'claude') && seen.slice(since).some(x => x.text.includes('no model runs on this PC now')));

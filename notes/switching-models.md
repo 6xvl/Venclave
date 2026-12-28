@@ -114,7 +114,7 @@ Does the mark where Claude stopped really give the cache back after a long stret
 ## Finish line
 
 - Claude, Codex for 100 steps, Claude within the hour: at least 95% of what Claude had comes from the cache.
-- A 460k chat to a 200k model: the first request is under 100k, with every word in it.
+- A 460k chat to a 200k model: keep every word. The view normally moves between 50% and 85% of the room, not a fixed first-request limit.
 - After that Claude has the same history as before, byte for byte, and no compaction ran.
 - `recall` returns the exact output, also after a restart.
 - Any error in making a view: the request is refused with a clear message, never sent too big or half empty.
@@ -141,7 +141,7 @@ The database first, the map only when the answer isn't in its lines: 33 of 35 ri
 
 One function, `view(request, room)`: the whole request of Claude Code goes in, the one for the small model comes out. It keeps nothing between calls.
 
-- **Where it cuts comes only from the chat.** It walks from the first message and adds up sizes. Each time the view would reach 85% of the room, everything older is made lean until it is at 50%, and the walk goes on. The same chat gives the same cuts, so the start of the request stays the same to the byte and the cache holds, also after a restart.
+- **Where it cuts comes only from the chat.** It walks from the first message and adds up sizes. Each time the view would reach 85% of the room, everything older is made lean until it is at 50%, and the walk goes on. Between cuts the prefix stays byte-identical as messages are appended only while system, tools and room stay unchanged. Actual cache hits remain unverified.
 - **Lean** means: words stay whole. An old tool result becomes one line with its call's id. Of an old call, long inputs (a written file) become a line too. Call and result stay a pair.
 - **The lines are made from the request itself**, not from the database, so making a view waits for nothing.
 - **`recall(id)`** is a tool of the chat. It asks ChatSearch for the exact output.
@@ -150,5 +150,20 @@ One function, `view(request, room)`: the whole request of Claude Code goes in, t
 Pieces, each works alone:
 1. The function, with measurements on real chats. Nothing uses it yet.
 2. `recall` as a tool in chats with another provider's model.
-3. The router uses the view, and those engines are told they have room for 1M.
+3. The router runs the view after `plain()` so it counts the tools actually sent, and those engines are told they have room for 1M.
 4. The same for Claude's own 200k models, in the chat's hook.
+
+## Piece 3, what was found (2026-12-28)
+
+With the installed Claude Code 2.1.358 and dummy servers, history of about 455k:
+
+| The small model's room | Requests | Largest, with the answer | Start that stays the same |
+|---|---|---|---|
+| 200k | 6 | 126,987 | 99.97% |
+| 32k | 6 | 28,354 | 99.80% |
+
+- No compaction ran, all words were in every request, `recall` gave the exact output, and Claude's history was the same to the byte afterwards.
+- HTTP 400 with plain words leaves the chat alone. "prompt is too long" and 413 make Claude Code compact, so the router never passes those on.
+- Rooms: Codex from its `models_cache.json` (258,400 or 475,000), DeepSeek from its list (1,048,576), llama.cpp from `/props`, Ollama from `/api/ps`, else 32,000.
+- Only a room that a provider names as a number in a refusal is remembered, until its list says something else. One that refuses without a number costs a second request each time.
+- Not proven: the real limits, and how much of the cache really holds at Codex and DeepSeek.

@@ -54,13 +54,17 @@ for (let i = 0; i < 200; i++) {
 }
 assert.ok(cuts > 0);
 const sample = { messages: [user('start')] };
-for (let i=0; i<5; i++) sample.messages.push(assistant([text('answer'),call(String(i))]),user([output(String(i),229210)]));
+const code = 'const result = await read(file.path, 123);\n';
+for (let i = 0; i < 5; i++) {
+  const id = String(i);
+  sample.messages.push(assistant([text('answer'), call(id)]), user([{ ...output(id, 0), content: code.repeat(6245) }]));
+}
 const start = performance.now();
 const small = view(sample, 200000);
 const ms = performance.now() - start;
 assert.deepEqual(words(small.messages), words(sample.messages));
-assert.equal(tokens(sample), 460000);
-assert.ok(tokens(small) < 100000);
+assert.ok(Math.abs(tokens(sample) - 460000) < 1000, String(tokens(sample)));
+assert.ok(tokens(small) <= 170000);
 console.log({ cuts, before: tokens(sample), after: tokens(small), ms });
 
 const { test } = require('node:test');
@@ -68,9 +72,9 @@ test('preserve human and agent words inside results', () => {
   const note = '<system-reminder>Keep this</system-reminder>';
   for (const [name, content, expected, is_error] of [
     ['AskUserQuestion', 'Blue', 'Blue'],
-    ['Bash', 'The user denied this request: no writes', 'no writes', true],
-    ['Read', 'x'.repeat(10000) + note, note],
-    ['Read', [text('x'.repeat(10000)), text('The user sent a message while you were working:\nStop')], 'Stop'],
+    ['Bash', "The user doesn't want to proceed with this tool use. no writes", 'no writes', true],
+    ['Read', 'x'.repeat(10000) + '\n' + note, note],
+    ['Read', [text('x'.repeat(10000)), text('The user sent a new message while you were working:\nStop')], 'Stop'],
     ['Agent', [text('Final answer')], 'Final answer'],
     ['Task', 'Final report', 'Final report']
   ]) {
@@ -81,10 +85,29 @@ test('preserve human and agent words inside results', () => {
     assert.ok(!kept.includes('x'.repeat(1000)));
   }
 });
+test('a new message counts more than a long note before it', () => {
+  const kept = content => view({ messages: [user('go'), assistant([call('a')]), user([{ ...output('a', 0), content }]), assistant('ok'), user('next')] }, 6000).messages[2].content[0].content;
+  const said = 'The user sent a new message while you were working:\nSTOP NOW';
+  const both = kept(`${'x'.repeat(20000)}\n<system-reminder>${'a1'.repeat(4000)}</system-reminder>\n<system-reminder>\n${said}\n</system-reminder>`);
+  assert.ok(both.includes('STOP NOW') && !both.includes('a1a1'));
+  const long = kept(`${'x'.repeat(20000)}\n${said} ${'a1'.repeat(9000)}`);
+  assert.ok(long.includes('STOP NOW') && long.includes('recall has the rest') && long.length < 2300);
+});
 test('dense runs', () => assert.ok(tokens('a1'.repeat(9000)) >= 18000));
 test('largest parallel result first', () => {
   const messages = [user('go'), assistant([call('a'),call('b')]),user([output('a',25000),output('b',6)])];
   const [large, small] = view({ messages }, 3000).messages[2].content;
   assert.match(large.content, /shortened/);
   assert.deepEqual(small, output('b',6));
+});
+test('unbroken letters are not prose', () => assert.ok(tokens('deadbeef'.repeat(4000)) >= 12000));
+test('a file can mention messages and contain saved markers', () => {
+  for (const prefix of ['// Log each user message here', 'log: <system-reminder>saved</system-reminder>',
+    'log\n<system-reminder>saved</system-reminder>\nmore', 'log\nThe user sent a new message while you were working:']) {
+    const content = prefix + '\n' + 'a1'.repeat(10000);
+    const messages = [user('go'), assistant([call('a')]), user([{ ...output('a',0), content }]), assistant('ok'), user('next')];
+    const result = view({ messages }, 3000).messages[2].content[0].content;
+    // With the exact line it can't be told from a real message, so its beginning stays.
+    assert.ok(result.length <= (prefix.endsWith('working:') ? 2300 : 160));
+  }
 });

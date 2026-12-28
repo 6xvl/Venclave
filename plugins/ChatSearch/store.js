@@ -208,7 +208,7 @@ class Store {
     });
     return { calls, before: more ? JSON.stringify([last.time, last.file, last.start, last.id, identity(last.stamp), Buffer.from(last.call_digest).toString('hex')]) : null };
   }
-  recall(chats, id) {
+  recall(chats, id, distinguishPending = false) {
     if (typeof id !== 'string') return null;
     let file = null, digest;
     if (id.startsWith('[')) {
@@ -228,7 +228,7 @@ class Store {
       return { changed: true };
     }
     if (!hits.length) return null;
-    if (hits.length === 1) return this.readResult(hits[0], id).value;
+    if (hits.length === 1) return distinguishPending && hits[0].result === null ? { pending: true } : this.readResult(hits[0], id).value;
     let first, bytes;
     for (const hit of hits) {
       const result = this.readResult(hit, id);

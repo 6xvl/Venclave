@@ -272,6 +272,10 @@ with a line for each family of models and its versions, newest first. A chat kee
 - Remote Control works only in chats with Claude: Claude Code turns it off for any other address.
 - `node tests/providertest.js` sends one chat through the installed Claude Code with stand-ins for DeepSeek, Codex and Claude.
 
+With ChatSearch on, other-provider engines register `mcp__recall__recall`. The launcher binds its loopback token to the engine's transcript ID; ChatSearch checks that ID against the app's chat inventory before reading. `node tests/recalltooltest.js` checks scoping, exact output, paging, and disabled behavior.
+
+Undo (off by default): `undo({back, apply, redo})` previews checkpointed edits in this chat; `apply:true` restores verified files, `redo:true` reverses the latest of five saved undos. Bash and conversation are excluded.
+
 ### SmartRouter
 
 Off by default. Enable alongside Providers, then open a new chat; Opus stays in charge.

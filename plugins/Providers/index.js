@@ -55,7 +55,15 @@ async function look(p, key) {
   const short = Object.fromEntries((p.key ? [] : shortNames(found.map(m => m.id))).map(m => [m.id, m]));
   p.models = Object.fromEntries(found.map(m => [m.id, m.name ? String(m.name).replace(/-/g, ' ') : short[m.id] ? short[m.id].name : m.id]));
   p.notes = Object.fromEntries(Object.values(short).map(m => [m.id, m.note]));
-  p.rooms = Object.fromEntries(found.map(m => [m.id, Number(m.context_window || (m.meta && m.meta.n_ctx)) || 0]));
+  let runtime;
+  if (found.length && p.runtime) {
+    try { runtime = await (await fetch(new URL(p.runtime, p.list), { signal: AbortSignal.timeout(1000) })).json(); } catch {}
+  }
+  p.rooms = Object.fromEntries(found.map(m => {
+    const loaded = Array.isArray(runtime?.models) && runtime.models.find(model => model?.name === m.real || model?.model === m.real);
+    const active = loaded?.context_length || runtime?.default_generation_settings?.n_ctx;
+    return [m.id, Number(active || m.context_window || m.meta?.n_ctx) || 0];
+  }));
   p.versions = Object.fromEntries(found.map(m => [m.id, String(badge(m))]));
 }
 
