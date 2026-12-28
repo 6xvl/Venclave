@@ -579,7 +579,40 @@ func quoteArg(s string) string {
 	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
 }
 
+func runAsarFlag(flag string) error {
+	switch flag {
+	case "--asar-apply":
+		err := cleanupLegacyRepair()
+		if err == nil {
+			err = applyAsar()
+		}
+		logEnd(flag, err)
+		return err
+	case "--asar-restore":
+		err := restoreAsar()
+		if err == nil {
+			err = cleanupLegacyRepair()
+		}
+		logEnd(flag, err)
+		return err
+	case "--asar-cleanup":
+		return cleanupLegacyRepair()
+	case "--asar-repair":
+		err := cleanupLegacyRepair()
+		if err == nil {
+			err = repairAsar()
+		}
+		logEnd(flag, err)
+		return err
+	default:
+		return fmt.Errorf("unknown administrator mode: %s", flag)
+	}
+}
+
 func runElevatedAsar(flag string) error {
+	if adminPart {
+		return runAsarFlag(flag)
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err

@@ -19,8 +19,8 @@ Venclave is a community project. It is not affiliated with, endorsed by, or spon
 ## Install
 
 Venclave requires Windows, Claude from the Microsoft Store and [Node.js](https://nodejs.org) 22 or newer. Run
-`VenclaveInstaller.exe` and choose Install. The installer closes Claude, installs Venclave and opens Claude again; if
-it stays closed, open it yourself. Venclave runs from Claude's local `app.asar`; it does not install a background loader
+`VenclaveInstaller.exe`, approve the administrator prompt and choose Install. The installer closes Claude, installs
+Venclave and opens Claude again; if it stays closed, open it yourself. Venclave runs from Claude's local `app.asar`; it does not install a background loader
 or a scheduled task.
 
 Claude updates may restore Claude's own files. Open the installer again to reapply Venclave; it detects that state and

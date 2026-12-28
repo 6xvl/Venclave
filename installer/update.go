@@ -16,7 +16,7 @@ import (
 
 // venclaveVersion is the single source of truth for this build's version. build.ps1 stamps the
 // same number into venclave.rc.
-const venclaveVersion = "0.1.3"
+const venclaveVersion = "0.1.4"
 
 const (
 	updateRepo    = "6xvl/Venclave"
@@ -29,11 +29,6 @@ const (
 // network, or a private/removed repo returns false and the current installer just runs.
 func checkForUpdate() bool {
 	if os.Getenv(skipUpdateEnv) == "1" {
-		return false
-	}
-	// Only the normal, non-elevated launch self-updates. Running a freshly downloaded exe with
-	// administrator rights would be an escalation if the download were ever tampered with.
-	if adminPart {
 		return false
 	}
 	logStep("checking for a newer Venclave")
