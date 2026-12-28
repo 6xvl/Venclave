@@ -14,7 +14,7 @@ const plugins = require('./plugins');
 const release = require('./release');
 const lock = require('./lock');
 const ask = require('./ask');
-const { run } = require('./run');
+const { run } = require('../updating');
 const { manager } = require('../chats');
 
 const FIRST = 5000, EVERY = 30 * 60 * 1000;
