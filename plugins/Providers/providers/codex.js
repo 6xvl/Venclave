@@ -6,6 +6,7 @@ module.exports = {
   name: 'Codex',
   url: 'https://chatgpt.com/backend-api/codex/responses',
   shape: 'responses',
+  tools: ['Read', 'Edit', 'Write', 'Grep', 'Glob', 'Bash', 'PowerShell'],   // all its agent gets: every tool of a chat is sent along with each request
   headers() {
     let tokens;
     try { ({ tokens } = JSON.parse(fs.readFileSync(path.join(home(), 'auth.json'), 'utf8'))); } catch (e) {}
