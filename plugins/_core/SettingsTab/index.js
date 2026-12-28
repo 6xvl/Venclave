@@ -15,7 +15,8 @@ function updates() {
   const host = globalThis.__claudePlugins, entry = host && host.entries.get('Updates');
   return entry && entry.started ? entry.module : null;
 }
-const now = () => { const u = updates(); return u && u.status(); };
+// Updates can be stopping, when an update brings both: it tells its status once it runs again.
+const now = () => { const u = updates(); try { return u && u.status(); } catch (e) { return null; } };
 const show = status => `window.__VenclaveTab && window.__VenclaveTab.show(${JSON.stringify(status)});0`;
 
 async function press(st, wc, said) {
