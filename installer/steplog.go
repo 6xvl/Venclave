@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -26,10 +27,16 @@ func elevated() bool {
 // stepLogFile: any program can redirect the user's folder, so with administrator rights the log goes where only administrators can.
 func stepLogFile() string {
 	if adminPart {
-		return filepath.Join(os.Getenv("SystemRoot"), "Logs", "Venclave-install.log")
+		return adminLogFile()
 	}
 	return filepath.Join(venclaveDir(), "install.log")
 }
+
+func adminLogFile() string {
+	return filepath.Join(os.Getenv("SystemRoot"), "Logs", "Venclave-install.log")
+}
+
+var oneLine = strings.NewReplacer("\r\n", " | ", "\n", " | ")
 
 // logStep writes a line before each step, so the last one shows where the installer stopped.
 func logStep(format string, args ...any) {
@@ -41,7 +48,7 @@ func logStep(format string, args ...any) {
 		return
 	}
 	defer f.Close()
-	_, _ = fmt.Fprintf(f, "%s [%d] %s\n", time.Now().Format("2006-01-02 15:04:05.000"), os.Getpid(), fmt.Sprintf(format, args...))
+	_, _ = fmt.Fprintf(f, "%s [%d] %s\n", time.Now().Format("2006-01-02 15:04:05.000"), os.Getpid(), oneLine.Replace(fmt.Sprintf(format, args...)))
 }
 
 func logEnd(what string, err error) {

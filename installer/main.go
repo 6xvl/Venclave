@@ -29,6 +29,7 @@ type statusInfo struct {
 	PluginsDir  string
 	Mode        string
 	Error       string
+	Problem     error `json:"-"` // why it could not look for Claude, or must not go on
 }
 
 var status statusInfo
@@ -56,6 +57,10 @@ func runHiddenErr(name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	out, err := cmd.Output()
+	var failed *exec.ExitError
+	if errors.As(err, &failed) && len(failed.Stderr) > 0 {
+		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(failed.Stderr)))
+	}
 	return strings.TrimSpace(string(out)), err
 }
 
@@ -77,15 +82,20 @@ func runHiddenFor(d time.Duration, name string, args ...string) (string, error) 
 	return strings.TrimSpace(string(out)), err
 }
 
-var errClaudeNotFound = errors.New("Claude Desktop (Microsoft Store) was not found.")
+const (
+	errClaudeNotFound = said("Install Claude Desktop from the Microsoft Store first.")
+	errClaudeUnknown  = said("Couldn't check if Claude is installed. Try again.")
+)
 
 func claudeFromLocation(loc string) (string, string, error) {
 	if loc == "" || loc == "__NONE__" {
 		return "", "", errClaudeNotFound
 	}
 	exe := filepath.Join(loc, "app", "claude.exe")
-	if _, err := os.Stat(exe); err != nil {
-		return "", "", fmt.Errorf("Claude package is incomplete at %s: %w", loc, err)
+	if _, err := os.Stat(exe); errors.Is(err, os.ErrNotExist) {
+		return "", "", fmt.Errorf("Claude package is incomplete at %s: %w: %w", loc, err, errClaudeDamaged)
+	} else if err != nil {
+		return "", "", err
 	}
 	version := strings.TrimPrefix(filepath.Base(loc), "Claude_")
 	return exe, version, nil
@@ -127,20 +137,21 @@ func claudePathMatchesLocations(path string, locations []string) bool {
 	return false
 }
 
-func registeredClaudePath(path string) bool {
+func registeredClaudePath(path string) (bool, error) {
 	out, err := runHiddenErr("powershell", "-NoProfile", "-Command", `$ErrorActionPreference = 'Stop'
 try {
   $locations = @()
   $ok = $false
-  try { $locations += @(Get-AppxPackage -Name Claude -ErrorAction Stop | ForEach-Object { $_.InstallLocation }); $ok = $true } catch {}
+  try { $locations += @(Get-AppxPackage -Name Claude -ErrorAction Stop | ForEach-Object { $_.InstallLocation }) } catch {}
   try { $locations += @(Get-AppxPackage -AllUsers -Name Claude -ErrorAction Stop | ForEach-Object { $_.InstallLocation }); $ok = $true } catch {}
-  if (-not $ok) { '__ERROR__' } elseif ($locations.Count -eq 0) { '__NONE__' } else { [string]::Join([Environment]::NewLine, $locations) }
+  if (-not $ok -and $locations.Count -eq 0) { '__ERROR__' } elseif ($locations.Count -eq 0) { '__NONE__' } else { [string]::Join([Environment]::NewLine, $locations) }
 } catch { '__ERROR__' }`)
-	if err != nil {
-		return false
+	if err != nil || out == "__ERROR__" {
+		logStep("could not look for Claude: %v %s", err, out)
+		return false, errClaudeUnknown
 	}
-	if out == "__ERROR__" || out == "__NONE__" {
-		return false
+	if out == "__NONE__" {
+		return false, nil
 	}
 	var locations []string
 	for _, line := range strings.Split(out, "\n") {
@@ -148,12 +159,16 @@ try {
 			locations = append(locations, strings.TrimSpace(line))
 		}
 	}
-	return claudePathMatchesLocations(path, locations)
+	return claudePathMatchesLocations(path, locations), nil
 }
 
 func findClaudeDetailed() (string, string, error) {
 	if claudePathOverride != "" {
-		if !validClaudeExeName(claudePathOverride) || !registeredClaudePath(claudePathOverride) {
+		known, err := registeredClaudePath(claudePathOverride)
+		if err != nil {
+			return "", "", err
+		}
+		if !known || !validClaudeExeName(claudePathOverride) {
 			return "", "", fmt.Errorf("refusing unregistered Claude package path: %s", claudePathOverride)
 		}
 		if _, err := os.Stat(claudePathOverride); err != nil {
@@ -168,7 +183,8 @@ try {
   if ($p.Count -eq 0) { '__NONE__' } else { $p[0].InstallLocation }
 } catch { Write-Error $_; exit 1 }`)
 	if err != nil {
-		return "", "", err
+		logStep("could not look for Claude: %v", err)
+		return "", "", errClaudeUnknown
 	}
 	return claudeFromLocation(loc)
 }
@@ -207,8 +223,16 @@ func findNode() string {
 }
 
 func refreshStatus() {
-	claude, version := findClaude()
+	claude, version, err := findClaudeDetailed()
+	problem := wrongAccount()
+	if problem == nil && !errors.Is(err, errClaudeNotFound) {
+		problem = err
+	}
+	if problem != nil {
+		logFailure("look for Claude", problem)
+	}
 	status = statusInfo{
+		Problem:     problem,
 		ClaudeFound: claude != "",
 		ClaudePath:  claude,
 		ClaudeName:  version,
@@ -371,7 +395,7 @@ func readConfig() (map[string]any, error) {
 		return nil, err
 	}
 	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\xEF\xBB\xBF")), &cfg); err != nil || cfg == nil {
-		return nil, fmt.Errorf("config.json has a mistake: %v", err)
+		return nil, fmt.Errorf("config.json has a mistake: %w: %w", err, said("Venclave's settings file has a mistake. The log says more."))
 	}
 	return cfg, nil
 }
@@ -413,18 +437,23 @@ Loaders | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`
 }
 
 func install() error {
+	if err := wrongAccount(); err != nil {
+		return err
+	}
 	logStep("install: look for Node.js and Claude")
 	node := findNode()
 	if node == "" {
-		return errors.New("Node.js not found. Install Node.js 22 or newer first.")
+		return said("Install Node.js 22 or newer first.")
 	}
-	if claude, _ := findClaude(); claude == "" {
-		return errors.New("Claude Desktop (Microsoft Store) was not found.")
+	if _, _, err := findClaudeDetailed(); err != nil {
+		return err
 	}
 	cfg, err := readConfig()
 	if err != nil {
 		return err
 	}
+	_, statErr := os.Stat(runtimePath())
+	fresh := errors.Is(statErr, os.ErrNotExist)
 	logStep("stop old loaders")
 	stopLoaders()
 	logStep("unpack Venclave")
@@ -457,6 +486,10 @@ func install() error {
 	}
 	removeOldStartup()
 	err = runElevatedAsar("--asar-apply")
+	if fresh && errors.Is(err, errNotStarted) { // left in place it would count as broken and ask again at every start
+		removeRuntime()
+		return err
+	}
 	if err != nil {
 		recordRepairError(err)
 		recordRepairLog("install: " + err.Error())
@@ -485,6 +518,9 @@ func repairHelperInstalled() bool {
 }
 
 func uninstall() error {
+	if err := wrongAccount(); err != nil {
+		return err
+	}
 	stopLoaders()
 	if err := stopClaudeForAsar(); err != nil {
 		return err
@@ -573,54 +609,22 @@ func runCLI(args []string) bool {
 			os.Exit(1)
 		}
 		return true
-	case "--asar-apply":
-		err := cleanupLegacyRepair()
-		if err == nil {
-			err = applyAsar()
-		}
-		logEnd("--asar-apply", err)
-		if err != nil {
+	case "--asar-apply", "--asar-restore", "--asar-cleanup", "--asar-repair":
+		if err := runAsarFlag(args[0]); err != nil {
+			logFailure(args[0], err)
+			logStep(reasonMark+"%s", plain(err))
 			fmt.Fprintln(os.Stderr, "FAIL:", err)
 			os.Exit(1)
 		}
-		fmt.Println("OK: app.asar mode applied")
-		return true
-	case "--asar-restore":
-		err := restoreAsar()
-		if err == nil {
-			err = cleanupLegacyRepair()
-		}
-		logEnd("--asar-restore", err)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "FAIL:", err)
-			os.Exit(1)
-		}
-		fmt.Println("OK: app.asar mode restored")
-		return true
-	case "--asar-cleanup":
-		err := cleanupLegacyRepair()
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "FAIL:", err)
-			os.Exit(1)
-		}
-		fmt.Println("OK: Venclave repair task removed")
-		return true
-	case "--asar-repair":
-		err := cleanupLegacyRepair()
-		if err == nil {
-			err = repairAsar()
-		}
-		logEnd("--asar-repair", err)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "FAIL:", err)
-			os.Exit(1)
-		}
+		logEnd(args[0], nil)
+		fmt.Println("OK:", args[0])
 		return true
 	}
 	return false
 }
 
 func main() {
+	logStep("Venclave %s starts, administrator: %v", venclaveVersion, adminPart)
 	if len(os.Args) > 1 {
 		attachConsole()
 		if runCLI(os.Args[1:]) {

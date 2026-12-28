@@ -45,7 +45,7 @@ func recordRepairError(err error) {
 	_ = atomicWriteFile(asarRepairErrorFile(), []byte(err.Error()), 0o644)
 }
 
-func claudeMainRunning() bool {
+func claudeMainRunning() error {
 	target := claudePathOverride
 	if target == "" {
 		target, _ = findClaude()
@@ -83,6 +83,7 @@ try {
 	switch {
 	case !running:
 		logStep("no Claude window is open")
+		return nil
 	case clear:
 		// An explicit RUNNING with the processes already logged above.
 	default:
@@ -90,7 +91,10 @@ try {
 		// change Claude while it runs, but logged so the reason is visible.
 		logStep("could not check whether Claude is open, treating it as open: %q", verdict)
 	}
-	return running
+	if !clear {
+		return errClaudeUnchecked
+	}
+	return errClaudeOpen
 }
 
 // readClaudeCheck reads the detection script's output. It returns whether Claude is open, the
@@ -154,12 +158,12 @@ func removeHelperTarget(path string) error {
 
 func removeRepairHelper() error {
 	dir := programDataVenclaveDir()
-	if fi, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return err
-	} else if fi.Mode()&os.ModeSymlink != 0 {
-		return errors.New("repair helper directory is a symlink")
+	} else if isReparsePoint(dir) {
+		return errors.New("repair helper directory is a link")
 	}
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -210,13 +214,13 @@ func repairAsar() error {
 	if asarApplied() {
 		return nil
 	}
-	if claudeMainRunning() {
+	if claudeMainRunning() != nil {
 		logStep("repair: closing Claude so it can go ahead")
 		if err := stopClaudeForAsar(); err != nil {
 			return err
 		}
-		if claudeMainRunning() {
-			return errors.New("Claude is open; close it so Venclave can repair itself")
+		if err := claudeMainRunning(); err != nil {
+			return err
 		}
 	}
 	return applyAsar()
@@ -265,14 +269,14 @@ func asarBackupExists() bool {
 	return err == nil
 }
 
-func runTool(name string, args ...string) error {
+func runTool(name, path string, args ...string) error {
 	cmd := exec.Command(name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	logStep("run %s %s", name, strings.Join(args, " "))
 	out, err := cmd.CombinedOutput()
 	logEnd(name, err)
 	if err != nil {
-		return fmt.Errorf("%s: %v %s", name, err, strings.TrimSpace(string(out)))
+		return &toolError{tool: name, path: path, out: strings.TrimSpace(string(out)), err: err}
 	}
 	return nil
 }
@@ -317,10 +321,10 @@ func grantFile(path string) error {
 	if _, err := os.Stat(path); err != nil {
 		return err
 	}
-	if err := runTool("takeown", "/F", path, "/A"); err != nil {
+	if err := runTool("takeown", path, "/F", path, "/A"); err != nil {
 		return err
 	}
-	return runTool("icacls", path, "/grant", "*S-1-5-32-544:(F)")
+	return runTool("icacls", path, path, "/grant", "*S-1-5-32-544:(F)")
 }
 
 func grantTree(path string) error {
@@ -333,10 +337,10 @@ func grantTree(path string) error {
 	if _, err := os.Stat(path); err != nil {
 		return err
 	}
-	if err := runTool("takeown", "/F", path, "/R", "/A"); err != nil {
+	if err := runTool("takeown", path, "/F", path, "/R", "/A"); err != nil {
 		return err
 	}
-	return runTool("icacls", path, "/grant", "*S-1-5-32-544:(OI)(CI)(F)", "/T", "/C")
+	return runTool("icacls", path, path, "/grant", "*S-1-5-32-544:(OI)(CI)(F)", "/T", "/C")
 }
 
 func removeAsarTree(path string) error {
@@ -383,10 +387,10 @@ func applyAsarAt(p asarPaths) error {
 			return errors.New("backup of original app.asar could not be verified")
 		}
 	} else if !validOriginalAsar(p.backup) {
-		return errors.New("app.asar is neither a valid original nor a stub with a valid _app.asar backup; restore Claude first")
+		return fmt.Errorf("app.asar is neither a valid original nor a stub with a valid _app.asar backup: %w", errClaudeDamaged)
 	}
 	if !validOriginalAsar(p.backup) || validateAsarPayload(p.backup) != nil {
-		return errors.New("_app.asar backup is invalid; restore Claude first")
+		return fmt.Errorf("_app.asar backup is invalid: %w", errClaudeDamaged)
 	}
 	origHash, err := asarHeaderHash(p.backup)
 	if err != nil {
@@ -491,7 +495,7 @@ func restoreAsarAt(p asarPaths) error {
 	}
 	if _, err := os.Stat(p.backup); errors.Is(err, os.ErrNotExist) {
 		if !validOriginalAsar(p.asar) || validateAsarPayload(p.asar) != nil {
-			return errors.New("_app.asar backup is missing and app.asar is not a valid original; leaving files untouched")
+			return fmt.Errorf("_app.asar backup is missing and app.asar is not a valid original; leaving files untouched: %w", errClaudeDamaged)
 		}
 		appHash, err := asarHeaderHash(p.asar)
 		if err != nil {
@@ -508,7 +512,7 @@ func restoreAsarAt(p asarPaths) error {
 		return err
 	}
 	if !validOriginalAsar(p.backup) || validateAsarPayload(p.backup) != nil {
-		return errors.New("_app.asar backup is invalid; leaving files untouched")
+		return fmt.Errorf("_app.asar backup is invalid; leaving files untouched: %w", errClaudeDamaged)
 	}
 	backupHash, err := asarHeaderHash(p.backup)
 	if err != nil {
@@ -583,21 +587,30 @@ func quoteArg(s string) string {
 	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
 }
 
+const (
+	errClaudeOpen      = said("Claude is open, maybe on another account. Quit it first.")
+	errClaudeUnchecked = said("Couldn't check if Claude is closed. Try again.")
+)
+
 func runAsarFlag(flag string) error {
+	// A window without administrator rights can't see the Claude of someone else who is signed in.
+	if claudePathOverride != "" && (flag == "--asar-apply" || flag == "--asar-restore") {
+		if err := claudeMainRunning(); err != nil {
+			return err
+		}
+	}
 	switch flag {
 	case "--asar-apply":
 		err := cleanupLegacyRepair()
 		if err == nil {
 			err = applyAsar()
 		}
-		logEnd(flag, err)
 		return err
 	case "--asar-restore":
 		err := restoreAsar()
 		if err == nil {
 			err = cleanupLegacyRepair()
 		}
-		logEnd(flag, err)
 		return err
 	case "--asar-cleanup":
 		return cleanupLegacyRepair()
@@ -606,7 +619,6 @@ func runAsarFlag(flag string) error {
 		if err == nil {
 			err = repairAsar()
 		}
-		logEnd(flag, err)
 		return err
 	default:
 		return fmt.Errorf("unknown administrator mode: %s", flag)
@@ -622,31 +634,26 @@ func runElevatedAsar(flag string) error {
 		return err
 	}
 	args := flag
-	claude, _ := findClaude()
-	if needsClaudeTarget(flag) && claude == "" {
-		return errClaudeNotFound
+	claude, _, err := findClaudeDetailed()
+	if needsClaudeTarget(flag) && err != nil {
+		return err
 	}
 	if claude != "" {
 		args += " --claude " + quoteArg(claude)
 	}
-	os.Setenv("VENCLAVE_ELEVATE_EXE", exe)
-	os.Setenv("VENCLAVE_ELEVATE_ARGS", args)
-	script := `try {
-  $p = Start-Process -FilePath $env:VENCLAVE_ELEVATE_EXE -ArgumentList $env:VENCLAVE_ELEVATE_ARGS -Verb RunAs -Wait -PassThru
-  Write-Output ("EXIT:" + $p.ExitCode)
-} catch {
-  Write-Output ("ERR:" + $_.Exception.Message)
-}`
 	logStep("ask for administrator rights and wait for %s", flag)
-	out := runHidden("powershell", "-NoProfile", "-Command", script)
-	logStep("%s came back: %q", flag, out)
-	if !strings.HasPrefix(out, "EXIT:0") {
-		if out == "" {
-			out = "administrator permission was not granted"
-		}
-		return errors.New(out)
+	pid, code, err := runAsAdmin(exe, args)
+	if err != nil {
+		return err
 	}
-	return nil
+	logStep("%s came back with %d, its steps are in %s", flag, code, adminLogFile())
+	if code == 0 {
+		return nil
+	}
+	if reason := adminReason(pid); reason != "" {
+		return said(reason)
+	}
+	return fmt.Errorf("The administrator part stopped without a reason (code %d).", code)
 }
 
 func stopClaudeForAsar() error {
@@ -692,8 +699,11 @@ Write-Output ("CLOSED:" + $closed + " FAILED:" + $failed + " REMAINING:" + $left
 	logStep("closing the open Claude window")
 	out := strings.TrimSpace(runHidden("powershell", "-NoProfile", "-Command", script))
 	logStep("close Claude: %s", out)
+	if !strings.Contains(out, "REMAINING:") {
+		return errClaudeUnchecked
+	}
 	if !strings.Contains(out, "REMAINING:0") {
-		return fmt.Errorf("could not close Claude: %s", out)
+		return errClaudeOpen
 	}
 	return nil
 }

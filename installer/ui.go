@@ -5,10 +5,8 @@ package main
 
 import (
 	"errors"
-	"io/fs"
 	"math"
-	"os"
-	"path/filepath"
+	"os/exec"
 	"runtime"
 	"syscall"
 	"time"
@@ -114,6 +112,9 @@ func currentPage() page {
 	case scrWorking:
 		return page{note: ui.doing}
 	case scrMissing:
+		if status.Problem != nil {
+			return page{note: plain(status.Problem), primary: "Check again", onPrimary: check, link: "Show log", onLink: showLog, bad: true}
+		}
 		if !status.ClaudeFound {
 			return page{note: "Install Claude Desktop from the Microsoft Store first.", primary: "Check again", onPrimary: check, bad: true}
 		}
@@ -123,7 +124,7 @@ func currentPage() page {
 	case scrDone:
 		return page{note: ui.doneNote, primary: "Done", onPrimary: closeWindow}
 	case scrFailed:
-		return page{note: ui.failure, primary: "Try again", onPrimary: ui.retry, link: "Close", onLink: closeWindow, bad: true}
+		return page{note: ui.failure, primary: "Try again", onPrimary: ui.retry, link: "Show log", onLink: showLog, bad: true}
 	}
 	if status.Error != "" {
 		return page{note: "Venclave needs repair", primary: "Repair", onPrimary: startRepair, link: "Restore Claude", linkSound: "ask", onLink: func() { show(scrConfirm, moodAsk) }, bad: true}
@@ -137,13 +138,13 @@ func currentPage() page {
 func check() {
 	work(scrLoading, "", moodWork, func() func() {
 		refreshStatus()
-		needsRepair := status.ClaudeFound && status.Error != ""
+		needsRepair := status.Problem == nil && status.ClaudeFound && status.Error != ""
 		return func() {
 			if needsRepair {
 				startRepair()
 				return
 			}
-			if status.ClaudeFound && status.NodePath != "" {
+			if status.Problem == nil && status.ClaudeFound && status.NodePath != "" {
 				show(scrStart, moodRest)
 			} else {
 				show(scrMissing, moodSad)
@@ -180,7 +181,11 @@ func startUninstall() {
 func run(doing, done string, during, after mood, successSound string, retry func(), job func() error) {
 	work(scrWorking, doing, during, func() func() {
 		err := job()
+		if errors.Is(err, errNotStarted) {
+			relaunchClaude() // it was closed for a change that did not happen
+		}
 		return func() {
+			logFailure(doing, err)
 			if err != nil {
 				ui.failure, ui.retry = plain(err), retry
 				show(scrFailed, moodSad)
@@ -194,17 +199,11 @@ func run(doing, done string, during, after mood, successSound string, retry func
 	})
 }
 
-// plain puts the cause where it fits: a long path would push it out of the window.
-func plain(err error) string {
-	var link *os.LinkError
-	if errors.As(err, &link) && link.Op == "rename" {
-		return "Couldn't replace " + filepath.Base(link.New) + ". " + link.Err.Error()
-	}
-	var p *fs.PathError
-	if errors.As(err, &p) {
-		return "Couldn't change " + filepath.Base(p.Path) + ". " + p.Err.Error()
-	}
-	return err.Error()
+// showLog opens the folder of the log in the person's own Explorer, also when setup has administrator rights.
+func showLog() {
+	cmd := exec.Command("explorer.exe")
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `explorer.exe /select,"` + stepLogFile() + `"`} // Explorer opens Documents when the quotes go around /select
+	_ = cmd.Start()
 }
 
 func work(at screen, doing string, during mood, job func() func()) {
