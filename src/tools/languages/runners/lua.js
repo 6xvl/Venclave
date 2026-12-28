@@ -5,6 +5,8 @@ const { call, serve } = require('./line');
 const nil = v => v === null ? undefined : v;
 const handlers = {};
 const timers = [];
+const answers = new Map();
+let asked = 0;
 
 new LuaFactory(require('path').join(__dirname, 'wasmoon/glue.wasm')).createEngine({ enableProxy: false }).then(lua => {
   const show = v => v === undefined || v === null ? 'nil' : typeof v === 'object' ? JSON.stringify(v) : String(v);
@@ -17,6 +19,10 @@ new LuaFactory(require('path').join(__dirname, 'wasmoon/glue.wasm')).createEngin
     set: (key, value) => { call('set', key, value); },
     setting: k => call('setting', k),
     notify: t => { call('notify', t); },
+    notice: (about, fn) => {
+      if (about && about.buttons && typeof about.buttons === 'object' && !Object.keys(about.buttons).length) about.buttons = [];   // {} is an empty list too
+      call('notice', about, ++asked); if (fn) answers.set(asked, fn);
+    },
     on: (event, fn) => { (handlers[event] ||= []).push(fn); },
     every: (seconds, fn) => { call('every', seconds, timers.push(fn) - 1); },
   };
@@ -27,6 +33,7 @@ new LuaFactory(require('path').join(__dirname, 'wasmoon/glue.wasm')).createEngin
   serve((event, data) => {
     if (event === 'start') lua.doStringSync(fs.readFileSync(process.argv[2], 'utf8'));
     if (event === 'timer') timers[data]();
+    if (event === 'answer' && answers.has(data.id)) { const fn = answers.get(data.id); answers.delete(data.id); fn(data.button); }
     for (const fn of handlers[event] || []) fn();
   });
 }).catch(e => { console.error(e && e.message || e); process.exit(1); });

@@ -92,6 +92,17 @@ module.exports = {
     },
   },
 
+  // notice({ type, title, text, buttons }, id): a note, question or problem in Claude's window. What the person pressed, or
+  // "closed", comes back as an "answer" event with that id. A note has no answer.
+  notice: {
+    args: { about: 'any', id: 'any' }, listed: true,
+    run(gate, about, id) {
+      const queue = require(path.join(globalThis.__claudePlugins.dir, '_core', 'Notices', 'queue.js'));   // it is updated with the plugins
+      queue.show(about, { gate, answered: button => gate.emit('answer', { id, button }) });
+      if (!gate.cleanups.has('notices')) gate.keep('notices', () => queue.leave(gate));
+    },
+  },
+
   // notify(text): a Windows notification.
   notify: {
     args: { body: 'text' }, listed: true,

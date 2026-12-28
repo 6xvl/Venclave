@@ -1,7 +1,7 @@
 Package {
     name: "plugin"
     ffi: Ffi {
-        symbols: ["venclave", "start", "page", "timer", "stop", "message", "before", "after", "tool"]
+        symbols: ["venclave", "start", "page", "timer", "answer", "stop", "message", "before", "after", "tool"]
         common: Link { ld_flags: ["--allow-undefined"] }
     }
 }

@@ -45,10 +45,27 @@ pub fn every(seconds: f64, id: i32) needs { Claude } { tell("every", "${seconds}
 /// A Windows notification.
 pub fn notify(text: str) needs { Claude } { tell("notify", text, "") }
 
+@derive(std.Json)
+struct Notice { @std.Json(rename: "type") kind: str, title: str, text: str, buttons: Vec<str> }
+
+fn show(id: i32, kind: str, title: str, text: str, buttons: [str]) needs { Claude } {
+    tell("notice", std.json.encode(Notice { kind: kind.clone(), title: title.clone(), text: text.clone(), buttons: buttons.to_vec() }), "${id}")
+}
+
+/// Something happened: a note in Claude's window that leaves by itself.
+pub fn note(title: str, text: str) needs { Claude } { show(0, "note", title, text, []) }
+
+/// The person decides, with one to three buttons. The export `answer` gets this id, and `event("button")` is what was
+/// pressed, or "closed".
+pub fn question(id: i32, title: str, text: str, buttons: [str]) needs { Claude } { show(id, "question", title, text, buttons) }
+
+/// Something needs attention. It stays until it is closed, with one button or none, and is answered like a question.
+pub fn problem(id: i32, title: str, text: str, buttons: [str]) needs { Claude } { show(id, "problem", title, text, buttons) }
+
 /// Only in the harness: a tool the agent can use. `takes` is "sides: number, note: text". The export `tool` runs it.
 pub fn tool(name: str, description: str, takes: str) needs { Claude } { tell("tool", name, "${description}\n${takes}") }
 
-/// What the event is about: "input.command" for one part, "" for all of it as JSON.
+/// What the event is about: "button" for an answer, "input.command" for one part, "" for all of it as JSON.
 pub fn event(part: str) -> str needs { Claude } { answer("event", part) }
 
 /// The plugin's answer to the event.

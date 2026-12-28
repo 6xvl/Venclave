@@ -1,6 +1,7 @@
 // Motion for scripts in Claude's page, the same everywhere in Ven. Everything starts from where a thing is at that moment, so
 // a new move in the middle of an old one never jumps. Nothing moves for those who turned that off in Windows or Claude.
 //   Motion.enter(e, 'left')          a thing appears, from the side it belongs to
+//   Motion.leave(e, 'left')          it goes to that side; gives the move, or null when nothing moves
 //   Motion.popup(e, 'left')          the same for one of Claude's popups, and out again when it closes
 //   Motion.change(e, does, size)     `does` changes its size or place, and it goes there smoothly. `size` is the width and
 //                                    height it had, for a thing that has changed already and keeps its place
@@ -41,6 +42,7 @@ var Motion = (function () {
   function leave(e, side) {
     var move = play(e, 'enter', [from(e, { opacity: 1, transform: 'none' }), away(side)], TIME.quick);
     if (move) { move.venStays = true; move.effect.updateTiming({ fill: 'forwards' }); }
+    return move;
   }
 
   // Claude's popups say when they close, and stay in the page until what moves on them is done.

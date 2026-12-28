@@ -77,7 +77,7 @@ module.exports = definePlugin({
         if (cmd.type === 'updates') {
           const updates = updatesPlugin();
           if (cmd.what === 'page') { const url = updates.page(); if (url) ctx.electron.shell.openExternal(url); }
-          else if (['check', 'update', 'later'].includes(cmd.what)) await updates[cmd.what]();
+          else if (['check', 'update'].includes(cmd.what)) await updates[cmd.what]();
           return;
         }
         if (cmd.type === 'set') {

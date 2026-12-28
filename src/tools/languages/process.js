@@ -1,5 +1,5 @@
 // Runs a plugin as its own process and carries messages to and from its gate, one JSON object a line.
-//   to the plugin:    {"event":"start|page|timer|stop","id":1,"data":...}   {"id":7,"result":...}   {"id":7,"error":"..."}
+//   to the plugin:    {"event":"start|page|timer|answer|stop","id":1,"data":...}   {"id":7,"result":...}   {"id":7,"error":"..."}
 //   from the plugin:  {"done":1} or {"done":1,"error":"..."} for every event  {"id":7,"call":"css","args":["..."]}
 // Anything else it prints lands in the log. A plugin that crashes, hangs or floods is ended; Claude goes on.
 const fs = require('fs');
@@ -129,6 +129,7 @@ function runProcess(name, file, lang, tools) {
     };
     gate.on('page', pass('page'));
     gate.on('timer', pass('timer'));
+    gate.on('answer', data => me.send('answer', data));   // each comes once
 
     try { await me.send('start'); } catch (e) {
       await stop();

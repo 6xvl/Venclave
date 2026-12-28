@@ -216,6 +216,7 @@ if (!host) {
     try {
       const mod = entry.module;
       const ctx = host._ctx(entry);
+      ctx.gate.drop('notices');   // first, so that it still hears that its questions are closed
       await withTimeout(() => {
         if (typeof mod.stop === 'function') return mod.stop(ctx);
         if (typeof entry.cleanup === 'function') return entry.cleanup();

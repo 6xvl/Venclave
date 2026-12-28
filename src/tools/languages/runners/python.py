@@ -5,7 +5,7 @@ wire_in = os.fdopen(os.dup(0), "rb")
 wire_out = os.fdopen(os.dup(1), "wb")
 os.dup2(os.open(os.devnull, os.O_RDONLY), 0)  # input() must not eat messages
 os.dup2(2, 1)                                 # nor may anything printed get between them
-queue, handlers, timers, tools, ids = [], {}, [], {}, iter(range(1, 1 << 62))
+queue, handlers, timers, answers, tools, ids = [], {}, [], {}, {}, iter(range(1, 1 << 62))
 
 
 def send(msg):
@@ -47,6 +47,14 @@ def every(seconds):
     return add
 
 
+def notice(about, answered=None):
+    """venclave.notice({"type": "question", "title": "Now?", "buttons": ["No", "Yes"]}, print)"""
+    me = next(ids)
+    call("notice", about, me)
+    if answered:
+        answers[me] = answered
+
+
 def tool(name, description, **takes):
     """@venclave.tool("dice", "Rolls a die", sides="number")"""
     def add(fn):
@@ -57,7 +65,7 @@ def tool(name, description, **takes):
 
 
 venclave = types.ModuleType("venclave", "What a plugin can do in Claude.")
-venclave.on, venclave.every, venclave.tool = on, every, tool
+venclave.on, venclave.every, venclave.notice, venclave.tool = on, every, notice, tool
 venclave.log = lambda text: call("log", str(text))
 for name in ("css", "js", "get", "set", "setting", "notify", "theme"):
     setattr(venclave, name, lambda *a, _n=name: call(_n, *a))
@@ -74,6 +82,8 @@ def handle(event, data):
             exec(compile(f.read(), path, "exec"), {"__name__": "__main__", "__file__": path})
     if event == "timer":
         timers[data]()
+    if event == "answer" and data["id"] in answers:
+        answers.pop(data["id"])(data["button"])
     if event == "tool" and data["name"] in tools:
         return tools[data["name"]](**data["input"])
     answer = None
