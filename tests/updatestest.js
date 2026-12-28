@@ -410,7 +410,8 @@ const tests = {
 
   async 'alone: a release found later waits for the next start, or for a click'() {
     releases(ONE); const said = await start(); hub.tags['v0.2.0'] = hub.main = commit(TWO);
-    await mod().check(); await nap(100); assert.deepEqual(said, []); intact(ONE); assert(status().atStart);
+    await mod().check(); await nap(100); intact(ONE); assert(status().atStart);
+    assert.deepEqual(said.map(n => [n.title, n.text, n.buttons]), [['Venclave 0.2.0 is out', 'It installs itself at the next start of Claude.', ['Later', 'Update now']]]);
     await host().reload('Updates'); await until('it knows', () => status().offer); await nap(100); intact(ONE);
     await quit(); await start(); assert(status().done.alone); await quit();
     releases(ONE); await start(); hub.tags['v0.2.0'] = hub.main = commit(TWO); await mod().check(); await mod().update(); assert.equal(status().done.alone, false); await quit();
@@ -419,7 +420,7 @@ const tests = {
   async 'alone: never under an answer, also one that begins meanwhile'() {
     for (const meanwhile of [false, true]) {
       releases(ONE, TWO); chats.push({ query: {}, isRunning: !meanwhile }); if (meanwhile) hub.spoil = (n, t) => { chats[0].isRunning = true; return t; };
-      const said = await start(); intact(ONE); assert.deepEqual(said, []); assert(status().atStart); assert.equal(status().failed, '');
+      const said = await start(); intact(ONE); assert.deepEqual(said.map(n => n.buttons), [['Later', 'Update now']]); assert(status().atStart); assert.equal(status().failed, '');
       await quit(); chats.length = 0; hub.spoil = null; await start(); assert(status().done.alone); await quit();
     }
   },
@@ -428,7 +429,7 @@ const tests = {
     releases(ONE, TWO);
     const code = `require(${JSON.stringify(path.join(REPO, 'plugins/_core/Updates/lock.js'))}).attend(${JSON.stringify(ROOT)}).then(() => { console.log('here'); setInterval(() => {}, 1000); })`;
     const other = require('child_process').spawn(process.execPath, ['-e', code]); await new Promise(r => other.stdout.once('data', r));
-    const said = await start(); intact(ONE); assert.deepEqual(said, []); assert(status().atStart); await quit();
+    const said = await start(); intact(ONE); assert.deepEqual(said.map(n => n.buttons), [['Later', 'Update now']]); assert(status().atStart); await quit();
     other.kill('SIGKILL'); await new Promise(r => other.once('exit', r)); await start(); assert(status().done.alone); await quit();
   },
 
@@ -451,7 +452,7 @@ const tests = {
   },
 
   async 'alone: without network nothing is said or tried, and closing Claude in the middle is no failure'() {
-    releases(ONE, TWO); hub.down = 'offline'; let said = await start(); assert(status().quiet); hub.down = 0; await mod().check(); await nap(100); assert.deepEqual(said, []); intact(ONE); assert(status().atStart); await quit();
+    releases(ONE, TWO); hub.down = 'offline'; let said = await start(); assert(status().quiet); hub.down = 0; await mod().check(); await nap(100); assert.deepEqual(said.map(n => n.buttons), [['Later', 'Update now']]); intact(ONE); assert(status().atStart); await quit();
     let held; const stopped = new Promise(r => { held = r; }); hub.spoil = (n, t) => { held(); hub.hold = true; return t; };
     put('data/Updates.settings.json', '{}'); globalThis.setTimeout = (fn, ms, ...rest) => wait(fn, ms === 5000 ? 30 : ms, ...rest); await boot(); globalThis.setTimeout = wait; await stopped; await quit();
     hub.hold = false; hub.spoil = null; intact(ONE); await start(); assert(status().done.alone); await quit();

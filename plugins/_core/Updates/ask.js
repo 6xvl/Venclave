@@ -3,7 +3,7 @@ const notices = require('../Notices/queue');
 
 const SLOT = 'updates';
 // What each button does; closing is "not now".
-const DOES = { Later: 'later', OK: 'later', closed: 'later', 'Try again': 'update', Update: 'update', 'Open release page': 'page' };
+const DOES = { Later: 'later', OK: 'later', closed: 'later', 'Try again': 'update', Update: 'update', 'Update now': 'update', 'Open release page': 'page' };
 const INSTALLER = 'The part inside Claude changed too. For that you need the new installer.';
 
 function question(u) {
@@ -18,11 +18,12 @@ function question(u) {
     if (u.done.alone && !u.done.installer) return { type: 'note', mood: 'cheer', title: `Venclave ${u.done.version} is installed`, text };
     return { type: 'question', mood: 'cheer', title: `Venclave ${u.done.version} is installed`, text: u.done.installer ? text + '\n' + INSTALLER : text, buttons: u.done.installer ? ['OK', 'Open release page'] : ['OK'] };
   }
-  if (!u.offer || u.later || u.atStart || u.unfinished) return null;
+  if (!u.offer || u.later || u.unfinished) return null;
   const { version, files, installer, kept, held } = u.offer, says = [], buttons = ['Later'];
-  if (files) says.push('Do you want to update? Your settings and own files stay.' + (kept ? ` So ${kept === 1 ? 'does 1 part' : `do ${kept} parts`} of Venclave that you changed.` : '') + (held ? ` Because of that ${held === 1 ? '1 more waits.' : `${held} more wait.`}` : ''));
+  if (files && u.atStart) says.push('It installs itself at the next start of Claude.');
+  else if (files) says.push('Do you want to update? Your settings and own files stay.' + (kept ? ` So ${kept === 1 ? 'does 1 part' : `do ${kept} parts`} of Venclave that you changed.` : '') + (held ? ` Because of that ${held === 1 ? '1 more waits.' : `${held} more wait.`}` : ''));
   if (installer) { says.push(INSTALLER); buttons.push('Open release page'); }
-  if (files) buttons.push('Update');
+  if (files) buttons.push(u.atStart ? 'Update now' : 'Update');
   return { type: 'question', title: `Venclave ${version} is out`, text: says.join('\n'), buttons };
 }
 

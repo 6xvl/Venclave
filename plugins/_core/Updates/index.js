@@ -94,9 +94,11 @@ function schedule(st) {
   if (active !== st || !st.auto) return;
   const wait = run().checked ? Math.max(FIRST, run().checked + EVERY - Date.now()) : FIRST;
   st.timer = setTimeout(async () => {
-    const first = !run().checked;
+    st.soon = !run().checked && st.install;   // it installs right away, so there is nothing to ask yet
     await begin(st, 'check');
-    if (first && st.install && release.mayAlone(st)) await begin(st, 'alone');
+    const alone = st.soon && release.mayAlone(st);
+    st.soon = false;
+    if (alone) await begin(st, 'alone'); else changed();
     schedule(st);
   }, wait);
 }
@@ -155,7 +157,7 @@ module.exports = definePlugin({
     for (const [u, why] of Object.entries({ ...s.releaseKept, ...s.listKept })) if (PARTS[u]) (why === 'held' ? heldParts : parts).push(PARTS[u]); else notes[u.split('/').pop()] = WHY[why];
     return {
       rev, auto, install: st.install, checked: s.checked, quiet, busy: st.busy === 'alone' ? 'update' : st.busy, failed, offer, done, unfinished, notes, parts, heldParts,
-      version: versionOf(st), quietly: st.busy === 'alone',
+      version: versionOf(st), quietly: st.busy === 'alone' || !!st.soon,
       atStart: auto && st.install && !done && !failed && release.mayAlone(st),   // comes by itself, now or at the next start
       later: !!offer && later === offer.version,
       waiting: Object.values(s.waiting).map(({ name, description }) => ({ name, description })),
