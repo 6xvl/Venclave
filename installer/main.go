@@ -557,7 +557,7 @@ func runCLI(args []string) bool {
 			os.Exit(1)
 		}
 		return true
-	case "--uninstall":
+	case "--uninstall", "--restore":
 		err := uninstall()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "FAIL:", err)
