@@ -101,7 +101,7 @@ async function giveBack(ctx, st) {
 
 module.exports = definePlugin({
   name: 'NoTrace',
-  description: 'Turns off Claude telemetry at app level: consent flags, Sentry egress, crash upload, RUM consent, Claude Code child env, and privacy-sensitive requests.',
+  description: 'Turns off Claude telemetry at app level: consent flags, Sentry egress, crash upload, RUM consent, Claude Code child env, and privacy-sensitive requests. While NoTrace is on, Claude\'s device check is always blocked.',
   defaultEnabled: true,
   async start(ctx) {
     if (active) return;
