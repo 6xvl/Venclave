@@ -9,7 +9,7 @@ const TYPES = { 400: 'invalid_request_error', 401: 'authentication_error', 403: 
 
 const last = new WeakMap();   // the model a provider was asked for last: a local server shouldn't load another one for a small job
 
-class Refused extends Error { constructor(status, message) { super(message); this.status = status; } }
+class Refused extends Error { constructor(status, message, code) { super(message); this.status = status; this.code = code; } }
 
 // Claude Code keeps most tools out of the prompt until the model asks for one. Only Claude knows how that is written,
 // so others get the tools that were asked for so far, and the rest of it as text.
@@ -24,7 +24,8 @@ function plain(body) {
   const messages = body.messages.map(swap);
   const tools = (body.tools || []).filter(t => t.input_schema && (!t.defer_loading || loaded.has(t.name)))
     .map(({ name, description, input_schema }) => ({ name, description, input_schema }));
-  const { metadata, context_management, tools: _, ...rest } = body;   // metadata names the Claude account
+  const { metadata, context_management, thread, diagnostics, tools: _, ...rest } = body;   // metadata names the Claude account
+  if (Array.isArray(rest.system)) rest.system = rest.system.filter(b => !/^x-anthropic-/.test(b.text));   // a note for Claude's bills
   return { ...rest, messages, ...(tools.length && { tools }) };
 }
 
@@ -69,6 +70,9 @@ async function handle(req, res, providers, secret, keyOf) {
   const provider = Object.hasOwn(providers, id || '') && providers[id];
   if (!provider || req.method !== 'POST' || !path.startsWith('/v1/messages')) throw new Refused(404, 'Not here.');
   const asked = await body(req);
+  // To Anthropic, Claude Code sends only what is new, and the server has the rest. Others keep nothing, and for this answer Claude
+  // Code sends the whole chat (platform.claude.com, "Message threads").
+  if (asked.thread && asked.thread.type === 'continue') throw new Refused(404, `${provider.name} keeps no chats.`, 'thread_not_found');
   // Nobody bills by it, Claude Code only wants to know about how full the chat is.
   if (path === '/v1/messages/count_tokens') return send(res, 200, { input_tokens: Math.ceil(JSON.stringify(plain(asked)).length / 4) });
 
@@ -143,7 +147,7 @@ function open(providers, keyOf, kept, log) {
     if (!(e instanceof Refused)) log('request failed: ' + e.message);
     if (res.headersSent) return res.destroy();
     const status = e.status || 502;
-    send(res, status, { type: 'error', error: { type: TYPES[status] || 'api_error', message: e.message } });
+    send(res, status, { type: 'error', error: { type: TYPES[status] || 'api_error', message: e.message, ...(e.code && { details: { error_code: e.code } }) } });
   }));
   return new Promise((resolve, reject) => {
     // Another program can have taken the port in the meantime.

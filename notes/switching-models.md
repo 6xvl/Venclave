@@ -1,0 +1,154 @@
+# Switching models without rereading or losing the chat
+
+Plan, 2026-12-28. The first trials are done, nothing is built yet.
+
+## Goal
+
+1. Coming back to Claude doesn't make it read everything again at full price.
+2. A 200k model never gets 1M tokens.
+3. Nothing is lost.
+4. A small model never shrinks the chat for the big one.
+
+## Why it goes wrong today
+
+There is one history, and every model gets the same one. So the smallest model decides: when its room is full, Claude Code sums up the history itself, and Claude comes back to that summary.
+
+Root: what is stored and what a model is shown are the same thing. The plan separates them.
+
+## What was measured or read
+
+- Four long chats of this PC, between two compactions (estimate, 4 letters a token): 285k to 347k tokens, of which only 36k to 63k are words (yours, the model's, the last summary). The rest, 80 to 90%, is tool calls and their output.
+- So all the words of a full chat fit into 200k. No summary is needed for that.
+- Claude's cache: a cached read costs 0.05 of the normal price on Opus 5.6, and lives up to an hour with the 1h setting. Each model has its own.
+- The cache is only found when the new part is under 20 blocks (runs of tool calls count as one). A long stretch of Codex work goes past that, so Claude would reread everything even within the hour, unless the request also marks the place where Claude stopped.
+- A plugin can refuse a compaction (`session.compact`, `{ skip }`), and sees and changes every request to a model (`http.fetch`, which the agents use since today).
+- T3 Code gives a new provider the history as text up to a limit, with a list of what was left out.
+
+## The design
+
+**One full record, one view per model.** The chat on the disk stays whole. What a model gets is made from it on the way out, in one place: the chat's hook on every model request.
+
+| Case | What the model gets |
+|---|---|
+| Small model joins | All words, the newest tool output whole, older output as one line each ("Read router.js, 163 lines, #a41") |
+| It needs an old one | A tool, `recall`, brings back exactly that output from the record |
+| Same model comes back | Its own old view, unchanged, plus what is new. Its cache still fits |
+| Claude back within the hour | Exactly what it had, marked where it stopped, plus the others' work: words whole, output as lines |
+| Claude back later | The cache is gone. It gets the lean view, so about a fifth, and can recall the rest |
+| Words alone don't fit | Only the oldest are summed up, only in that model's view |
+
+Rules:
+- A view only grows at the end. It is rebuilt in one go when it is 85% full, down to 50%, since every change in the middle throws the cache away.
+- The engine of a small model is told it has room for 1M, so it never compacts. Only Claude's own limit may compact the chat, as now.
+- A call and its result always stay together, and lines are made by code, not by a model: no cost and nothing made up.
+- Agents get their task and not the chat, as now. An agent that is asked again goes on in its own talk.
+
+## Tried, 2026-12-28
+
+With the installed Claude Code 2.1.358 and stand-in servers. Six to eight turns of about 52k tokens (4 letters a token), a new engine for each, Claude first and last.
+
+| The small model's engine is told | What happened |
+|---|---|
+| Room for 100k (what a small local model gets today) | It compacted the chat at once. Claude came back without parts 1 and 2: the bug |
+| Room for 100k, and a hook refuses the compaction | Nothing lost, but the small model can't answer: "Prompt is too long", and no request is sent |
+| Room for 1M | No compaction, the request goes out whole, Claude has all parts after it |
+
+So `CLAUDE_CODE_MAX_CONTEXT_TOKENS` must say 1M for every model of others, and the view has to fit, since nothing else stops a request that is too big then. The full record survives the change of model and engine. The refusal is not needed.
+
+Without any limit set, `gpt-6-sol` did not compact at about 377k either. So today a Codex chat past its real room (272k for most of its models) isn't compacted but sent too big.
+
+The same with Claude's own older models: Opus 5.6 to Opus 4.5 (200k), with a server that refuses more than 200k as the real one does. Claude Code sends the chat whole, is refused, lets the chat be summed up, and Opus 5.6 comes back without parts 1 to 3. A Claude model doesn't go through our router, so the view must be made in the chat's own hook (`http.fetch`) and not in the router. Then it is one place for all models.
+
+## The brief: our own compacter
+
+The user's idea: sort what matters by goal, paths, tools, what was tried and failed, and findings, with .md files for the detail.
+
+How others do it (code read; the table for twelve of them is in `E:\Projects\Vault\ClaudeVault\docs\Chat Compaction Research.md`):
+
+| Who | Way |
+|---|---|
+| Claude Code | One model call writes nine sections as prose, from request and concepts to files, errors, all user messages and next step. No section for what failed or for exact values. The model lists the user's messages from memory |
+| .dsh | Rules on top of that: limits word for word, "Tried, failed:", exact values, UNVERIFIED. The user's own words and the changed files come from the chat's file by code |
+| T3 Code | No model at a switch. By default 16k tokens: newest request, newest answer, first request, latest result, latest file change, then words from new to old. Tool output is left out, with ids to read it back |
+| Hermes | Old tool output becomes one line, limits quoted, a pointer to search the old chat |
+
+Ours takes the best of each:
+
+1. **By code, never from memory:** the user's words, paths read and changed, commands that worked or failed, exact values as they stood in the output.
+2. **By the big model, while it still has the chat in its cache:** goal, decisions and why, tried and failed, findings with their proof, open work. It is asked before the switch, so the small model never has to sum up what it can't read.
+3. **As files, one per topic,** in the chat's own folder under Venclave's data, not in the project: `brief.md` with goal, limits, paths, state and next step (a few thousand tokens, always shown), and `findings.md`, `tried.md`, `files.md`, `commands.md`, opened when needed.
+
+A model reads all of a request, so the order alone does little. What helps is that the brief is short and the detail stays outside until it is asked for.
+
+A small model then gets: the brief, all words, the newest tool output, and one line for each older one.
+The same brief can take the place of Claude Code's own summary when Claude's 1M is full (`session.compact` lets a plugin answer with its own messages).
+
+## Small text, same value: tried on `docs/PLUGINS.md`
+
+35 questions, written by the local Qwen from the original before the short versions existed, answered and graded by the same Qwen (temperature 0). Tokens by OpenAI's o200k counter.
+
+| What it got | Right | Tokens read | Seconds |
+|---|---|---|---|
+| Nothing | 0 of 35 | 21 | 0.18 |
+| The original | 33 | 4461 | 1.88 |
+| Dense: every fact, no filler | 32 | 2698 | 0.99 |
+| Map of 249 tokens, then one or two parts of the dense text | 33 | 733 | 2.69 |
+
+Later, with other work on the graphics card, beside the original at the same moment (1.44 s): a database with a search index (SQLite FTS5, one row per line of the dense text), searched by code with the question, the six best lines sent along.
+
+| What it got | Right | Tokens read | Seconds |
+|---|---|---|---|
+| Six lines found by the database | 30 of 35 | 352 | 0.46, of it 0.0002 for the search |
+
+Three of its five wrong answers were "NOT IN THE TEXT": the search had missed the line, and the model said so. So: search first, and only then let the model open a part from the map. Not tried yet together.
+
+- The map with fetching reads 6 times less for the same score. It costs a second request, so one question takes longer.
+- Too short hurts: "short instruction (little room)" no longer said why, and one question went wrong by it. Keep the "because".
+- A wrong part chosen from the map gives a wrong answer that sounds right. The map must say what each part answers.
+- It is one file, one small model and one run, and that model wrote the exam. One or two answers of difference mean nothing here.
+
+## Not known yet
+
+Does the mark where Claude stopped really give the cache back after a long stretch of Codex? The docs say so, only a real request shows it.
+
+## Finish line
+
+- Claude, Codex for 100 steps, Claude within the hour: at least 95% of what Claude had comes from the cache.
+- A 460k chat to a 200k model: the first request is under 100k, with every word in it.
+- After that Claude has the same history as before, byte for byte, and no compaction ran.
+- `recall` returns the exact output, also after a restart.
+- Any error in making a view: the request is refused with a clear message, never sent too big or half empty.
+
+## Order
+
+1. Done: the trials with stand-in servers. The one about the cache comes with step 4, in a real, small chat.
+2. The view for small models, with `recall`: first only by code.
+3. The brief, and whether it beats Claude Code's summary: ask both the same 20 questions about a real long chat (paths, what failed, limits, decisions).
+4. The way back to Claude.
+5. A line in the switch menu: what this switch will read, and how much of it is cached.
+
+## Database and map together, 2026-12-28
+
+The database first, the map only when the answer isn't in its lines: 33 of 35 right with 430 tokens, as good as the original with a tenth of the tokens. 2.13 s on average against 1.18 s for the original at that moment, with other work on the graphics card. The map was needed three times.
+
+## What exists since 2026-12-28
+
+- `plugins/ChatSearch`: all words of all chats in SQLite FTS5, with the file and place of each message. 20 GB in 37 to 46 s, 59 MB, about 3 ms a search. It holds no tool calls and no output yet: `recall` needs those too, so that is the first step.
+- One compressed block per MB (zstd) made this chat's 143 MB file 32 MB, with every byte back. For old chats only, since Claude Code needs its own file for an open one.
+- With Anthropic's address Claude Code sends only new messages after a chat's first request (`thread: continue`), the server has the rest. A view of our own must start a new thread; the answer `thread_not_found` makes Claude Code send the whole chat again. Not tried yet for Claude's own models.
+
+## Step 2, how it is built (2026-12-28)
+
+One function, `view(request, room)`: the whole request of Claude Code goes in, the one for the small model comes out. It keeps nothing between calls.
+
+- **Where it cuts comes only from the chat.** It walks from the first message and adds up sizes. Each time the view would reach 85% of the room, everything older is made lean until it is at 50%, and the walk goes on. The same chat gives the same cuts, so the start of the request stays the same to the byte and the cache holds, also after a restart.
+- **Lean** means: words stay whole. An old tool result becomes one line with its call's id. Of an old call, long inputs (a written file) become a line too. Call and result stay a pair.
+- **The lines are made from the request itself**, not from the database, so making a view waits for nothing.
+- **`recall(id)`** is a tool of the chat. It asks ChatSearch for the exact output.
+- **Doesn't fit even so?** A clear refusal. Summing up the oldest words is step 3.
+
+Pieces, each works alone:
+1. The function, with measurements on real chats. Nothing uses it yet.
+2. `recall` as a tool in chats with another provider's model.
+3. The router uses the view, and those engines are told they have room for 1M.
+4. The same for Claude's own 200k models, in the chat's hook.

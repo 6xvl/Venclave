@@ -6,7 +6,6 @@ src/hook/VenclaveDoor.exe
 
 # yours alone: these live only in %APPDATA%\Venclave
 custom_system_prompt.txt
-imagegen_mcp.json
 config.json
 plugins.json
 *.log

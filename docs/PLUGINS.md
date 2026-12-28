@@ -128,6 +128,8 @@ Shows Claude's chats as an inbox, in the sidebar where Claude's own list is. The
 - The order is T3's: Working by when the work began, Inbox by when a chat came back or was last at work, Snoozed by what
   comes back first. A chat that only writes on doesn't move.
 - A chat can be dragged out of the list into a split, like in Claude's own list. Dropping it in the sidebar does nothing.
+- The second line shows the current AI first, followed by earlier AIs: three logos at most, then a count.
+  Inbox keeps only session IDs, model metadata and transcript offsets locally. It streams older transcripts in a worker.
 - Settling isn't Claude's Archive: nothing in Claude changes. It is kept in `%APPDATA%\Venclave\data\Inbox.json`.
 - `rules.js` has the rules (the harness has the same in `harness/src/schema/inbox.rs`), `page.js` reads the chats from what
   Claude gave its sidebar to draw. If an update changes that, Claude's own list shows again.
@@ -252,9 +254,12 @@ with a line for each family of models and its versions, newest first. A chat kee
   gives to Haiku, `main` is what its agent runs on, and `versions` puts a tag behind a model's name. With `list`, the address of its
   list of models, it is asked for them. One with `list` and no key is a server on this PC (llama.cpp on 8088, Ollama): it is there while it runs. A new format is one file in `shapes` with `ask` and `answer`.
 - **Agents.** Every chat gets one agent for each provider, `providers:codex` for example, with the model in `main`. It looks and
-  works like any agent of Claude's, also in the background. `agents-plugin/hooks/agents.ts` answers it with a second Claude Code
-  that works for that provider in the same folder and the same permission mode. That one can't ask you anything: what the mode
-  doesn't allow is refused. It has Claude Code's tools and your own MCP servers, but not those the app adds.
+  is one like any agent of Claude's: its steps, tools and permissions are Claude Code's own, and you see it work. Only its requests
+  to the model go elsewhere: `agents-plugin/hooks/agents.ts` sends them to the router, without Claude's login. That is the one
+  place for it (`http.fetch`), and it goes by the name of the model.
+- **Where that can't be**, a second Claude Code does the whole task, in the same folder and permission mode: for a model on this PC,
+  for `@` messages, which Claude mustn't see, and should Claude Code ever stop to show its requests there. It can't ask you
+  anything: what the mode doesn't allow is refused. It has Claude Code's tools and your own MCP servers, but not those the app adds.
 - `claude.js` has Claude's own older models that still work but that the app doesn't show, each until the day Anthropic turns it off.
 - Claude shows one long list instead of its menu with more than 25 models. Those beyond that come in when you pick them.
 - `providers:local` is the agent for a model on this PC. It costs no tokens and takes the first model of the server that runs. It gets
@@ -266,3 +271,10 @@ with a line for each family of models and its versions, newest first. A chat kee
 - `router.js` answers on 127.0.0.1 and only with its key. The engine of such a chat never gets Claude's login.
 - Remote Control works only in chats with Claude: Claude Code turns it off for any other address.
 - `node tests/providertest.js` sends one chat through the installed Claude Code with stand-ins for DeepSeek, Codex and Claude.
+
+### SmartRouter
+
+Off by default. Enable alongside Providers, then open a new chat; Opus stays in charge.
+`who_should_do_it` checks usage on demand and recommends a helper and task size. Shares are weights, not probabilities.
+Qwen is only suggested for large reads with spare GPU capacity; DeepSeek shows its wallet by currency and is suggested only with an available positive balance, fresh subscription limits, and a share above zero.
+At 80% Claude and 90% Codex usage, SmartRouter advises waiting, regardless of your settings.

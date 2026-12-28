@@ -19,13 +19,18 @@ var InboxRules = (function () {
   }
   function sort(shelf, chats, mineOf) {
     var at = function (c) { var m = mineOf(c.id); return shelf === 'Pinned' ? m.placed || c.made || 0 : shelf === 'Snoozed' ? -m.snoozed : time(c, m, shelf); };
-    return chats.sort(function (a, b) { return at(b) - at(a) || (a.id < b.id ? -1 : 1); });
+    return chats.sort(function (a, b) { return (shelf === 'Inbox' ? Number(!!b.asks) - Number(!!a.asks) : 0) || at(b) - at(a) || (a.id < b.id ? -1 : 1); });
+  }
+  function status(native, chat, fresh) {
+    var works = native?.works ?? (chat.works && fresh);
+    // `said`: its last answer ended with a question, which only Claude's summary of it knows. Once it works again that is old.
+    return { asks: (native?.asks ?? chat.asks) || !works && !!chat.said, works: works };
   }
   function shelf(chat, mine, now) {
+    if (chat.works && !chat.asks) return 'Working';
     if (mine.snoozed) return 'Snoozed';
     if (mine.settled) return 'Settled';
     if (mine.pinned === undefined ? chat.starred : mine.pinned) return 'Pinned';
-    if (chat.works && !chat.asks) return 'Working';
     return !sign(chat, mine) && now - Math.max(moved(chat, mine), mine.used || 0) > STALE ? 'Settled' : 'Inbox';
   }
 
@@ -63,6 +68,6 @@ var InboxRules = (function () {
     var m = Math.max(0, Math.floor((now - then) / 60000));
     return m < 1 ? 'now' : m < 60 ? m + 'm' : m < 1440 ? Math.floor(m / 60) + 'h' : Math.floor(m / 1440) + 'd';
   }
-  return { SHELVES: SHELVES, sign: sign, shelf: shelf, time: time, sort: sort, put: put, live: live, naps: naps, age: age };
+  return { SHELVES: SHELVES, status: status, sign: sign, shelf: shelf, time: time, sort: sort, put: put, live: live, naps: naps, age: age };
 })();
 if (typeof module !== 'undefined') module.exports = InboxRules;

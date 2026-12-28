@@ -9,7 +9,7 @@ const check = require('./check');
 const PLAIN = 'claude';   // Claude's own look: its file is only for the picture in the tab
 const BIGGEST = 64 * 1024;
 let active = null;
-const FONTS = Symbol.for('venclave.fonts');   // outlives this file, which is loaded anew after every change
+const FONTS = Symbol.for('venclave.fontList');   // outlives this file, which is loaded anew after every change
 
 function read(dir, own) {
   let files = [];
@@ -38,13 +38,30 @@ function wanted(st) {
   return { ...st.chosen, light: half('light'), dark: half('dark') };
 }
 
-// Windows knows the fonts; asked once.
+// Windows knows the fonts, and which have letters of one width; asked once. In Claude's page it would take two seconds to find
+// out, since each font is loaded for it, and the window stands still for as long.
 function askFonts() {
   if (globalThis[FONTS]) return;
   globalThis[FONTS] = [];
-  const ask = 'Add-Type -AssemblyName System.Drawing; [Console]::OutputEncoding = [Text.Encoding]::UTF8; [Drawing.Text.InstalledFontCollection]::new().Families.Name';
+  const ask = `Add-Type -AssemblyName System.Drawing, PresentationCore; [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    $on = [Drawing.Graphics]::FromImage([Drawing.Bitmap]::new(1, 1)); $as = [Drawing.StringFormat]::GenericTypographic
+    foreach ($f in [Drawing.Text.InstalledFontCollection]::new().Families) {
+      $same = 0
+      try {
+        $style = 0, 1, 2, 3 | Where-Object { $f.IsStyleAvailable($_) } | Select-Object -First 1
+        $font = [Drawing.Font]::new($f, 40, [Drawing.FontStyle]$style, [Drawing.GraphicsUnit]::Pixel)
+        $i = $on.MeasureString('iiii', $font, 9999, $as).Width; $w = $on.MeasureString('WWWW', $font, 9999, $as).Width
+        if ($i -gt 0 -and [Math]::Abs($i - $w) -lt 0.5) {
+          # Fonts of icons have no letters.
+          $glyphs = $null; $known = [Windows.Media.Typeface]::new($f.Name).TryGetGlyphTypeface([ref]$glyphs)
+          if (-not $known -or $glyphs.CharacterToGlyphMap.ContainsKey(105)) { $same = 1 }
+        }
+        $font.Dispose()
+      } catch {}
+      "$same$($f.Name)"
+    }`;
   execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ask], { windowsHide: true, timeout: 20000 }, (e, out) => {
-    globalThis[FONTS] = e ? null : out.split(/\r?\n/).filter(Boolean);
+    globalThis[FONTS] = e ? null : out.split(/\r?\n/).filter(Boolean).map(l => ({ name: l.slice(1), fixed: l[0] === '1' }));
   });
 }
 

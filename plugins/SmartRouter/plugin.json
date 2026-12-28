@@ -1,0 +1,11 @@
+{
+  "description": "Gives Opus on-demand usage and helper recommendations in Providers chats.",
+  "defaultEnabled": false,
+  "settings": {
+    "claude": { "type": "number", "label": "Claude helper share", "default": 20, "min": 0, "max": 100, "step": 1 },
+    "codex": { "type": "number", "label": "Codex share", "default": 80, "min": 0, "max": 100, "step": 1 },
+    "local": { "type": "number", "label": "Qwen share", "default": 40, "min": 0, "max": 100, "step": 1 },
+    "deepseek": { "type": "number", "label": "DeepSeek share (paid; 0 disables recommendations)", "default": 0, "min": 0, "max": 100, "step": 1 },
+    "orchestrate": { "type": "number", "label": "Claude orchestrates at usage (%)", "default": 80, "min": 0, "max": 100, "step": 1 }
+  }
+}

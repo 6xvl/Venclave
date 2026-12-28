@@ -1,4 +1,5 @@
 const { definePlugin } = require('../_api');
+const { serve } = require('./media');
 
 let active = null;
 
@@ -8,8 +9,10 @@ module.exports = definePlugin({
   defaultEnabled: true,
   async start(ctx) {
     const electron = ctx.electron;
+    if (active) active.close();   // of a start that failed further down
+    active = serve(require('path').join(require('os').homedir(), '.claude'), ctx.log);
 // Main process. Inline video in the transcript, added to the page on every load.
-//   Images need NO patch: the bridge sends them as a markdown data-URI image and the app renders it natively.
+//   Pictures and videos of chats come from media.js.
 //   Video: markdown `![](data:video/...)` renders as a dead <img> (CSP forbids data: video, and <img> can't play
 //   it anyway). A persistent observer swaps that <img> for a Media Chrome player (bundled in assets/, skinned to
 //   look like Plyr) fed a blob URL. No minified anchors -> survives app updates.
@@ -22,7 +25,7 @@ if (!wc) return 'ERR no claude.ai page';
 // --- video: Media Chrome player (Plyr-skinned) swapped in for any data:video <img>. MEDIA_CHROME (the iife, which
 // defines the <media-*> elements) is prepended to this script at inject time, so the elements exist before swap runs. ---
 const VIDEO_OBSERVER = `(function(){
-  var MEDIA_URL="http://127.0.0.1:8113/media/";          // the bridge serves the real bytes here; the chat only carries this URL
+  var MEDIA_URL="http://127.0.0.1:8113/media/";          // media.js gives the real bytes; the chat only carries this URL
   function human(bytes){ var k=1024,u=["B","KB","MB","GB"],i=bytes?Math.floor(Math.log(bytes)/Math.log(k)):0; return (bytes/Math.pow(k,i)).toFixed(i?1:0)+" "+u[i]; }
   var SKIN="media-controller.plyr-skin{display:block;width:100%;background:#000;border-radius:10px;overflow:hidden;--media-primary-color:#fff;--media-icon-color:#fff;--media-control-background:transparent;--media-control-hover-background:transparent;--media-range-track-height:5px;--media-range-track-border-radius:3px;--media-range-track-background:rgba(255,255,255,.25);--media-range-bar-color:#00b2ff;--media-time-range-buffered-color:rgba(255,255,255,.4);--media-range-thumb-background:#fff;--media-range-thumb-width:13px;--media-range-thumb-height:13px;--media-font-size:13px;--media-button-icon-width:18px}"
     +"media-controller.plyr-skin video[slot=media]{display:block;width:100%;max-height:70vh;background:#000}"
@@ -200,7 +203,7 @@ const VIDEO_OBSERVER = `(function(){
     document.body.appendChild(ov);
     fetch("http://127.0.0.1:8113/gallery").then(function(r){return r.json()}).then(function(d){
       var imgs=(d&&d.images)||[];
-      if(!imgs.length){ note.textContent="No generated images yet — ask Astra to generate one."; return; }
+      if(!imgs.length){ note.textContent="No pictures here."; return; }
       imgs.forEach(function(it){
         var card=document.createElement("div");
         card.style.cssText="break-inside:avoid;margin:0 0 12px;border-radius:12px;overflow:hidden;cursor:zoom-in;background:#121212;border:1px solid rgba(255,255,255,.06)";
@@ -241,6 +244,8 @@ return 'armed on wc ' + wc.id + ', page reloaded';
 
   },
   stop(ctx) {
+    if (active) active.close();
+    active = null;
     try { if (globalThis.__pagePatchDebugger && globalThis.__pagePatchDebugger.isAttached()) globalThis.__pagePatchDebugger.detach(); } catch (e) {}
     try { delete globalThis.__pagePatchDebugger; delete globalThis.__pagePatch; } catch (e) {}
   },

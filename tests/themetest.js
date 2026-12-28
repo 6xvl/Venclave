@@ -82,7 +82,10 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
   for (let i = 0; i < 100 && !themes.status().fonts.length; i++) await nap(100);
   await ev('__ClaudePluginsV2.open()'); await show(); await answer();
   assert.equal(await ev(`document.querySelectorAll('.v-card').length`), 1, 'Themes has no card of its own');
+  // The first opening, with the fonts of this PC, doesn't hold up the window.
+  await ev(`window.__long=[];new PerformanceObserver(l=>l.getEntries().forEach(e=>__long.push(Math.round(e.duration)))).observe({type:'longtask'});0`);
   await click('.v-views button[value=themes]'); await answer();
+  await nap(300); const long = await ev('__long'); console.log('longest pieces of work on opening:', long, 'ms'); assert(Math.max(0, ...long) < 150, 'the window stood still for ' + long + ' ms');
   assert.deepEqual(await Promise.all(names.map(n => colour(n))), plain, "Claude's own look is left alone");
   await shot('themes-claude');
   const ends = () => ev(`(()=>{const l=document.querySelector('.v-list');return [l.style.getPropertyValue('--v-above'),l.style.getPropertyValue('--v-below')].join()})()`);

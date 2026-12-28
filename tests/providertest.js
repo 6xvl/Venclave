@@ -34,6 +34,7 @@ const fake = http.createServer(async (req, res) => {
   if (req.url.includes('count_tokens')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"input_tokens":1}'); }
   if (!body.model) { console.log('other request:', req.method, req.url); res.writeHead(404); return res.end(); }
   seen.push({ who, url: req.url, headers: req.headers, body, text });
+  if (who === 'claude' && !/^claude/.test(body.model)) { res.writeHead(404, { 'content-type': 'application/json' }); return res.end('{"type":"error","error":{"type":"not_found_error","message":"model: ' + body.model + '"}}'); }
   if (text.includes('FAIL_PLEASE')) { res.writeHead(400, { 'content-type': 'application/json' }); return res.end('{"error":{"message":"no such thing"}}'); }
   if (who === 'codex') {
     const back = body.input.some(i => i.type === 'function_call_output' && i.call_id === 'call_9');
@@ -43,9 +44,11 @@ const fake = http.createServer(async (req, res) => {
     return sse(res, [{ type: 'response.reasoning_summary_text.delta', delta: 'hm' }, reasoning, { type: 'response.output_item.done', item: { type: 'function_call', call_id: 'call_9', name: 'Read', arguments: JSON.stringify({ file_path: path.join(work, 'note.txt') }) } }, done]);
   }
   if (who === 'claude' && text.includes('ASK_THE_OTHERS') && !text.includes('toolu_a0')) return sse(res, claudish(['codex', 'deepseek'].map((id, i) =>
-    [{ type: 'tool_use', id: 'toolu_a' + i, name: 'Agent', input: {} }, { type: 'input_json_delta', partial_json: JSON.stringify({ subagent_type: 'providers:' + id, description: 'look', prompt: (id === 'deepseek' ? 'model: deepseek-v4-pro\n' : '') + 'TASK_FOR_' + id, run_in_background: false }) }]), 'tool_use'));
+    [{ type: 'tool_use', id: 'toolu_a' + i, name: 'Agent', input: {} }, { type: 'input_json_delta', partial_json: JSON.stringify({ subagent_type: 'providers:' + id, description: 'look', prompt: (id === 'deepseek' ? 'model: deepseek-v4-pro\n' : '') + (text.includes('WITH_HELPERS') && id === 'deepseek' ? 'START_A_HELPER' : 'TASK_FOR_' + id), run_in_background: false }) }]), 'tool_use'));
   if (who === 'claude' && text.includes('ASK_THE_LOCAL') && !text.includes('toolu_a0')) return sse(res, claudish([[{ type: 'tool_use', id: 'toolu_a0', name: 'Agent', input: {} }, { type: 'input_json_delta', partial_json: JSON.stringify({ subagent_type: 'providers:local', description: 'look', prompt: 'TASK_FOR_local', run_in_background: false }) }]], 'tool_use'));
-  const read = JSON.stringify(body.messages.at(-1)).includes('tool_result');
+  // An agent of ours can start one too, also one of Claude's by name.
+  if (who === 'deepseek' && text.includes('START_A_HELPER') && !text.includes('toolu_h')) return sse(res, claudish(['', 'sonnet'].map((model, i) => [{ type: 'tool_use', id: 'toolu_h' + i, name: 'Agent', input: {} }, { type: 'input_json_delta', partial_json: JSON.stringify({ subagent_type: 'general-purpose', description: 'help', prompt: 'JOB_FOR_A_HELPER', ...(model && { model }), run_in_background: false }) }]), 'tool_use'));
+  const read = text.includes('START_A_HELPER') || text.includes('JOB_FOR_A_HELPER') || JSON.stringify(body.messages.slice(text.includes('TASK_FOR_') ? 0 : -1)).includes('tool_result');
   if (who === 'deepseek' && body.tools && !read) return sse(res, claudish([thinks('let me look', 'ds-signature'), reads(path.join(work, 'note.txt'))], 'tool_use'));
   sse(res, claudish([says(who + ' done')], 'end_turn'));
 });
@@ -60,7 +63,7 @@ function turn(env, model, prompt, chat, more = []) {
     let out = '', err = '';
     child.stdout.on('data', t => { out += t; }); child.stderr.on('data', t => { err += t; });
     const late = setTimeout(() => child.kill(), 60000);
-    child.on('close', () => { clearTimeout(late); try { resolve(out.trim().split('\n').map(l => JSON.parse(l)).findLast(m => m.type === 'result')); } catch (e) { reject(new Error('the engine said: ' + (out + err).slice(-800))); } });
+    child.on('close', () => { clearTimeout(late); try { const lines = out.trim().split('\n').map(l => JSON.parse(l)); resolve({ ...lines.findLast(m => m.type === 'result'), lines }); } catch (e) { reject(new Error('the engine said: ' + (out + err).slice(-800))); } });
     child.stdin.end(typeof prompt === 'string' ? prompt : prompt.map(l => JSON.stringify(l)).join('\n') + '\n');
   });
 }
@@ -153,12 +156,32 @@ async function app() {
     for (const id of ['codex', 'deepseek']) assert(mine.some(x => x.who === id && x.text.includes('TASK_FOR_' + id) && x.text.includes('PELICAN')), id + ' did the task with a tool');
     assert(!claude.some(x => JSON.stringify(x.body.messages.filter(m => m.role === 'user')[0]).includes('TASK_FOR_')), 'and Claude was not asked in their place');
     assert(mine.filter(x => x.who === 'deepseek' && (x.body.tools || []).length).every(x => x.body.model === 'deepseek-v4-pro'), 'on the model that was asked for');
+    // They are Claude Code's own agents: it shows their thinking and their tools, and there is no second engine.
+    const shown = four.lines.filter(l => l.type === 'assistant' && l.parent_tool_use_id).flatMap(l => l.message.content.map(b => b.type));
+    assert.equal(shown.filter(t => t === 'tool_use').length, 2, 'both steps are shown'); assert(shown.includes('thinking'));
+    const theirs = mine.filter(x => x.who !== 'claude');
+    assert(theirs.every(x => !x.text.includes('x-anthropic-') && !(x.body.messages || []).some(m => m.role === 'system')), 'nothing that only Claude knows');
+    const deep = seen.length; await turn(login, 'claude-opus-5-6', 'ASK_THE_OTHERS WITH_HELPERS');
+    const helped = seen.slice(deep).filter(x => JSON.stringify(x.body.messages?.[0] || '').includes('JOB_FOR_A_HELPER'));
+    assert.equal(helped.length, 2, 'both helpers worked'); assert(helped.every(x => x.who === 'deepseek' && x.body.model === 'deepseek-v4-pro'), 'on the model of the one they help: ' + helped.map(x => x.who + ' ' + x.body.model));
+    // Should Claude Code stop to show its requests there, a second engine does it.
+    const hook = path.join(guide, 'hooks/agents.ts'), code = fs.readFileSync(hook, 'utf8'), blind = seen.length;
+    fs.writeFileSync(hook, code.replace("origin.plugin === 'engine'", "origin.plugin === 'nobody'"));
+    const five = await turn(login, 'claude-opus-5-6', 'ASK_THE_OTHERS'); fs.writeFileSync(hook, code);
+    assert(five.lines.some(l => JSON.stringify(l).includes('codex done')) && five.lines.some(l => JSON.stringify(l).includes('deepseek done')), 'the second engine did it');
+    assert(seen.slice(blind).some(x => x.who === 'codex' && x.text.includes('TASK_FOR_codex'))); assert(seen.slice(blind).every(x => x.who !== 'claude' || /^claude/.test(x.body.model)), 'and Claude was not even asked for their model');
     // Without the hook they fail. Claude must not answer in their name.
     const later = seen.length;
     await turn(login, 'claude-opus-5-6', 'ASK_THE_OTHERS', null, ['--settings', '{"disableAllHooks":true}']);
     const instead = seen.slice(later).filter(x => JSON.stringify(x.body.messages?.find(m => m.role === 'user') || '').includes('TASK_FOR_'));
     assert(instead.every(x => !/^claude/.test(x.body.model)), 'Claude was asked in their place');
     assert(!mine.some(x => x.who !== 'claude' && JSON.stringify(x).includes('claude-login')));
+
+    // A chat that Anthropic's server would remember: others get no half of one, and no word of it.
+    const onThread = body => fetch(router.env('deepseek', 'deepseek-flash').ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', headers: { authorization: 'Bearer ' + kept.secret }, body: JSON.stringify({ model: 'deepseek-flash', max_tokens: 9, stream: true, messages: [{ role: 'user', content: 'hi' }], ...body }) });
+    const so = seen.length, gone = await onThread({ thread: { type: 'continue', previous_message_id: 'msg_1' } }), why = await gone.json();
+    assert.equal(gone.status, 404); assert.equal(why.error.type, 'not_found_error'); assert.equal(why.error.details.error_code, 'thread_not_found'); assert.equal(seen.length, so);
+    const whole = await onThread({ thread: { type: 'create' }, diagnostics: { previous_message_id: null } }); await whole.text(); assert.equal(whole.status, 200); assert(!('thread' in seen.at(-1).body) && !('diagnostics' in seen.at(-1).body));
 
     // The app's login is on the disk and is also sent to a running engine. Neither may get as far as the router.
     const heard = [], ear = http.createServer((req, res) => { heard.push(req.headers.authorization); res.writeHead(400); res.end('{}'); });

@@ -5,7 +5,7 @@
 const fs = require('fs'), path = require('path');
 const { manager } = require('../_core/chats');
 
-const HIDDEN = /^(ANTHROPIC_|CLAUDE_CODE_OAUTH)/i;   // Claude's login and address
+const HIDDEN = /^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL|ANTHROPIC_CUSTOM_HEADERS)/i;   // model API credentials and address; keep Claude's OAuth login so voice can be offered
 // Claude's app starts engines like this itself when a company uses another provider. As "claude-desktop" the engine prefers
 // Claude's login over the router's key, also one the app sends it later.
 const OTHERS = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop-3p', ENABLE_TOOL_SEARCH: 'true' };

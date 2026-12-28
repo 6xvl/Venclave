@@ -4,6 +4,7 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const edge = require('./edge');
 const [, , cssDir, shots] = process.argv;
 const DIR = path.join(__dirname, '../plugins/Inbox');
+const { stack, register, currentModel } = require('../plugins/_core/chat-models');
 const rules = require(DIR + '/rules.js');
 
 // ---- The rules alone
@@ -18,7 +19,8 @@ assert.equal(after(chat({ unread: true, at: T - 5 }), settled, T + HOUR), 'Settl
 assert.equal(rules.put(chat({ works: true }), {}, 'settle', T).settled, undefined, 'what still works is not done');
 assert.equal(after(asking, rules.put(asking, {}, 'settle', T), T + 1), 'Settled', 'put away with its question');
 const snoozed = rules.put(chat(), {}, 'snooze', T, T + HOUR);
-assert.equal(after(chat({ works: true }), snoozed, T + 1), 'Snoozed');
+assert.equal(after(chat({ works: true, starred: true }), {}, T + 1), 'Working');
+assert.equal(after(chat({ works: true }), snoozed, T + 1), 'Working');
 assert.equal(after(chat({ unread: true, at: T + 5 }), snoozed, T + 9), 'Snoozed', 'an answer waits');
 assert.equal(after(chat({ unread: true, failed: true, at: T + 5 }), snoozed, T + 9), 'Inbox', 'a failure does not');
 assert.equal(after(asking, snoozed, T + 9), 'Inbox');
@@ -74,11 +76,30 @@ const html = `<!doctype html><html class="cds-root" data-mode="dark"><meta chars
 </script>`;
 
 (async () => {
+  if (shots) {
+    const { scan } = require(DIR + '/history');
+    const file = path.join(shots, 'fixture.jsonl');
+    const assistant = (model, id) => JSON.stringify({ type: 'assistant', message: { model, id } }) + '\n';
+    fs.writeFileSync(file, assistant('claude-opus', 'msg_fixture') + '{broken\n' + assistant('qwen3', 'msg_ven_ollama_fixture'));
+    const before = await scan(file, 0, []);
+    assert.deepEqual(before.models.map(m => m.key), ['qwen', 'claude']);
+    fs.appendFileSync(file, assistant('gpt-5-codex', 'msg_ven_codex_fixture'));
+    const after = await scan(file, before.offset, before.models);
+    assert.deepEqual(after.models.map(m => m.key), ['codex', 'qwen', 'claude']);
+  }
   const page = await edge(html, { width: 700, height: 820, shots });
   const { ev, nap, click, key, shot, over } = page;
-  const made = [], saved = {};
-  const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/epitaxy', on: () => made.push(1), once: () => made.push(1), removeListener: () => made.pop(), executeJavaScript: code => ev(code) };
-  const ctx = { pluginDir: DIR, venclave: { get: async k => saved[k] ? JSON.parse(saved[k]) : null, set: async (k, v) => { saved[k] = JSON.stringify(v); } }, electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
+  const made = [], saved = {}, sessions = new Map();
+  let modelUpdates = 0, modelAssets = 0;
+  const manager = { sessions };
+  const unregister = register(manager, model => model === 'gpt-oss:20b' ? 'ollama' : null);
+  assert.equal(currentModel(manager, 'gpt-oss:20b').key, 'ollama');
+  assert.deepEqual(stack([{ key: 'claude', at: 1 }], [{ key: 'qwen', at: 2 }], { key: 'codex' }).map(m => m.key), ['codex', 'qwen', 'claude']);
+  const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/epitaxy', on: () => made.push(1), once: () => made.push(1), removeListener: () => made.pop(), executeJavaScript: code => {
+    if (code.startsWith('window.__VenclaveInbox?.update(')) modelUpdates++;
+    if (code.includes('window.__VenclaveInbox?.modelAssets(')) modelAssets++;
+    return ev(code.replace("function claudeLogo() { return inScripts", "function claudeLogo() { if (window.failFixtureLogo) { window.logoAttempts++; return Promise.resolve(''); } return Promise.resolve('M50 5L56 38L85 22L66 47L96 52L65 60L81 86L55 70L48 97L42 68L16 87L32 61L4 55L32 48L15 24L41 38Z'); } function unusedLogo() { return inScripts")); } };
+  const ctx = { modules: { fixture: { exports: { claudeCodeSessionManager: manager } } }, pluginDir: DIR, venclave: { get: async k => saved[k] ? JSON.parse(saved[k]) : null, set: async (k, v) => { saved[k] = JSON.stringify(v); } }, electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
   const now = Date.now(), min = 60000;
   const one = (id, title, ago, more = {}, cwd = 'E:\\Projects\\Venclave') => ({ ref: { kind: 'code', id }, title, updatedAtMs: now - ago, isRunning: false, pendingPermissions: 0, liveStatus: 'idle', hasError: false, isUnread: false, isStarred: false, source: { kind: 'code', data: { cwd } }, ...more });
   let all = [one('p', 'Release checklist', 50 * min, { isStarred: true }), one('q', 'Fix the login page', 2 * min, { isRunning: true, liveStatus: 'awaiting', pendingPermissions: 1 }),
@@ -95,7 +116,78 @@ const html = `<!doctype html><html class="cds-root" data-mode="dark"><meta chars
     await plugin.start(ctx); await until('the inbox', async () => (await list()).length);
     await nap(200);
     assert.deepEqual(await list(), ['Pinned1', 'p', 'Working1', 'w:Working', 'Inbox4', 'q:Needs you', 'd:Completed', 'f:Failed', 'i', 'Settled2'], 'a chat that never began does not work');
+    manager.restartLosesWorkKind = c => c.work;
+    manager.sessionLosableWork = { localWorkKind: c => c.local };
+    manager.permissionBroker = { hasPendingFor: id => id === 'f' };
+    manager.userDialogBroker = { hasPendingFor: id => id === 'i' };
+    sessions.set('d', { work: 'background_task' });
+    sessions.set('n', { local: 'agent_run' });
+    sessions.set('f', { isRunning: true });
+    sessions.set('i', { isRunning: true });
+    await until('native task, old agent, permission and dialog', async () => {
+      const rows = await list();
+      return rows.includes('Working3') && rows.includes('d:Working') && rows.includes('n:Working') && rows.includes('f:Needs you') && rows.includes('i:Needs you');
+    });
+    // A loop that sleeps isn't work, and a check that breaks takes no other one along.
+    sessions.set('d', { work: 'loop', local: 'loop' }); sessions.set('n', {});
+    manager.restartLosesWorkKind = c => { if (c.isRunning) throw new Error('changed by an update'); return c.work; };
+    await until('a sleeping loop, a broken check', async () => { const rows = await list(); return rows.includes('d:Completed') && rows.includes('f:Needs you') && rows.includes('i:Needs you'); });
+    // One check says no and the other breaks: the sidebar knows that it works.
+    const local = manager.sessionLosableWork; sessions.set('w', {}); await until('both say no', async () => !(await list()).includes('w:Working'));
+    manager.sessionLosableWork = { localWorkKind: () => { throw new Error('changed by an update'); } };
+    await until('one check unknown', async () => (await list()).includes('w:Working')); sessions.delete('w'); manager.sessionLosableWork = local;
+    // It ended with a question in its text: no window waits, only Claude's summary says so.
+    const asked = all.map(c => c.ref.id === 'd' ? { ...c, source: { data: { ...c.source?.data, postTurnSummary: { status_category: 'need_input' } } } } : c), usual = all;
+    await show(asked); await until('a question in the text', async () => (await list()).includes('d:Needs you'));
+    sessions.set('d', { work: 'turn' }); await until('it works again', async () => (await list()).includes('d:Working')); sessions.set('d', {}); await show(usual);
+    await until('no question any more', async () => (await list()).includes('d:Completed'));
+    for (const id of ['d', 'n', 'f', 'i']) sessions.delete(id);
+    delete manager.restartLosesWorkKind;
+    await until('standalone sidebar fallback', async () => { const rows = await list(); return rows.includes('Working1') && rows.includes('i'); });
+
     assert.deepEqual(await ev(`[getComputedStyle(document.getElementById('recents')).display,document.querySelector('[data-chat=i] .i-more').textContent,document.getElementById('nav').offsetHeight>0]`), ['none', 'No folder', true]);
+    const size = () => ev(`[document.querySelector('[data-chat=i]').offsetHeight,document.querySelector('[data-chat=i] .i-name').offsetWidth]`);
+    const baseline = await size();
+    sessions.set('w', { model: 'claude-opus-5' });
+    const label = () => ev(`document.querySelector('[data-chat=w] .i-models')?.title`);
+    await until('Claude in working row', async () => (await label()) === 'Claude (claude-opus-5)');
+    sessions.get('w').model = 'gpt-5-codex';
+    await until('Codex after switching', async () => (await label()) === 'Codex (gpt-5-codex), Claude');
+    sessions.get('w').model = 'claude-opus-4-6[1m]';
+    await until('Claude with context suffix', async () => (await label()) === 'Claude (claude-opus-4-6[1m]), Codex');
+    sessions.get('w').model = undefined;
+    await until('unknown current model hides stack', async () => (await label()) === '');
+    const updates = modelUpdates;
+    await nap(1150);
+    assert.equal(modelUpdates, updates, 'unchanged polls do not resend rows');
+    assert.equal(modelAssets, 1, 'assets are sent once per page load');
+    await ev(`window.logoAttempts = 0; window.failFixtureLogo = true`);
+    await plugin.stop(); await plugin.start(ctx);
+    sessions.get('w').model = 'claude-opus-5';
+    await until('first missing logo search', async () => await ev('window.logoAttempts') === 1);
+    await nap(1150);
+    assert.equal(await ev('window.logoAttempts'), 1, 'missing logo does not trigger a second search on the next poll');
+    await ev('window.failFixtureLogo = false');
+    await plugin.stop(); await plugin.start(ctx);
+    await until('logo on fresh page', async () => (await label())?.startsWith('Claude ('));
+
+    await ev(`__VenclaveInbox.modelIds = () => null; document.documentElement.style.setProperty('--cds-surface-0', '#0d0d0d')`);
+    const brands = ['codex', 'deepseek', 'qwen', 'ollama', 'fixture'];
+    const logos = Object.fromEntries(brands.map(k => [k, k === 'fixture' ? 'linear-gradient(white,white)' : 'url("data:image/svg+xml,' + encodeURIComponent(fs.readFileSync(path.join(DIR, '../Providers/logos', k + '.svg'), 'utf8')) + '")']));
+    const entries = brands.map(k => ({ key: k, name: k, model: k + '-test' }));
+    for (const count of [1, 2, 5]) {
+      await ev(`__VenclaveInbox.models(${JSON.stringify({i: entries.slice(0, count), d: entries.slice(1, 3), p: entries.slice(2, 3), q: [{ key: 'claude', name: 'Claude', model: 'claude-opus-5' }], w: entries.slice(0, 1), f: entries.slice(1, 2)})},${JSON.stringify(logos)})`);
+      await until('model logos', async () => (await ev(`document.querySelector('[data-chat=i] .i-models').children.length`)) === (count === 5 ? 4 : count));
+      assert.deepEqual(await size(), baseline);
+    }
+    assert.deepEqual(await ev(`(()=>{let s=document.querySelector('[data-chat=i] .i-models');return [s.textContent,s.title,s.getAttribute('aria-label')]})()`), ['+2', 'codex (codex-test), deepseek, qwen, ollama, fixture', 'codex (codex-test), deepseek, qwen, ollama, fixture']);
+    await shot('dark');
+    unregister();
+    await ev(`document.documentElement.dataset.mode='light';document.documentElement.style.cssText='--cds-surface-0:#f7f6f2;--cds-surface-1:#fff;--cds-text-primary:#282622;--cds-text-secondary:#605c56;--cds-fill-secondary:#ddd9d2;--cds-fill-ghost-hover:#eae7df;--cds-fill-ghost-selected:#dfdcd3'`);
+    assert.deepEqual(await size(), baseline);
+    await shot('light');
+    await ev(`document.documentElement.dataset.mode='dark';document.documentElement.style.cssText='';__VenclaveInbox.models({}, {})`);
+    await nap(150);
     await over('[data-chat=d]'); await shot('claude-inbox');
 
     // Opened the way Claude does it.
@@ -108,7 +200,7 @@ const html = `<!doctype html><html class="cds-root" data-mode="dark"><meta chars
     await change('w', { isRunning: false, liveStatus: 'idle', isUnread: true, updatedAtMs: Date.now() });
     assert((await list()).includes('w:Working'), 'a moment between two turns is still work');
     await until('the end of its work', async () => (await list()).includes('w:Completed'));
-    assert.deepEqual((await list()).slice(2, 5), ['Inbox5', 'w:Completed', 'q:Needs you']);
+    assert.deepEqual((await list()).slice(2, 5), ['Inbox5', 'q:Needs you', 'w:Completed']);
 
     // It goes on by itself after its turn: that is work, too.
     const data = all.find(c => c.ref.id === 'w').source;
@@ -206,6 +298,55 @@ const html = `<!doctype html><html class="cds-root" data-mode="dark"><meta chars
     // An update that opens chats another way: Claude's own list shows, not one that does nothing.
     await plugin.stop(); await ev('delete now.list.memoizedProps.onOpen'); await plugin.start(ctx); await nap(600);
     assert.deepEqual([await list(), await ev(`getComputedStyle(document.getElementById('recents')).display`)], [[], 'block']);
+    if (shots) {
+      const os = require('os'), { monitorEventLoopDelay } = require('perf_hooks');
+      const home = fs.mkdtempSync(path.join(shots, 'load-'));
+      const folder = path.join(home, '.claude', 'projects', 'fixture');
+      fs.mkdirSync(folder, { recursive: true });
+      const cli = '11111111-1111-4111-8111-111111111111';
+      const file = path.join(folder, cli + '.jsonl');
+      const line = JSON.stringify({ type: 'assistant', message: { model: 'qwen3', content: 'x'.repeat(1024 * 1024) } }) + '\n';
+      const fd = fs.openSync(file, 'w');
+      try { for (let i = 0; i < 200; i++) fs.writeSync(fd, line); } finally { fs.closeSync(fd); }
+      const bytes = fs.statSync(file).size, originalHome = os.homedir;
+      const delay = monitorEventLoopDelay({ resolution: 1 });
+      try {
+        plugin.stop();
+        const { Gate } = require('../src/tools/languages/gate');
+        const gate = new Gate('Inbox', { electron: ctx.electron, dataDir: home, log() {} });
+        try {
+          for (const count of [300, 200]) {
+            sessions.clear();
+            const load = Array.from({ length: count }, (_, i) => one('load' + i, 'Fixture ' + i, min));
+            for (const c of load) sessions.set(c.ref.id, { model: 'claude-opus-5', cliSessionId: count === 200 ? (c.ref.id === 'load0' ? cli : 'missing-' + c.ref.id) : undefined });
+            let saves = 0;
+            const venclave = { ...gate.api, set(key, value) { if (key === 'modelHistory') saves++; return gate.api.set(key, value); } };
+            await show(load);
+            delay.reset(); delay.enable();
+            os.homedir = () => home;
+            try { await plugin.start({ ...ctx, venclave }); } finally { os.homedir = originalHome; }
+            const savedAll = () => gate.api.get('modelHistory');
+            await until('one history batch', async () => {
+              const rows = await savedAll();
+              return Object.keys(rows || {}).length === count && (count === 300 || rows.load0.past?.offset === bytes);
+            });
+            await until('all model rows', async () => await ev(`document.querySelectorAll('.i-models[aria-label]').length`) === count);
+            const mainMs = delay.max / 1e6;
+            console.log(`${count} chats ${count === 300 ? 'without CLI IDs' : 'with CLI IDs and 200 MiB backfill'}: Node peak loop delay ${mainMs.toFixed(2)} ms, ${saves} history save(s)`);
+            assert(mainMs < 50); assert.equal(saves, 1);
+            if (count === 200) {
+              sessions.get('load0').cliSessionId = undefined;
+              await until('old AI after CLI ID vanishes', async () => (await savedAll()).load0.past?.offset === 0);
+              assert.equal((await savedAll()).load0.past.models[0].key, 'qwen');
+              sessions.get('load0').cliSessionId = '22222222-2222-4222-8222-222222222222';
+              await until('old AI after CLI ID changes', async () => (await savedAll()).load0.cli === sessions.get('load0').cliSessionId);
+              assert.equal((await savedAll()).load0.past.models[0].key, 'qwen');
+            }
+            plugin.stop(); delay.disable();
+          }
+        } finally { gate.close(); }
+      } finally { delay.disable(); plugin.stop(); fs.rmSync(home, { recursive: true }); }
+    }
     console.log('inbox ok');
     return 0;
   } catch (e) { console.log(e.stack); return 1; } finally { plugin.stop(); await page.close(); }

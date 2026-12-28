@@ -4,8 +4,28 @@ const fs = require('fs');
 const path = require('path');
 const { definePlugin } = require('../_api');
 
+const { manager } = require('../_core/chats');
+const { models } = require('./models');
+
 const KEEP = 90 * 24 * 60 * 60 * 1000;   // a chat that is gone this long is forgotten; page.js marks the others every day
 let active = null;
+
+// What the app itself knows of its chats. A loop that sleeps until its next time doesn't work, and null is "not known".
+function activity(app, ids, now) {
+  const rows = Object.create(null), ask = f => { try { return f() ?? null; } catch { return null; } }, WORK = ['turn', 'background_task', 'agent_run'];
+  for (const id of ids) {
+    const chat = ask(() => app.sessions.get(id));
+    if (!chat) continue;
+    const session = chat.sessionId || id;
+    const asks = [ask(() => app.permissionBroker.hasPendingFor(session)), ask(() => app.userDialogBroker.hasPendingFor(session))];
+    const work = [ask(() => app.restartLosesWorkKind(chat, now) || ''), ask(() => app.sessionLosableWork.localWorkKind(chat, now) || '')];
+    rows[id] = {
+      asks: asks.some(Boolean) || (asks.includes(null) ? null : false),
+      works: !!chat.isRunning || work.some(kind => WORK.includes(kind)) || (work.includes(null) ? null : false),
+    };
+  }
+  return rows;
+}
 
 function clean(data) {
   const chats = {};
@@ -19,7 +39,8 @@ module.exports = definePlugin({
   defaultEnabled: true,
   async start(ctx) {
     const st = { pages: new Map(), kept: await ctx.venclave.get('inbox') };
-    const script = '(function(){' + ['rules.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();0';
+    const model = await models(ctx).catch(() => null);
+    const script = '(function(){' + ['../_core/icons.js', 'rules.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();0';
     const { app, webContents } = ctx.electron;
     const claude = wc => { try { return !wc.isDestroyed() && new URL(wc.getURL()).origin === 'https://claude.ai'; } catch (e) { return false; } };
     const run = (wc, code) => claude(wc) ? Promise.resolve(wc.executeJavaScript(code, true)) : Promise.reject(new Error('no page'));
@@ -40,7 +61,9 @@ module.exports = definePlugin({
       page.ready = () => {
         if (active !== st || !claude(wc)) return;
         const turn = ++page.turn;
-        run(wc, script).then(() => load(wc)).then(() => listen(wc, turn)).catch(() => {});
+        page.rows = undefined;
+        const boot = model ? `${script};window.__VenclaveInbox?.modelAssets(${JSON.stringify(model.logos)});0` : script;
+        run(wc, boot).then(() => load(wc)).then(() => listen(wc, turn)).catch(() => {});
       };
       page.gone = () => st.pages.delete(wc);
       st.pages.set(wc, page);
@@ -48,8 +71,27 @@ module.exports = definePlugin({
       wc.once('destroyed', page.gone);
       page.ready();
     };
+    let sessions;
+    const poll = async () => {
+      for (const [wc, page] of st.pages) {
+        if (active !== st) return;
+        try {
+          const turn = page.turn;
+          const ids = await run(wc, 'window.__VenclaveInbox?.modelIds()');
+          if (!Array.isArray(ids) || page.turn !== turn || active !== st) continue;
+          if (ids.length) sessions ||= manager(ctx.modules || process.mainModule?.require('module')._cache || {});
+          const rows = JSON.stringify([ids.length && model ? await model.read(ids) : {}, activity(sessions, ids, Date.now())]);
+          if (rows === page.rows || page.turn !== turn || active !== st) continue;
+          await run(wc, `window.__VenclaveInbox?.update(...${rows});0`);
+          if (page.turn === turn) page.rows = rows;
+        } catch {}
+      }
+      if (active === st) st.poll = setTimeout(poll, 1000);
+    };
     st.made = (_e, wc) => track(wc);
     st.leave = () => {
+      clearTimeout(st.poll);
+      model?.leave();
       app.removeListener('web-contents-created', st.made);
       for (const [wc, page] of st.pages) {
         if (wc.isDestroyed()) continue;
@@ -61,6 +103,7 @@ module.exports = definePlugin({
     active = st;
     app.on('web-contents-created', st.made);
     webContents.getAllWebContents().forEach(track);
+    poll();
   },
   stop() {
     const st = active;

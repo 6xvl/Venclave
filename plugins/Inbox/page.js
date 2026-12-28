@@ -4,6 +4,7 @@ var before = window.__VenclaveInbox;
 if (before) before.leave();
 
 var ID = 'venclave-inbox', FOLDED = { Snoozed: true, Settled: true };
+var liveRows = Object.create(null);
 var PAUSE = 2000, runs = new Map(), known = new Set(), pause = 0;
 var SILENT = 24 * 60 * 60 * 1000;   // Claude says "running" forever of a chat that never began; real work is heard of
 var SIGNS = { asks: 'Needs you', works: 'Working', failed: 'Failed', done: 'Completed', back: 'Back' };
@@ -39,6 +40,13 @@ var CSS = `
   #${ID} .i-name{font-weight:450}
   #${ID} [data-new] .i-name{font-weight:600}
   #${ID} .i-more{margin-top:2px;font-size:12px;color:var(--i-dim)}
+  #${ID} .i-models{display:inline-flex;align-items:center;flex:none;gap:0;font-variant-numeric:tabular-nums}
+  #${ID} .i-models:empty{display:none}
+  #${ID} .i-models>i{--i-disc:var(--cds-fill-brand,var(--cds-fill-accent,#c6613f));position:relative;display:grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--i-disc)}
+  /* The one before cuts its shape and a gap out of the next, so they stay apart on any colour. */
+  #${ID} .i-models>i+i{margin-inline-start:-2px;mask:radial-gradient(circle at -6px 50%,#0000 9.5px,#000 10px)}
+  #${ID} .i-models>i::before{content:"";width:10px;height:10px;background:${inkOn('var(--i-disc)')};mask:var(--i-model) center/contain no-repeat}
+  #${ID} .i-models>b{margin-inline-start:4px;font-size:10px;font-weight:500}
   #${ID} .i-when{font-size:12px;color:var(--i-dim)}
   #${ID} .i-sign{display:flex;align-items:center;gap:5px;flex:none}
   #${ID} .i-sign:empty{display:none}
@@ -112,20 +120,27 @@ function readChats(list) {
   if (!found.size || !opens) return null;   // without a way to open them, Claude's own list stays
   open = opens;
   return Array.from(found.values()).filter(function (c) { return !(c.source && c.source.data && c.source.data.isArchived); }).map(function (c) {
-    var d = c.source && c.source.data || {}, last = d.postTurnSummary || {}, began = since(c, d);
+    var d = c.source && c.source.data || {}, last = d.postTurnSummary || {};
+    var at = Math.max(c.updatedAtMs || 0, d.lastWorkAtMs || 0);
+    var status = InboxRules.status(Object.hasOwn(liveRows, c.ref.id) ? liveRows[c.ref.id] : null, {
+      asks: c.pendingPermissions > 0 || !!c.hasPendingApproval || c.liveStatus === 'awaiting',
+      said: !!c.isUnread && ['blocked', 'need_input'].includes(last.status_category),
+      works: c.isRunning || d.hasBackgroundActivity && d.goesOnByItself,
+    }, Date.now() - at < SILENT);
+    var began = since(c.ref.id, at, status.works);
     return {
       id: c.ref.id, ref: c.ref, title: c.title || 'New chat', at: d.lastWorkAtMs || c.updatedAtMs, made: c.createdAtMs, starred: !!c.isStarred,
-      asks: c.pendingPermissions > 0 || !!c.hasPendingApproval || c.liveStatus === 'awaiting' || !!c.isUnread && last.status_category === 'blocked',
+      asks: status.asks,
       works: !!began, began: began, failed: !!c.hasError || last.status_category === 'failed', unread: !!c.isUnread, place: placeOf(d),
     };
   });
 }
 // Since when it works, or 0. Between two turns it is idle for a moment, or waits for what it started itself: both are
 // still work. Every window finds this out by itself, so that two of them never correct each other.
-function since(c, d) {
-  var now = Date.now(), at = Math.max(c.updatedAtMs || 0, d.lastWorkAtMs || 0), id = c.ref.id, run = runs.get(id);
-  if ((c.isRunning || d.hasBackgroundActivity && d.goesOnByItself) && now - at < SILENT) {
-    if (!run) runs.set(id, run = { began: known.has(id) ? now : at });
+function since(id, at, working) {
+  var now = Date.now(), run = runs.get(id);
+  if (working) {
+    if (!run) runs.set(id, run = { began: known.has(id) ? now : at || now });
     run.idle = 0;
   } else if (run) {
     run.idle = run.idle || now;
@@ -177,18 +192,53 @@ function act(name, icons, label) {
   b.appendChild(icon(icons, 14));
   return b;
 }
+var modelRows = Object.create(null), modelLogos = {}, modelClaude = '', logoRetry = 0, logoWait = 0;
+function findModelLogo() {
+  if (modelClaude || logoWait || typeof claudeLogo !== 'function') return;
+  var wait = Math.max(0, logoRetry - Date.now());
+  logoWait = setTimeout(function () {
+    logoRetry = Date.now() + 60000;
+    Promise.resolve().then(claudeLogo).then(function (d) {
+      if (d && ready) { modelClaude = logoOf(d); soon(); }
+    }).catch(function () {}).finally(function () {
+      logoWait = 0;
+      if (ready && !modelClaude && Object.values(modelRows).some(function (ms) { return ms.some(function (m) { return m.key === 'claude'; }); })) findModelLogo();
+    });
+  }, wait);
+}
+function fillModels(stack, models) {
+  if ((models || []).some(function (m) { return m.key === 'claude'; })) findModelLogo();
+  models = (models || []).filter(function (m) { return m.key === 'claude' ? modelClaude : modelLogos[m.key]; });
+  var label = models.map(function (m, i) { return i === 0 ? m.name + ' (' + m.model + ')' : m.name; }).join(', ');
+  if (stack.title === label) return;
+  stack.title = label;
+  if (label) stack.setAttribute('aria-label', label); else stack.removeAttribute('aria-label');
+  stack.replaceChildren();
+  models.slice(0, 3).forEach(function (m) {
+    var mark = el('i');
+    mark.style.setProperty('--i-model', m.key === 'claude' ? modelClaude : modelLogos[m.key]);
+    mark.setAttribute('aria-hidden', 'true');
+    stack.append(mark);
+  });
+  if (models.length > 3) {
+    var more = el('b', '', '+' + (models.length - 3));
+    more.setAttribute('aria-hidden', 'true'); stack.append(more);
+  }
+}
 function row(id) {
   var r = el('div', 'i-chat'), main = el('button', 'i-open'), one = el('span', 'i-line'), two = el('span', 'i-line i-more');
   r.dataset.chat = id;
   main.type = 'button'; main.dataset.act = 'open';
   r.name = el('span', 'i-name'); r.when = el('span', 'i-when'); r.place = el('span'); r.sign = el('span', 'i-sign'); r.acts = el('div', 'i-do');
-  one.append(r.name, r.when); two.append(r.place, r.sign); main.append(one, two); r.append(main, r.acts);
+  r.models = el('span', 'i-models'); r.models.setAttribute('role', 'img');
+  one.append(r.name, r.when); two.append(r.place, r.sign, r.models); main.append(one, two); r.append(main, r.acts);
   return r;
 }
 function fill(r, c, shelf, now) {
   var mine = mineOf(c.id), sign = InboxRules.sign(c, mine), away = shelf === 'Snoozed' || shelf === 'Settled';
   set(r.name, c.title); r.name.title = c.title;
   set(r.place, c.place);
+  fillModels(r.models, Object.hasOwn(modelRows, c.id) ? modelRows[c.id] : []);
   set(r.when, mine.snoozed ? 'in ' + InboxRules.age(now, mine.snoozed + 59999) : InboxRules.age(InboxRules.time(c, mine, shelf), now));
   set(r.sign, sign ? SIGNS[sign] : ''); r.sign.className = 'i-sign' + (sign ? ' i-' + sign : '');
   r.toggleAttribute('data-new', !!sign && sign !== 'works');
@@ -382,10 +432,18 @@ if (window.navigation) navigation.addEventListener('currententrychange', soon);
 
 window.__VenclaveInbox = {
   load: function (data) { if (data) kept = { on: data.on !== false, chats: data.chats || {}, folded: data.folded || FOLDED }; ready = true; soon(); },
+  update: function (models, live) { liveRows = live; window.__VenclaveInbox.models(models); },
+  modelIds: function () { return box?.hasAttribute('data-on') ? chats.map(function (c) { return c.id; }) : []; },
+  modelAssets: function (logos) { modelLogos = logos; soon(); },
+  models: function (rows, logos) {
+    if (logos) modelLogos = logos;
+    modelRows = rows;
+    soon();
+  },
   // Answers when there is something to keep.
   next: function () { return new Promise(function (done) { tell = done; if (dirty) keep(); }); },
   leave: function () {
-    claude.disconnect(); sidebar.disconnect(); clearTimeout(later); clearTimeout(wake); clearTimeout(pause); unlay(); window.removeEventListener('pointermove', move, true); ready = false;
+    claude.disconnect(); sidebar.disconnect(); clearTimeout(later); clearTimeout(logoWait); clearTimeout(wake); clearTimeout(pause); unlay(); window.removeEventListener('pointermove', move, true); ready = false;
     ['pointerup', 'pointercancel'].forEach(function (n) { window.removeEventListener(n, release, true); });
     window.removeEventListener('focus', soon);
     if (window.navigation) navigation.removeEventListener('currententrychange', soon);

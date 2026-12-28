@@ -1,0 +1,39 @@
+const sizes = ['toggle', 'small', 'medium', 'large'];
+const jobs = ['read', 'code', 'review', 'plan'];
+const defaults = { claude: 20, codex: 80, local: 40, deepseek: 0, orchestrate: 80 };
+const brain = 'Opus';
+function peak(source) {
+  const windows = (source?.windows ?? []).filter(({ label }) => {
+    if (source.id !== 'claude') return true;
+    const scope = label.split('·')[1]?.trim().toLowerCase();
+    return !scope || scope === 'all models' || scope.split(/[^a-z0-9]+/).includes(brain.toLowerCase());
+  });
+  return windows.length ? Math.max(...windows.map(w => w.used)) : null;
+}
+
+function choose({ size, job, limits, shares = {}, fresh = false }) {
+  const weight = { ...defaults, ...shares };
+  const by = Object.fromEntries(limits.map(l => [l.id, l]));
+  const claude = peak(by.claude), codex = peak(by.codex);
+  const delegateSize = sizes[Math.max(0, sizes.indexOf(size) - (claude === null ? 1 : claude >= 95 ? 2 : claude >= weight.orchestrate ? 1 : 0))];
+  const notes = [claude === null && 'Claude limit unknown.', codex === null && 'Codex limit unknown.'].filter(Boolean);
+  const result = (best, next, why) => ({ best, next, delegateSize, why: [why, ...notes].join(' ') });
+  if (claude >= 80 && codex >= 90) return result(null, null, 'Both subscriptions are near their limits; tell the user and wait.');
+  if (job === 'plan') return result({ agent: 'this chat', model: brain }, null, 'Opus owns planning and decisions.');
+  const candidates = [];
+  const add = (id, agent, model, factor = 1) => {
+    if (by[id]?.ready && weight[id] > 0) candidates.push({ agent, model, score: weight[id] * factor });
+  };
+  const model = job === 'read' && size === 'large' ? 'gpt-6-luna' : size === 'large' || job === 'review' ? 'gpt-6.3-astra' : 'gpt-6.2-sol';
+  if (codex !== null && Math.max(codex, by.codex?.modelUsed?.[model] ?? 0) < 90 && by.codex?.models?.includes(model)) add('codex', 'providers:codex', model, 1 - codex / 100);
+  if (claude !== null && claude < weight.orchestrate) add('claude', 'general-purpose', brain, 1 - claude / 100);
+  if (job === 'read' && size === 'large') add('local', 'providers:local', by.local?.model);
+  if (by.deepseek?.ready && weight.deepseek > 0) {
+    if (fresh && by.claude?.ready && by.codex?.ready && by.claude.staleAt == null && by.codex.staleAt == null && claude !== null && codex !== null) add('deepseek', 'providers:deepseek', by.deepseek.model ?? 'deepseek-flash');
+    else notes.push('Paid routing needs fresh, known limits for both subscriptions; tell the user.');
+  }
+  const [best, next] = candidates.sort((a, b) => b.score - a.score).map(({ agent, model }) => ({ agent, model }));
+  if ([best, next].some(route => route?.agent === 'providers:deepseek')) notes.push(`DeepSeek costs real money.${by.deepseek.why ? ` ${by.deepseek.why}.` : ''}`);
+  return result(best ?? null, next ?? null, best ? 'Highest eligible share after subscription usage; Opus stays in charge.' : 'No eligible helper; tell the user before proceeding.');
+}
+module.exports = { choose, sizes, jobs, defaults };

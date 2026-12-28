@@ -1,0 +1,7 @@
+{
+  "description": "Shows an API-price estimate beside each answer's elapsed time.",
+  "defaultEnabled": true,
+  "settings": {
+    "when": { "type": "choice", "label": "Show cost", "default": "While running and when done", "options": ["While running and when done", "Only when done"] }
+  }
+}

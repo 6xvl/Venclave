@@ -3,6 +3,7 @@ const fs = require('fs'), path = require('path');
 const { definePlugin } = require('../_api');
 const { open } = require('./router');
 const older = require('./claude');
+const { reload } = require('../_core/chats');
 const { manager, chats, mostUsed, engines, untitled, titleModule, agentEnv } = require('./app');
 
 const TRIES = 60, AGAIN = 2000, LOOK = 15000, HOUR = 60 * 60 * 1000;
@@ -63,7 +64,7 @@ async function look(p, key) {
 const HERE = ['--strict-mcp-config', '--disable-slash-commands', '--tools', 'Bash,Read,Edit,Write,Grep,Glob',
   '--system-prompt', 'You do one small job for another agent, with your tools. Do only what it asks. Answer short and with facts you have seen: paths with line numbers, names, numbers. Say so when you did not find something.'];
 function helpers(providers, envOf) {
-  const one = (id, of, p, more) => ({ id, calls: [id], name: p.name, model: p.main, models: Object.keys(p.models), env: agentEnv(envOf(of, p.main)), args: [], ...more });
+  const one = (id, of, p, more) => ({ id, calls: [id], name: p.name, model: p.main, models: Object.keys(p.models), env: agentEnv(envOf(of, p.main)), args: [], native: id !== 'local', ...more });
   const all = providers.filter(([, p]) => p.main).map(([id, p]) => one(id, id, p, {
     about: `An agent that runs on ${p.name} (${p.main}), not on Claude, with Claude Code's own tools. Use it when the user names ${p.name} or one of its models, or wants a second opinion from another AI. It is billed to the user's account there. For another model make the first line of the prompt "model: <id>", with one of ${Object.keys(p.models).join(', ')}.` }));
   const here = providers.filter(([, p]) => p.list && !p.key);
@@ -139,6 +140,15 @@ function starters({ MessageChannelMain }, modules) {
   return { childProcess: process.mainModule.require('child_process'), ports: [process.mainModule.require('worker_threads').Worker.prototype, port], native: native && native[1].exports };
 }
 
+// The app opens the last chats before its plugins are there. Their engines start again with the agents, each when it is free.
+// So do all others when this plugin is loaded anew: only an engine's own word since then counts.
+function catchUp(app, has, log) {
+  const offs = [...app.sessions.values()].filter(c => c.query && c.backend && c.backend.kind === 'local' && !has(c))
+    .map(c => reload(app, c.sessionId, error => { if (error) log('a chat has no agents until it is reloaded: ' + error.message); }));
+  if (offs.length) log(`${offs.length} chats started before this plugin, and get the agents as soon as they are free`);
+  return () => offs.forEach(off => off());
+}
+
 const plugin = definePlugin({
   name: 'Providers',
   description: 'Codex, DeepSeek and others in Claude\'s own chats: pick one in the model menu, or let Claude start one as an agent.',
@@ -168,13 +178,29 @@ const plugin = definePlugin({
     await count();
     if (over()) return;
 
+    const askProvider = async (model, text) => {
+      const provider = providerOf(model);
+      if (!provider) throw new Error('Not a provider model.');
+      const reply = await fetch(`http://127.0.0.1:${kept.port}/${provider}/v1/messages`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', authorization: 'Bearer ' + kept.secret },
+        body: JSON.stringify({ model, max_tokens: 1024, messages: [{ role: 'user', content: text }] }),
+      });
+      const data = await reply.json().catch(() => ({}));
+      if (!reply.ok) throw new Error((data.error && data.error.message) || `Provider error ${reply.status}`);
+      const answer = (data.content || []).filter(block => block && block.type === 'text').map(block => block.text || '').join('').trim();
+      if (!answer) throw new Error('Provider returned no text.');
+      return answer;
+    };
+
     const agents = path.join(ctx.userDir, 'data', 'Providers');
     const who = () => helpers(usable, router.env);
     let agentsNow = JSON.stringify(who());
     writeAgents(agents, path.join(ctx.pluginDir, 'agents-plugin'), who());
 
     const heard = path.join(ctx.userDir, 'data', 'ProvidersChats');   // the chats whose engine has the plugin, by its own word
-    fs.rmSync(heard, { recursive: true, force: true }); fs.mkdirSync(heard, { recursive: true });
+    fs.rmSync(heard, { recursive: true, force: true }); fs.mkdirSync(heard, { recursive: true });   // an older word could be of an engine that is gone
+    const has = c => !!c.cliSessionId && fs.existsSync(path.join(heard, path.basename(c.cliSessionId)));
     const modules = ctx.modules || process.mainModule.require('module')._cache;
     const namer = await titleModule(modules, f => process.mainModule.require(f));
     if (over()) return;
@@ -185,13 +211,15 @@ const plugin = definePlugin({
         else ctx.log('Claude keeps its chats in another way now, so nothing is changed');
         return;
       }
+      turn.undo.push(require('../_core/chat-models').register(app, providerOf));
       const list = chats(app, providerOf, () => all.map(m => m.id));
       turn.undo.push(list.off);
       turn.undo.push(engines(starters(ctx.electron, modules), providerOf, router.env, agents));
+      turn.undo.push(catchUp(app, has, ctx.log));
       const titles = untitled(app, namer, text => calledBy(Object.values(told(agents)))(text));
       if (titles) turn.undo.push(titles); else ctx.log('Claude names chats in another way now, so a private message could reach it by that. @ offers no agents.');
-      const safe = () => titles ? [...app.sessions.values()].filter(c => c.query && c.cliSessionId && fs.existsSync(path.join(heard, path.basename(c.cliSessionId)))).map(c => c.sessionId).sort() : [];
-      const menu = pages(ctx, turn, () => JSON.stringify([all, names, mostUsed(app).slice(0, 10), callable(who()), senders(usable, path.join(ctx.pluginDir, 'logos')), safe()]));
+      const safe = () => titles ? [...app.sessions.values()].filter(c => c.query && has(c)).map(c => c.sessionId).sort() : [];
+      const menu = pages(ctx, turn, () => JSON.stringify([all, names, mostUsed(app).slice(0, 10), callable(who()), senders(usable, path.join(ctx.pluginDir, 'logos')), safe()]), askProvider);
       // A local server can start or stop, and the most used models change. The pages hear of it only when something did.
       const again = async () => {
         await count();
@@ -211,17 +239,28 @@ const plugin = definePlugin({
   },
 });
 
-function pages(ctx, turn, shown) {
-  const code = ['../_core/motion.js', '../_core/icons.js', 'menu.js', 'pings.js', 'pingpanel.js', 'slashmenu.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
+function pages(ctx, turn, shown, ask) {
+  const code = ['../_core/motion.js', '../_core/icons.js', 'menu.js', 'pings.js', 'pingpanel.js', 'slashmenu.js', 'page.js', 'voice.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
   let now = shown();
   const script = () => `(function(all){var MODELS=all[0],PROVIDERS=[{name:'Anthropic'}].concat(all[1]),TOP=all[2],AGENTS=all[3],SENDERS=all[4],SAFE=all[5];\n${code}\n})(${now});0`;
   const { app, webContents } = ctx.electron, tracked = new Map();
   const run = (wc, code) => {
     let claude = false;
     try { claude = !wc.isDestroyed() && new URL(wc.getURL()).origin === 'https://claude.ai'; } catch (e) {}
-    if (claude) wc.executeJavaScript(code, true).catch(e => ctx.log(e.message));
+    if (!claude) return Promise.reject(new Error('not a Claude page'));
+    return wc.executeJavaScript(code, true);
   };
-  const track = wc => { const ready = () => run(wc, script()); tracked.set(wc, ready); wc.on('dom-ready', ready); wc.once('destroyed', () => tracked.delete(wc)); ready(); };
+  const voiceLoop = async wc => {
+    while (true) {
+      let request;
+      try { request = await run(wc, 'window.__VenclaveVoice ? window.__VenclaveVoice.next() : null'); } catch { return; }
+      if (!request) return;
+      let text = '', error = '';
+      try { text = await ask(request.model, request.text); } catch (e) { error = e.message; }
+      try { await run(wc, `window.__VenclaveVoice && window.__VenclaveVoice.answer(${JSON.stringify(request.id)}, ${JSON.stringify(text)}, ${JSON.stringify(error)});0`); } catch { return; }
+    }
+  };
+  const track = wc => { const ready = () => run(wc, script()).then(() => voiceLoop(wc)).catch(() => {}); tracked.set(wc, ready); wc.on('dom-ready', ready); wc.once('destroyed', () => tracked.delete(wc)); ready(); };
   const made = (_e, wc) => track(wc);
   app.on('web-contents-created', made);
   webContents.getAllWebContents().forEach(track);
@@ -232,4 +271,4 @@ function pages(ctx, turn, shown) {
   return { refresh: () => { const next = shown(); if (next === now) return; now = next; for (const wc of tracked.keys()) run(wc, script()); } };
 }
 
-module.exports = Object.assign(plugin, { keyIn, look, shortNames, callable, calledBy, senders, helpers, writeAgents });
+module.exports = Object.assign(plugin, { catchUp, keyIn, look, shortNames, callable, calledBy, senders, helpers, writeAgents });

@@ -1,12 +1,15 @@
 // Agents of other providers in a chat with Claude. The Agent tool starts one like any other. What would be its request to
-// Claude is answered here instead: by a second Claude Code that works for that provider and does the whole task.
+// Claude goes to that provider instead, and all else stays Claude Code's: tools, permissions, what the person sees.
+// A second Claude Code does the whole task where that can't be: for a model with little room, for what the person says to
+// one of ours alone, and should Claude Code ever stop to show its requests here.
 import type { EngineInterface, Register, TurnStepChunk } from 'claude-code'
 
-type Provider = { name: string; calls: string[]; model: string | null; models: string[]; env: Record<string, string>; args: string[] }
+type Provider = { name: string; calls: string[]; model: string | null; models: string[]; env: Record<string, string>; args: string[]; native?: boolean }
 type Line = { type: string; subtype?: string; session_id?: string; is_error?: boolean; result?: string; usage?: Record<string, number>; message?: { content: Block[] } }
 type Block = { type: string; text?: string; name?: string; input?: Record<string, unknown> }
 
 const MINE = 'providers:'
+const ASKS = '/v1/messages'
 const REMINDERS = /^\s*(?:<system-reminder>[\s\S]*?<\/system-reminder>\s*)+/
 const EARLIER = 60_000 // characters of the talk so far that a new second Claude Code is given
 const ROW = 9_000 // characters; a phone gets 10,000 of a row
@@ -14,7 +17,12 @@ const NONE = 'no model runs on this PC now. You can start one in ZLlama or Ollam
 const PICK = /^\s*model:\s*(\S+)\s*\n?/i
 const NOTHING = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
 
-const kinds = new Map<string, string>() // agent id: provider
+const kinds = new Map<string, string>() // agent id: provider, or nothing for one of Claude's
+const models = new Map<string, string>() // agent id: the model it works with
+const parents = new Map<string, string>() // agent id: the one of ours that started it
+const routed = new Map<string, Provider>() // model: whose it is
+let shown = false // whether Claude Code shows its requests here; the chat's own come before those of any agent
+const LOGIN = /^(authorization|x-api-key|cookie|proxy-authorization)$/i
 const chats = new Map<string, string>() // agent id: the chat of its second Claude Code, for a later message
 const BY_PERSON = ['composer', 'bridge', 'sdk', 'unclassified']
 let mode = 'default' // what the person chose for this chat; the second Claude Code gets the same
@@ -62,6 +70,32 @@ function task(said: { role: string; text: string }[], models: string[], known: b
   return { text: before ? `What was said before:\n\n${before}\n\nNow: ${text}` : text, picked }
 }
 
+/** Whether this is a request of Claude Code's own to a model. */
+const forModel = (origin: { plugin?: string }, url: string) => origin.plugin === 'engine' && url.includes(ASKS)
+
+/** The provider of an agent. What one of ours starts works for the same provider and with its model, so nothing of it is Claude's. */
+async function kindOf($: EngineInterface, agentId: string): Promise<string> {
+  const known = kinds.get(agentId)
+  if (known !== undefined) return known
+  const me = (await $.agent.list()).find(a => a.id === agentId)
+  if (!me) return ''
+  const own = me.type.startsWith(MINE)
+  const kind = own ? me.type.slice(MINE.length) : me.parentId ? await kindOf($, me.parentId) : ''
+  if (!own && kind) parents.set(agentId, me.parentId!)
+  kinds.set(agentId, kind)
+  return kind
+}
+
+/** The model an agent works with: the one its task names, that of the agent it helps, or its provider's main one. */
+async function modelOf($: EngineInterface, agentId: string, at: Provider, look: boolean): Promise<string> {
+  let model = look ? undefined : models.get(agentId)
+  if (!model) model = task(await talk($, agentId), at.models, true).picked ?? models.get(parents.get(agentId) ?? '') ?? at.model ?? undefined
+  if (!model) throw new Error(NONE)
+  models.set(agentId, model)
+  routed.set(model, at)
+  return model
+}
+
 /** What a tool was called with, in a few words. */
 function brief({ name, input = {} }: Block): string {
   const about = input.description ?? input.file_path ?? input.pattern ?? input.command ?? input.query ?? input.url ?? ''
@@ -92,23 +126,30 @@ export const register: Register = on => {
 
   on('agent.spawn', async ($, e, next) => {
     mode = e.permissionMode ?? 'default'
-    const started = await next(e)
-    if (e.subagentType.startsWith(MINE) && 'agentId' in started && started.agentId) kinds.set(started.agentId, e.subagentType.slice(MINE.length))
-    return started
+    return next(e)
   })
 
+  // Every request to a model comes by here. One for a model of ours goes to its provider, without Claude's login.
+  on('http.fetch', async ($, e, next) => {
+    if (!forModel(next.origin, e.url)) return next(e)
+    shown = true
+    if (!routed.size || typeof e.init?.body !== 'string') return next(e)
+    const at = routed.get(JSON.parse(e.init.body).model)
+    if (!at) return next(e)
+    const headers = Object.fromEntries(Object.entries(e.init.headers ?? {}).filter(([k]) => !LOGIN.test(k)))
+    headers.authorization = `Bearer ${at.env.ANTHROPIC_AUTH_TOKEN}`
+    return next({ ...e, url: at.env.ANTHROPIC_BASE_URL + e.url.slice(e.url.indexOf(ASKS)), init: { ...e.init, compress: undefined, headers } })
+  }).catch(($, e, next) => (forModel(next.origin, e.url) && routed.size && !next.called ? { deny: `This request could not be sent on: ${next.error}` } : next(e)))
+
   on('turn.step', async function* ($, e, next) {
-    let kind = e.agentId && kinds.get(e.agentId)
-    // The first step can come before the spawn was answered, and one from an earlier run of this chat is only on the list.
-    if (e.agentId && !kind) {
-      const type = (await $.agent.list()).find(a => a.id === e.agentId)?.type ?? ''
-      if (type.startsWith(MINE)) kinds.set(e.agentId, (kind = type.slice(MINE.length)))
-    }
+    const kind = e.agentId && (await kindOf($, e.agentId))
     if (!e.agentId || !kind) return yield* next(e)
 
     let said: string
     let usage = { ...NOTHING, model: kind }
     try {
+      const at = (await providers($))[kind]
+      if (at?.native && shown) return yield* next({ ...e, model: await modelOf($, e.agentId, at, e.index === 0) })
       const done = yield* work($, e.agentId, kind, e.effort)
       said = done.said
       usage = done.usage

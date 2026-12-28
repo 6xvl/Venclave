@@ -38,5 +38,13 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
   sessions.set('cold', chat({ query: null })); go('cold'); sessions.set('far', chat({ backend: { kind: 'ssh' } })); go('far'); go('gone'); sessions.set('breaks', chat({ breaks: true })); go('breaks'); await nap(30);
   assert.equal(said.cold, 'next'); assert.match(said.far, /on this PC/); assert.match(said.gone, /not open/); assert.equal(said.breaks, 'no');
   assert(!calls.some(c => c[0] === 'cold'));
+
+  // Chats that were there before the providers: only those on this PC with an engine that has no agents, when they are free.
+  const { catchUp } = require('../plugins/Providers');
+  sessions.clear(); calls.length = 0; const log = [];
+  for (const [id, more] of [['old', {}], ['busy', { isRunning: true }], ['new', { cliSessionId: 'n' }], ['cold', { query: null }], ['far', { backend: { kind: 'ssh' } }]]) sessions.set(id, chat({ sessionId: id, ...more }));
+  const stopAll = catchUp(app, c => c.cliSessionId === 'n', t => log.push(t)); await nap(20);
+  assert.deepEqual(calls.map(c => c[0]), ['old']); assert.equal(log.length, 1); stopAll(); sessions.get('busy').isRunning = false; await nap(1200); assert.equal(calls.length, 1);
+
   console.log('ok');
 })().catch(e => { console.error(e); process.exitCode = 1; });

@@ -81,20 +81,6 @@ var VenclaveThemes = (function () {
     return 'radial-gradient(circle at 25% 80%,' + c.accent + ' 0%,transparent 62%),radial-gradient(circle at 78% 18%,' + c.glow + ' 0%,transparent 60%),' + c.back;
   }
 
-  // Only fonts that are on this PC: a missing one leaves the width of the fallback as it is.
-  var measured = {};
-  // Which of the installed fonts have letters of one width.
-  var fixed = new Map();
-  function isFixed(name) {
-    if (!fixed.has(name)) {
-      var pen = document.createElement('canvas').getContext('2d');
-      pen.font = '40px "' + name.replace(/["\\]/g, '') + '",serif';
-      var w = pen.measureText('iiii').width;
-      fixed.set(name, w > 0 && Math.abs(w - pen.measureText('WWWW').width) < 0.5);
-    }
-    return fixed.get(name);
-  }
-
   // Claude keeps its mode in the page's storage and listens for changes there, as when another window changes it.
   var kept = Object.keys(localStorage).filter(function (k) { return /themeMode$/i.test(k); })[0];
   var MODE = kept || 'LSS-userThemeMode';
@@ -337,7 +323,7 @@ var VenclaveThemes = (function () {
       return box;
     }
     function fonts(key) {
-      var all = kit.fonts.filter(function (n) { return n[0] !== '@' && (key === 'font' || isFixed(n)); });
+      var all = kit.fonts.filter(function (f) { return f.name[0] !== '@' && (key === 'font' || f.fixed); }).map(function (f) { return f.name; });
       if (now[key] && all.indexOf(now[key]) < 0) all.push(now[key]);
       return [['', 'Default']].concat(all.map(function (n) { return [n, n]; }));
     }
