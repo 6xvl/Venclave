@@ -6,8 +6,8 @@ $project = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $here = Join-Path $project 'installer'
 $dist = Join-Path $here 'dist'
 
-go -C (Join-Path $project 'injector') build -o (Join-Path $project 'src\hook\VenclaveDoor.exe') .
-if ($LASTEXITCODE -ne 0) { throw 'injector build failed' }
+go -C (Join-Path $project 'launcher') build -o (Join-Path $project 'src\hook\VenclaveDoor.exe') .
+if ($LASTEXITCODE -ne 0) { throw 'launcher build failed' }
 
 if (Test-Path $dist) { Remove-Item -LiteralPath $dist -Recurse -Force }   # built again here, so nothing old is packed
 & (Join-Path $PSScriptRoot 'copy.ps1') -App (Join-Path $dist 'app') -Plugins (Join-Path $dist 'plugins') -Published

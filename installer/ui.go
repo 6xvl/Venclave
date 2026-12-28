@@ -119,17 +119,17 @@ func currentPage() page {
 		}
 		return page{note: "Install Node.js 22 or newer first.", primary: "Check again", onPrimary: check, bad: true}
 	case scrConfirm:
-		return page{note: "Remove Venclave? Your plugins stay.", primary: "Uninstall", onPrimary: startUninstall, link: "Cancel", onLink: func() { show(scrStart, moodNo) }}
+		return page{note: "Restore Claude's original files and remove Venclave? Your plugins stay.", primary: "Restore Claude", onPrimary: startUninstall, link: "Cancel", onLink: func() { show(scrStart, moodNo) }}
 	case scrDone:
 		return page{note: ui.doneNote, primary: "Done", onPrimary: closeWindow}
 	case scrFailed:
 		return page{note: ui.failure, primary: "Try again", onPrimary: ui.retry, link: "Close", onLink: closeWindow, bad: true}
 	}
 	if status.Error != "" {
-		return page{note: "Venclave needs repair", primary: "Repair", onPrimary: startRepair, link: "Uninstall", linkSound: "ask", onLink: func() { show(scrConfirm, moodAsk) }, bad: true}
+		return page{note: "Venclave needs repair", primary: "Repair", onPrimary: startRepair, link: "Restore Claude", linkSound: "ask", onLink: func() { show(scrConfirm, moodAsk) }, bad: true}
 	}
 	if status.Installed {
-		return page{note: "Plugins for Claude Desktop", primary: "Update", onPrimary: startInstall, link: "Uninstall", linkSound: "ask", onLink: func() { show(scrConfirm, moodAsk) }}
+		return page{note: "Plugins for Claude Desktop", primary: "Update", onPrimary: startInstall, link: "Restore Claude", linkSound: "ask", onLink: func() { show(scrConfirm, moodAsk) }}
 	}
 	return page{note: "Plugins for Claude Desktop", primary: "Install", onPrimary: startInstall}
 }
@@ -174,7 +174,7 @@ func startRepair() {
 }
 
 func startUninstall() {
-	run("Removing Venclave", "Venclave is removed. Restart Claude to finish.", moodPack, moodBye, "bye", startUninstall, uninstall)
+	run("Restoring Claude", "Claude is restored and Venclave is removed. Open Claude if it doesn't reopen.", moodPack, moodBye, "bye", startUninstall, uninstall)
 }
 
 func run(doing, done string, during, after mood, successSound string, retry func(), job func() error) {

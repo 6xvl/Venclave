@@ -70,7 +70,7 @@ func sendCommand(hookDir, command string, timeout time.Duration) (string, error)
 	return waitFile(res, timeout)
 }
 
-func inject(hookDir string, pid uint32) error {
+func start(hookDir string, pid uint32) error {
 	hook, err := filepath.Abs(hookDir)
 	if err != nil {
 		return err
@@ -184,12 +184,12 @@ func load(hookDir, dllPath string) error {
 
 func main() {
 	if len(os.Args) < 3 {
-		fail("usage: VenclaveDoor.exe inject <hookDir> <pid> | load <hookDir> <dll> | ping <hookDir> | unload <hookDir>")
+		fail("usage: VenclaveDoor.exe start <hookDir> <pid> | load <hookDir> <dll> | ping <hookDir> | unload <hookDir>")
 	}
 	cmd := os.Args[1]
 	hook := os.Args[2]
 	switch cmd {
-	case "inject":
+	case "start":
 		if len(os.Args) < 4 {
 			fail("missing pid")
 		}
@@ -197,7 +197,7 @@ func main() {
 		if err != nil {
 			fail("bad pid: %v", err)
 		}
-		if err := inject(hook, uint32(n)); err != nil {
+		if err := start(hook, uint32(n)); err != nil {
 			fail("%v", err)
 		}
 	case "load":

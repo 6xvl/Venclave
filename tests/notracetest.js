@@ -24,7 +24,9 @@ const cp = { execFile(node, [, , e, n], opts, done) {
 const page = Object.assign(new EventEmitter(), { getURL: () => 'https://claude.ai/x', isDestroyed: () => false,
   async executeJavaScript(js) { if (js.includes("('granted')")) opened.push('rum'); } });
 const app = new EventEmitter();
-const electron = { app, crashReporter, webContents: { getAllWebContents: () => [page] } };
+let fetchCalls = 0;
+const baseFetch = async () => { fetchCalls++; return { status: 200 }; };
+const electron = { app, crashReporter, webContents: { getAllWebContents: () => [page] }, net: { fetch: baseFetch } };
 const real = require('module').createRequire(__filename);
 process.mainModule.require = r => r === 'electron' ? electron : r === 'child_process' ? cp : real(r);
 process.getBuiltinModule = () => ({ url: () => 'ws://fake' });   // no real inspector
@@ -32,7 +34,6 @@ process.getBuiltinModule = () => ({ url: () => 'ws://fake' });   // no real insp
 const nap = () => new Promise(r => setTimeout(r, 100));
 const off = () => flags.essential && flags.nonessential && !upload && sentry === true && process.env.DISABLE_ERROR_REPORTING === '1';
 const givenBack = () => !flags.essential && !flags.nonessential && upload && sentry === false && process.env.DISABLE_ERROR_REPORTING === undefined;
-const gate = () => globalThis.__venclaveAllowDeviceCheck;
 
 (async () => {
   const src = fs.readFileSync(path.join(REPO, 'src/tools/plugin-host.js'), 'utf8');
@@ -41,24 +42,38 @@ const gate = () => globalThis.__venclaveAllowDeviceCheck;
   clearInterval(host._watchTimer);
   const stop = async () => { await host._end('NoTrace'); await nap(); };
   const tests = {
-    async 'off by default'() {
+    async 'enabled by default, with no extra setting'() {
       const s = host.status('NoTrace'); assert(s.started, s.error);
-      assert.equal(s.settings[0].value, false); assert.equal(gate(), false); assert(off());
+      assert.equal(s.settings.length, 0); assert(off()); assert.notEqual(electron.net.fetch, baseFetch);
     },
-    async 'changing the setting never opens telemetry'() {
-      opened.length = 0;
-      for (const v of [true, false, true]) { await host.setSetting('NoTrace', 'allowDeviceCheck', v); await nap(); assert.equal(gate(), v); }
-      await Promise.all([false, true].map(v => host.setSetting('NoTrace', 'allowDeviceCheck', v))); await nap();
-      assert.deepEqual(opened, []); assert(off()); assert.equal(gate(), true);
+    async 'privacy-sensitive requests are blocked while on'() {
+      fetchCalls = 0;
+      const blocked = await electron.net.fetch('https://claude.ai/device_check_token', { method: 'POST' });
+      assert.equal(blocked.status, 403); assert.equal(fetchCalls, 0);
+      const blockedObject = await electron.net.fetch(new URL('https://claude.ai/device_check_token?x=1'));
+      assert.equal(blockedObject.status, 403); assert.equal(fetchCalls, 0);
+      const allowed = await electron.net.fetch('https://example.com/ok');
+      assert.equal(allowed.status, 200); assert.equal(fetchCalls, 1);
     },
     async 'a normal stop gives everything back, also after restarts'() {
       opened.length = 0; await stop();
-      assert(givenBack()); assert.equal(gate(), undefined); assert(opened.includes('rum'));
+      assert(givenBack()); assert.equal(electron.net.fetch, baseFetch); assert(opened.includes('rum'));
+    },
+    async 'stop releases the block even when another wrapper is outside it'() {
+      await host.sync(); await nap();
+      const inner = electron.net.fetch;
+      const outer = (...args) => inner(...args);
+      electron.net.fetch = outer;
+      fetchCalls = 0;
+      await stop();
+      const result = await electron.net.fetch('https://claude.ai/device_check_token');
+      assert.equal(result.status, 200); assert.equal(fetchCalls, 1);
+      electron.net.fetch = baseFetch;
     },
     async 'a second start'() {
-      await host.sync(); assert(off()); assert.equal(gate(), true);
+      await host.sync(); assert(off()); assert.notEqual(electron.net.fetch, baseFetch);
       await host.entries.get('NoTrace').module.start(host._ctx(host.entries.get('NoTrace')));
-      await stop(); assert(givenBack()); assert.equal(gate(), undefined);
+      await stop(); assert(givenBack()); assert.equal(electron.net.fetch, baseFetch);
     },
     async 'a start during the give-back waits for it'() {
       await host.sync(); await host._end('NoTrace');
@@ -66,27 +81,6 @@ const gate = () => globalThis.__venclaveAllowDeviceCheck;
       await host.sync(); await nap();
       assert(off(), 'on after the start: ' + JSON.stringify({ flags, upload, sentry }));
       await stop(); assert(givenBack(), 'after the stop: ' + JSON.stringify({ flags, upload, sentry }));
-    },
-    async 'pages are revoked before the flag calls end, and a late start allows nothing'() {
-      const mod = require(path.join(NT, 'index.js'));
-      let revoked = false; const run = page.executeJavaScript;
-      page.executeJavaScript = async js => { if (js.includes('not-granted')) revoked = true; };
-      const g = { open: true, settings: { get: () => true } }, ctx = { electron, root: base, nodePath: 'node', log() {}, gate: g };
-      const starting = mod.start(ctx);
-      await new Promise(r => setTimeout(r, 5)); const early = revoked;
-      g.open = false; await starting; page.executeJavaScript = run;
-      const late = gate(); await mod.stop(ctx); await nap();
-      assert(early, 'page not revoked yet'); assert.equal(late, undefined);
-    },
-    async 'a start that throws leaves the device check shut'() {
-      const fresh = () => { delete require.cache[path.join(NT, 'index.js')]; return require(path.join(NT, 'index.js')); };
-      const ctx = { electron, root: base, nodePath: 'node', log() {}, gate: { settings: { get: () => true } } };
-      const on = app.on; app.on = () => { throw new Error('boom'); };
-      await assert.rejects(fresh().start(ctx), /boom/); app.on = on;
-      assert.equal(gate(), undefined);
-      // The next start still knows what to give back.
-      const next = fresh(); await next.start(ctx); await next.stop(ctx); await nap();
-      assert(givenBack()); assert.equal(gate(), undefined);
     },
   };
   let failed = 0;

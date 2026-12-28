@@ -32,9 +32,37 @@ function callCfgFlags(cp, root, node, e, n) {
   });
 }
 
-function putBackAllow(st) {
-  if (st.allowPrev === undefined) delete globalThis.__venclaveAllowDeviceCheck;
-  else globalThis.__venclaveAllowDeviceCheck = st.allowPrev;
+function blockPrivacyRequests(ctx) {
+  const net = ctx.electron && ctx.electron.net;
+  if (!net || typeof net.fetch !== 'function') return null;
+  const original = net.fetch;
+  let blocking = true;
+  const wrapped = function fetch(input, init) {
+    if (blocking) {
+      const url = typeof input === 'string' ? input
+        : (input && (input.url || input.href)) || String(input || '');
+      if (/device[_-]?check/i.test(url)) {
+        try {
+          if (typeof globalThis.__venclaveNetworkLog === 'function') {
+            globalThis.__venclaveNetworkLog({ method: String((init && init.method) || (input && input.method) || 'POST').toUpperCase(), url, status: 403, blocked: true });
+          }
+        } catch (e) {}
+        if (typeof Response === 'function') return Promise.resolve(new Response('', { status: 403, statusText: 'Blocked' }));
+        return Promise.reject(new Error('Venclave: request blocked'));
+      }
+    }
+    return original.apply(this, arguments);
+  };
+  try {
+    net.fetch = wrapped;
+    if (net.fetch !== wrapped) return null;
+  } catch (e) {
+    return null;
+  }
+  return () => {
+    blocking = false;
+    try { if (net.fetch === wrapped) net.fetch = original; } catch (e) {}
+  };
 }
 
 async function giveBack(ctx, st) {
@@ -48,7 +76,7 @@ async function giveBack(ctx, st) {
   }
   st.cfgApplied = false;
 
-  putBackAllow(st);
+  if (st.blockRestore) { st.blockRestore(); st.blockRestore = null; }
 
   for (const wc of electron.webContents.getAllWebContents()) {
     const js = `(function(){try{var r=window.DD_RUM;if(r&&typeof r.setTrackingConsent==='function'){r.setTrackingConsent('granted');}return true;}catch(e){return false;}})()`;
@@ -73,11 +101,8 @@ async function giveBack(ctx, st) {
 
 module.exports = definePlugin({
   name: 'NoTrace',
-  description: 'Turns off Claude telemetry at app level: consent flags, Sentry egress, crash upload, RUM consent and Claude Code child env. Allow device check lets AntiCheck run the device check while the telemetry flags stay off; when the check runs, it sends Anthropic a request, with your device id if Claude has one.',
+  description: 'Turns off Claude telemetry at app level: consent flags, Sentry egress, crash upload, RUM consent, Claude Code child env, and privacy-sensitive requests.',
   defaultEnabled: true,
-  settings: {
-    allowDeviceCheck: { type: 'switch', label: 'Allow device check', default: false },
-  },
   async start(ctx) {
     if (active) return;
     // A give-back under way ends first, or what it has not restored yet would be saved as the original.
@@ -85,7 +110,6 @@ module.exports = definePlugin({
     const cp = process.mainModule.require('child_process');
     const electron = ctx.electron;
     const { app, webContents, crashReporter } = electron;
-    const allowDeviceCheck = ctx.gate.settings.get('allowDeviceCheck') === true;
     // st lives on globalThis until everything is given back, so a restart keeps what was there before the first start.
     const st = globalThis.__venclaveNoTrace || (globalThis.__venclaveNoTrace = {
       cfgPrev: undefined,
@@ -94,11 +118,10 @@ module.exports = definePlugin({
       sentryPrev: undefined,
       crashPrev: undefined,
       envPrev: null,
-      allowPrev: globalThis.__venclaveAllowDeviceCheck,
     });
     clearTimeout(st.giveBack);
-    putBackAllow(st);
-    Object.assign(st, { allowDeviceCheck, cfgNow: null, wcs: new Map(), onWcCreated: null, rumTimer: null });
+    Object.assign(st, { cfgNow: null, wcs: new Map(), onWcCreated: null, rumTimer: null });
+    if (!st.blockRestore) st.blockRestore = blockPrivacyRequests(ctx);
 
     const inject = (wc, consent) => {
       const js = `(function(){try{var r=window.DD_RUM;if(r&&typeof r.setTrackingConsent==='function'){r.setTrackingConsent(${JSON.stringify(consent)});return true;}return false;}catch(e){return false;}})()`;
@@ -157,9 +180,7 @@ module.exports = definePlugin({
       ctx.log('cfgflags enable failed: ' + e.message);
     }
 
-    ctx.log('enabled' + (allowDeviceCheck ? ' (device check allowed)' : ''));
-    // The host closes the gate of a start that ran past its time limit.
-    if (ctx.gate.open !== false) globalThis.__venclaveAllowDeviceCheck = allowDeviceCheck;
+    ctx.log(st.blockRestore ? 'enabled; privacy requests blocked' : 'enabled; privacy request block unavailable');
   },
   async stop(ctx) {
     if (!active) return;
@@ -181,8 +202,7 @@ module.exports = definePlugin({
       sentryEgressOff: globalThis.__sentryEgressClientOff === true,
       crashUpload,
       env,
-      allowDeviceCheck: active ? active.allowDeviceCheck === true : null,
-      deviceCheckGateOpen: globalThis.__venclaveAllowDeviceCheck === true,
+      privacyRequestsBlocked: !!active && !!active.blockRestore,
       telemetryFlags: active && active.cfgApplied ? active.cfgNow : null,
       pagesTracked: active ? active.wcs.size : 0,
     };

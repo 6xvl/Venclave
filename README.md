@@ -61,7 +61,7 @@ Open Venclave in Claude's sidebar and switch it on. [docs/PLUGINS.md](docs/PLUGI
 | `examples/` | a small plugin to copy, per language |
 | `src/tools/plugin-host.js` | runs inside Claude: finds, starts, stops and reloads plugins |
 | `src/tools/languages/` | one file per language, and `gate.js`, which everything a plugin does goes through |
-| `injector/`, `src/hook/`, `src/door.js`, `src/tools/t.js` | developer utilities for inspecting the local Claude window; the installer does not use them |
+| `launcher/`, `src/hook/`, `src/door.js`, `src/tools/t.js` | developer utilities for inspecting the local Claude window; the installer does not use them |
 | `installer/` | the installer's window and the moving logo |
 | `docs/` | how to write plugins, and plans |
 | `tests/`, `scripts/` | checks, and the two commands below |

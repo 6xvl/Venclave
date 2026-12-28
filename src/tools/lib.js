@@ -30,18 +30,18 @@ async function inspectorUp() {
   catch { return false; }
 }
 
-// Inject the native door and open the inspector on :9231 if it isn't already listening.
+// Start the native door and open the inspector on :9231 if it isn't already listening.
 // log(msg) sink lets the caller route to a file (loader) or stdout (t.js). Throws on failure.
 async function ensureInspector(log = () => {}, pid = mainPid()) {
   if (await inspectorUp()) return 'already up';
   if (!pid) throw new Error('no Claude main process found');
-  let injected = false;
-  for (let i = 0; i < 10 && !injected; i++) {   // the door needs the app window; early in startup it isn't there yet
-    try { const out = run(NATIVE, ['inject', HOOK, String(pid)], 40000); log('door: ' + out.split('\n')[0]); injected = out.includes('OK'); }
-    catch (e) { log(`inject try ${i + 1}: ${String(e.message).split('\n')[0]}`); }
-    if (!injected) await sleep(5000);
+  let started = false;
+  for (let i = 0; i < 10 && !started; i++) {   // the door needs the app window; early in startup it isn't there yet
+    try { const out = run(NATIVE, ['start', HOOK, String(pid)], 40000); log('door: ' + out.split('\n')[0]); started = out.includes('OK'); }
+    catch (e) { log(`start try ${i + 1}: ${String(e.message).split('\n')[0]}`); }
+    if (!started) await sleep(5000);
   }
-  if (!injected) throw new Error('native door never answered');
+  if (!started) throw new Error('native door never answered');
   log('inspector: ' + run(NATIVE, ['load', HOOK, INSPECTOR_DLL], 30000));
   for (let i = 0; i < 120 && !(await inspectorUp()); i++) await sleep(1000);
   if (!(await inspectorUp())) throw new Error('inspector did not open within 120 s');
