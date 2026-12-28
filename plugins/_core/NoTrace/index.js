@@ -1,4 +1,6 @@
 const { definePlugin } = require('../../_api');
+const { find } = require('./settings');
+const { block, page } = require('./block');
 
 let active = null;
 
@@ -7,79 +9,38 @@ let active = null;
 const ENV = {
   DISABLE_ERROR_REPORTING: '1',
 };
-function callCfgFlags(cp, root, node, e, n) {
-  const cfgflags = root + '\\tools\\cfgflags.js';
-  let opened = false;
-  try {
-    const insp = process.getBuiltinModule('inspector');
-    if (!insp.url()) { insp.open(9231, '127.0.0.1', false); opened = true; }
-  } catch (e) {}
-  const close = () => {
-    if (!opened) return;
-    try { process.getBuiltinModule('inspector').close(); } catch (e) {}
-  };
-  return new Promise((resolve, reject) => {
-    const start = () => {
-      cp.execFile(node, [cfgflags, 'set', String(e), String(n)], { timeout: 20000, windowsHide: true, encoding: 'utf8' },
-        (err, stdout, stderr) => {
-          close();
-          if (err) return reject(new Error((stderr || err.message || String(err)).trim()));
-          try { resolve(JSON.parse(String(stdout).trim())); }
-          catch (e) { reject(new Error('cfgflags output: ' + stdout)); }
-        });
-    };
-    if (opened) setTimeout(start, 80); else start();
-  });
-}
+// Claude loads its code while plugins start, so the settings are looked for again for a while before it counts as failed.
+const TRIES = 15;
 
-function blockPrivacyRequests(ctx) {
-  const net = ctx.electron && ctx.electron.net;
-  if (!net || typeof net.fetch !== 'function') return null;
-  const original = net.fetch;
-  let blocking = true;
-  const wrapped = function fetch(input, init) {
-    if (blocking) {
-      const url = typeof input === 'string' ? input
-        : (input && (input.url || input.href)) || String(input || '');
-      if (/device[_-]?check/i.test(url)) {
-        try {
-          if (typeof globalThis.__venclaveNetworkLog === 'function') {
-            globalThis.__venclaveNetworkLog({ method: String((init && init.method) || (input && input.method) || 'POST').toUpperCase(), url, status: 403, blocked: true });
-          }
-        } catch (e) {}
-        if (typeof Response === 'function') return Promise.resolve(new Response('', { status: 403, statusText: 'Blocked' }));
-        return Promise.reject(new Error('Venclave: request blocked'));
-      }
-    }
-    return original.apply(this, arguments);
-  };
+async function errorReportsOff(ctx, st) {
+  if (st.finding || !st.tries) return;
+  st.finding = true;
   try {
-    net.fetch = wrapped;
-    if (net.fetch !== wrapped) return null;
+    st.settings = st.settings || await find(process.mainModule.require('module')._cache);
+    if (active !== st) return;
+    // Claude builds its settings anew at times, so the timer runs this again.
+    const { telemetry } = st.settings();
+    if (telemetry.disableEssential) return;
+    telemetry.disableEssential = true;
+    st.changed = telemetry;
   } catch (e) {
-    return null;
-  }
-  return () => {
-    blocking = false;
-    try { if (net.fetch === wrapped) net.fetch = original; } catch (e) {}
-  };
+    if (--st.tries || active !== st) return;
+    const failed = "Claude's error reports may still be on. Their setting could not be changed: " + e.message;
+    plugin.warning = [plugin.warning, failed].filter(Boolean).join(' ');
+    ctx.log(failed);
+  } finally { st.finding = false; }
 }
 
 async function giveBack(ctx, st) {
-  const cp = process.mainModule.require('child_process');
   const electron = ctx.electron;
   const { crashReporter } = electron;
 
-  if (st.cfgApplied && st.cfgPrev) {
-    try { await callCfgFlags(cp, ctx.root, ctx.nodePath, st.cfgPrev.essential === true, st.cfgPrev.nonessential === true); }
-    catch (e) { ctx.log('cfgflags restore failed: ' + e.message); }
-  }
-  st.cfgApplied = false;
+  if (st.changed) { st.changed.disableEssential = false; st.changed = null; }
 
   if (st.blockRestore) { st.blockRestore(); st.blockRestore = null; }
 
   for (const wc of electron.webContents.getAllWebContents()) {
-    const js = `(function(){try{var r=window.DD_RUM;if(r&&typeof r.setTrackingConsent==='function'){r.setTrackingConsent('granted');}return true;}catch(e){return false;}})()`;
+    const js = `(function(){try{var r=window.DD_RUM;if(r&&typeof r.setTrackingConsent==='function'){r.setTrackingConsent('granted');}return true;}catch(e){return false;}})();${page(false)}`;
     try { if (!wc.isDestroyed()) { const p = wc.executeJavaScript(js, true); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
   }
   if (st.sentrySet) {
@@ -99,32 +60,31 @@ async function giveBack(ctx, st) {
   ctx.log('disabled');
 }
 
-module.exports = definePlugin({
+const plugin = module.exports = definePlugin({
   name: 'NoTrace',
-  description: 'Turns off Claude telemetry at app level: consent flags, Sentry egress, crash upload, RUM consent, Claude Code child env, and privacy-sensitive requests. While NoTrace is on, Claude\'s device check is always blocked.',
+  description: 'Turns off Claude telemetry at app level: error reports, usage data, Sentry egress, crash upload, RUM consent, Claude Code child env, and privacy-sensitive requests. While NoTrace is on, Claude\'s device check is always blocked. Claude Code\'s own usage data is not stopped, because Remote Control needs it.',
   defaultEnabled: true,
   async start(ctx) {
     if (active) return;
     // A give-back under way ends first, or what it has not restored yet would be saved as the original.
     await globalThis.__venclaveNoTrace?.giving;
-    const cp = process.mainModule.require('child_process');
     const electron = ctx.electron;
     const { app, webContents, crashReporter } = electron;
     // st lives on globalThis until everything is given back, so a restart keeps what was there before the first start.
     const st = globalThis.__venclaveNoTrace || (globalThis.__venclaveNoTrace = {
-      cfgPrev: undefined,
-      cfgApplied: false,
       sentrySet: false,
       sentryPrev: undefined,
       crashPrev: undefined,
       envPrev: null,
     });
     clearTimeout(st.giveBack);
-    Object.assign(st, { cfgNow: null, wcs: new Map(), onWcCreated: null, rumTimer: null });
-    if (!st.blockRestore) st.blockRestore = blockPrivacyRequests(ctx);
+    Object.assign(st, { tries: TRIES, finding: false, wcs: new Map(), onWcCreated: null, rumTimer: null });
+    if (st.blockRestore) st.blockRestore();   // an older version of this plugin may have put it there
+    st.blockRestore = block(electron.net);
+    plugin.warning = st.blockRestore ? null : 'Could not block Claude\'s usage data and device check.';
 
     const inject = (wc, consent) => {
-      const js = `(function(){try{var r=window.DD_RUM;if(r&&typeof r.setTrackingConsent==='function'){r.setTrackingConsent(${JSON.stringify(consent)});return true;}return false;}catch(e){return false;}})()`;
+      const js = `(function(){try{var r=window.DD_RUM;if(r&&typeof r.setTrackingConsent==='function'){r.setTrackingConsent(${JSON.stringify(consent)});return true;}return false;}catch(e){return false;}})();${page(true)}`;
       try { if (!wc.isDestroyed()) { const p = wc.executeJavaScript(js, true); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
     };
     const execAll = consent => {
@@ -167,18 +127,13 @@ module.exports = definePlugin({
     app.on('web-contents-created', st.onWcCreated);
     for (const wc of webContents.getAllWebContents()) trackWc(wc);
     st.rumTimer = setInterval(() => {
-      if (active === st) for (const wc of webContents.getAllWebContents()) inject(wc, 'not-granted');
+      if (active !== st) return;
+      execAll('not-granted');
+      errorReportsOff(ctx, st);
     }, 2000);
     if (st.rumTimer.unref) st.rumTimer.unref();
     execAll('not-granted');
-    try {
-      const was = await callCfgFlags(cp, ctx.root, ctx.nodePath, true, true);
-      st.cfgPrev = st.cfgPrev || was;
-      st.cfgNow = { essential: true, nonessential: true };
-      st.cfgApplied = true;
-    } catch (e) {
-      ctx.log('cfgflags enable failed: ' + e.message);
-    }
+    await errorReportsOff(ctx, st);
 
     ctx.log(st.blockRestore ? 'enabled; privacy requests blocked' : 'enabled; privacy request block unavailable');
   },
@@ -203,7 +158,7 @@ module.exports = definePlugin({
       crashUpload,
       env,
       privacyRequestsBlocked: !!active && !!active.blockRestore,
-      telemetryFlags: active && active.cfgApplied ? active.cfgNow : null,
+      errorReportsOff: !!active && !!active.changed && active.changed.disableEssential === true,
       pagesTracked: active ? active.wcs.size : 0,
     };
   },

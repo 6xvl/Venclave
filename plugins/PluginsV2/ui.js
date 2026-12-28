@@ -168,7 +168,7 @@
   function shownName(p) { return p.name === SELF ? TITLE : p.name; }
 
   function stateText(p) {
-    if (p.error) return p.error;
+    if (p.error || p.warning) return p.error || p.warning;
     if (p.isNew) return 'Off until you turn it on';
     if (p.name === SELF) return 'This panel, always on';
     if (p.core) return 'Built in, always on';
@@ -201,7 +201,7 @@
     if (open[p.name] && p.settings && p.settings.length) c.appendChild(settingsForm(p, wait, send));
 
     var foot = el('div', 'v-foot');
-    foot.appendChild(el('div', 'v-state' + (p.error && !wait ? ' v-bad' : ''), wait ? wait.text : stateText(p)));
+    foot.appendChild(el('div', 'v-state' + ((p.error || p.warning) && !wait ? ' v-bad' : ''), wait ? wait.text : stateText(p)));
     if (p.language) foot.appendChild(el('div', 'v-lang', p.language));
     if (p.settings && p.settings.length) {
       var gear = iconButton('gear', 'Settings of ' + name, function () { open[p.name] = !open[p.name]; react('blink'); draw(); });

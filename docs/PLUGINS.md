@@ -132,6 +132,8 @@ module.exports = {
 };
 ```
 
+A plugin that runs but can't do all of its job sets `module.exports.warning` to a sentence, which is shown on its card.
+
 `ctx` also has `electron`, `app`, `webContents`, `pluginDir`, `userDir`, `nodePath`, `root` and `log`.
 
 ## Blood
