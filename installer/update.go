@@ -16,7 +16,7 @@ import (
 
 // venclaveVersion is the single source of truth for this build's version. build.ps1 stamps the
 // same number into venclave.rc.
-const venclaveVersion = "0.1.8"
+const venclaveVersion = "0.1.9"
 
 const (
 	updateRepo    = "6xvl/Venclave"
