@@ -1,0 +1,4 @@
+{
+  "description": "Gives Claude a skill for code changes: find the cause, change little, check once, review where it could hurt. Works in chats opened after you turn it on.",
+  "defaultEnabled": false
+}

@@ -33,6 +33,30 @@ If Claude updates, open the installer again to reapply Venclave. Uninstall resto
 plugins stay. This project is not affiliated with Anthropic, Claude, or Claude Code.
 
 
+## Add another AI
+
+Open Venclave in Claude's sidebar, then **Providers** and **Add provider**. Pick OpenAI, OpenRouter, Gemini, Grok, Groq,
+Mistral or your own service, and paste the key you got there. The test costs nothing. Using the service costs money, and
+what you write in a chat with it goes to that service.
+
+**Claude can prepare it for you.** Say: "Add Groq to Venclave, as its README says." For Claude:
+
+1. Write `%APPDATA%\Venclave\data\ProviderList\<id>.json`, if it isn't there yet. The id is `openai`, `openrouter`, `gemini`, `grok`,
+   `groq` or `mistral`, and the file is `{ "service": "groq" }` with that id. For another service choose an id of small
+   letters and write `{ "name": "My server", "url": "https://example.com/v1" }`.
+2. Never ask for the key in the chat and never write it to a file. Tell the user to open the new row under **Providers**, paste the
+   key there and switch it on.
+
+**Use it as a subagent.** In a new chat say "let Groq review this", or start a message with `@groq` to ask only that one. Its
+**Main model** in the Providers tab is the one that answers. With SmartRouter on, Claude may pick it by itself once you
+give it a **Share of side jobs** above 0.
+
+## Optional: a way of working for your Claude
+
+Turn on **MomusLite** in Venclave and open a new chat. Claude then has a skill for code changes: find the cause, change
+little, check once, review where it could hurt. It decides itself when it fits, or you say "use momus". It is off until
+you turn it on. Turn it off and new chats start without it. [Read the skill](plugins/MomusLite/addon/skills/momus-lite/SKILL.md).
+
 ## Write a plugin
 
 Make a folder in `%APPDATA%\Venclave\plugins` with one `index` file. This is a whole plugin, `index.lua`:
