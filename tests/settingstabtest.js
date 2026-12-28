@@ -37,6 +37,13 @@ const ours = async () => { await page.click(ENTRY); await until('our page', () =
 const both = async (name, why) => { assert.equal(await current(), name, why); assert.equal(await claudes(), name !== 'Venclave', why); assert.equal(await count(TAB), name === 'Venclave' ? 1 : 0, why); };
 
 const tests = {
+  async 'loaded anew together with Updates it is there, and says what Updates tells it later'() {
+    const { status: says } = module_; let stopping = true;
+    module_.status = () => { if (stopping) throw new Error('Updates is not running'); return says(); };
+    try { await on('dark', async () => { stopping = false; tell({}); await opened(); await ours(); await until('the version', async () => (await text(TAB)).includes('0.1.6')); }); }
+    finally { module_.status = says; }
+  },
+
   async 'the entry is one more row, and Claude\'s own stay as they are'() {
     await on('dark', async () => {
       const own = `[...document.querySelectorAll('nav li:not(:has(${ENTRY}))')].map(e=>e.outerHTML).join()`;
