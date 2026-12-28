@@ -274,6 +274,8 @@ with a line for each family of models and its versions, newest first. A chat kee
   is one like any agent of Claude's: its steps, tools and permissions are Claude Code's own, and you see it work. Only its requests
   to the model go elsewhere: `agents-plugin/hooks/agents.ts` sends them to the router, without Claude's login. That is the one
   place for it (`http.fetch`), and it goes by the name of the model.
+  With `tools` in the provider's file its agent gets only those, and not your CLAUDE.md, MCP servers or skills: everything a chat
+  has is sent along with each request. Codex has it, so put rules that matter in its task. Take `tools` out to give it all again.
 - **Where that can't be**, a second Claude Code does the whole task, in the same folder and permission mode: for a model on this PC,
   for `@` messages, which Claude mustn't see, and should Claude Code ever stop to show its requests there. It can't ask you
   anything: what the mode doesn't allow is refused. It has Claude Code's tools and your own MCP servers, but not those the app adds.

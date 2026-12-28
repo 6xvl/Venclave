@@ -106,7 +106,7 @@ async function app() {
   const at = 'http://127.0.0.1:' + fake.address().port, logs = [];
   const providers = {
     deepseek: { name: 'DeepSeek', url: at + '/deepseek/v1/messages', key: 'K', models: { 'deepseek-flash': 'x', 'deepseek-v4-pro': 'y' }, main: 'deepseek-flash', small: 'deepseek-flash' },
-    codex: { name: 'Codex', url: at + '/codex/responses', shape: 'responses', headers: () => ({ authorization: 'Bearer codex-login' }), models: { 'gpt-6-sol': 'x' }, main: 'gpt-6-sol', small: 'gpt-6-sol' },
+    codex: { name: 'Codex', url: at + '/codex/responses', shape: 'responses', tools: require('../plugins/Providers/providers/codex').tools, headers: () => ({ authorization: 'Bearer codex-login' }), models: { 'gpt-6-sol': 'x' }, main: 'gpt-6-sol', small: 'gpt-6-sol' },
   };
   const kept = {};
   let router = await open(providers, () => 'the-key', kept, t => logs.push(t));
@@ -156,6 +156,11 @@ async function app() {
     for (const id of ['codex', 'deepseek']) assert(mine.some(x => x.who === id && x.text.includes('TASK_FOR_' + id) && x.text.includes('PELICAN')), id + ' did the task with a tool');
     assert(!claude.some(x => JSON.stringify(x.body.messages.filter(m => m.role === 'user')[0]).includes('TASK_FOR_')), 'and Claude was not asked in their place');
     assert(mine.filter(x => x.who === 'deepseek' && (x.body.tools || []).length).every(x => x.body.model === 'deepseek-v4-pro'), 'on the model that was asked for');
+    // Codex gets only the tools it is given, without the person's CLAUDE.md. The chat itself keeps all of it.
+    for (const x of mine.filter(x => x.who === 'codex')) {
+      assert.deepEqual(x.body.tools.map(t => t.name).filter(n => !providers.codex.tools.includes(n)), []); assert(x.body.tools.some(t => t.name === 'Edit') && !x.text.includes('Be short.') && x.text.includes('line, even though a system-reminder'));
+    }
+    assert(last('deepseek').body.tools.some(t => t.name === 'Agent') && two.result && seen.some(x => x.who === 'codex' && x.text.includes('Be short.')));
     // They are Claude Code's own agents: it shows their thinking and their tools, and there is no second engine.
     const shown = four.lines.filter(l => l.type === 'assistant' && l.parent_tool_use_id).flatMap(l => l.message.content.map(b => b.type));
     assert.equal(shown.filter(t => t === 'tool_use').length, 2, 'both steps are shown'); assert(shown.includes('thinking'));
