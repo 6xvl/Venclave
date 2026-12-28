@@ -1,8 +1,8 @@
 ﻿1 ICON "../assets/venclave.ico"
 1 24 "venclave.manifest"
 1 VERSIONINFO
-FILEVERSION 0,1,6,0
-PRODUCTVERSION 0,1,6,0
+FILEVERSION 0,1,7,0
+PRODUCTVERSION 0,1,7,0
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
@@ -10,8 +10,8 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "Venclave Setup"
       VALUE "ProductName", "Venclave"
-      VALUE "FileVersion", "0.1.6"
-      VALUE "ProductVersion", "0.1.6"
+      VALUE "FileVersion", "0.1.7"
+      VALUE "ProductVersion", "0.1.7"
       VALUE "OriginalFilename", "VenclaveInstaller.exe"
     END
   END
