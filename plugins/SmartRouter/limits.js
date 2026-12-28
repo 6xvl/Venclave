@@ -1,4 +1,5 @@
 const { spawn, execFile } = require('node:child_process');
+const { loadedModule, unloadedModule } = require('../Providers/app');
 
 const ids = { claude: ['Claude', 'subscription'], codex: ['Codex', 'subscription'], local: ['Qwen', 'free'], deepseek: ['DeepSeek', 'money'] };
 const percent = x => typeof x === 'number' && Number.isFinite(x) && x >= 0;
@@ -8,15 +9,11 @@ function windowOf(label, used, reset) {
   return [{ label, used: Math.min(100, used), resets: Number.isFinite(ms) && Math.abs(ms) <= 8.64e15 ? new Date(ms).toISOString() : null }];
 }
 
-async function claude(modules) {
-  let reader;
-  for (const module of Object.values(modules)) {
-    try {
-      const api = module.exports;
-      if (typeof api?.readPlanUsage === 'function' && typeof api.readGatewayUsage !== 'function') { reader = api; break; }
-    } catch {}
-  }
-  const read = await reader?.readPlanUsage();
+const readsPlan = api => typeof api?.readPlanUsage === 'function' && typeof api.readGatewayUsage !== 'function';
+const unloadedPlan = (modules, load) => unloadedModule(modules, load, readsPlan, text => text.includes('exports.readPlanUsage=') && !text.includes('exports.readGatewayUsage='));
+
+async function claude(modules, find) {
+  const read = await (loadedModule(modules, readsPlan) ?? await find?.())?.readPlanUsage();
   const rates = read?.kind === 'ok' && read.usage?.rate_limits;
   if (!rates) return [];
   const row = (label, entry) => windowOf(label, entry?.utilization, entry?.resets_at);
@@ -178,4 +175,4 @@ function reader(sources, timeout = 3500) {
   }
   return (fresh = false) => Promise.all(Object.entries(sources).map(([id, source]) => one(id, source, fresh && ids[id][1] !== 'free')));
 }
-module.exports = { wallet, reader, claude, codex, codexWindows, codexLimits, loaded, gpu, gpuReady };
+module.exports = { wallet, reader, claude, unloadedPlan, codex, codexWindows, codexLimits, loaded, gpu, gpuReady };

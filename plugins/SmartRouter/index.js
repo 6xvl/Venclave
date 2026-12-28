@@ -4,7 +4,7 @@ const http = require('node:http');
 const { randomBytes } = require('node:crypto');
 const { definePlugin } = require('../_api');
 const { choose, sizes, jobs, defaults } = require('./choose');
-const { wallet, reader, claude, codex, codexLimits, loaded, gpu, gpuReady } = require('./limits');
+const { wallet, reader, claude, unloadedPlan, codex, codexLimits, loaded, gpu, gpuReady } = require('./limits');
 
 const { attach, inventory } = require('./engine');
 
@@ -21,11 +21,12 @@ function providersEnabled(userDir) {
   catch { return false; }
 }
 
-function sources(modules, providers, home) {
+function sources(modules, providers, home, load) {
   const has = id => providers().find(p => p.id === id);
+  let search;   // one search, also when it takes longer than an answer may
   return {
     claude: async () => {
-      const windows = await claude(modules);
+      const windows = await claude(modules, () => search ??= unloadedPlan(modules, load).finally(() => { search = null; }));
       return { windows, ready: windows.some(w => w.label === '5-hour limit' || w.label === 'Weekly · all models'), why: windows.length ? 'desktop plan' : 'unknown' };
     },
     codex: async signal => {
@@ -74,7 +75,7 @@ module.exports = Object.assign(definePlugin({
     const providers = () => inventory(home).filter(p => p.id !== 'deepseek' || providersEnabled(ctx.userDir));
     const app = process.mainModule;
     const modules = ctx.modules || app?.require('module')._cache || {};
-    const read = reader(sources(modules, providers, home));
+    const read = reader(sources(modules, providers, home, file => app.require(file)));
     const token = randomBytes(32).toString('hex');
     const server = state.server = http.createServer(async (req, res) => {
       if (req.method !== 'POST' || req.headers.authorization !== `Bearer ${token}`) { res.writeHead(404).end(); return; }
@@ -103,4 +104,4 @@ module.exports = Object.assign(definePlugin({
     state?.server?.close();
     state?.server?.closeAllConnections();
   },
-}), { advise });
+}), { advise, sources });

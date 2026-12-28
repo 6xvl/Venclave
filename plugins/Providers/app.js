@@ -58,18 +58,23 @@ function modelOf(args) {
   return at >= 0 ? args[at + 1] : (args.find(a => String(a).startsWith('--model=')) || '').slice(8);
 }
 
-// The module the app asks for a chat's name. It is loaded when first needed, so its file is looked for beside the others.
-async function titleModule(modules, load) {
-  const names = m => { try { return m && typeof m.generateTitle === 'function' && typeof m.generateTitleAndBranch === 'function' ? m : null; } catch (e) { return null; } };
-  for (const m of Object.values(modules)) { let made; try { made = names(m.exports); } catch (e) {} if (made) return made; }
+// The app loads some modules when first needed. One that is not loaded yet is looked for beside the others.
+const loadedModule = (modules, is) => { for (const m of Object.values(modules)) { try { if (is(m.exports)) return m.exports; } catch (e) {} } return null; };
+async function unloadedModule(modules, load, is, written) {
   const beside = Object.keys(modules).find(f => /[\\/]index\.chunk-[^\\/]*\.js$/.test(f));
   if (!beside) return null;
   const folder = path.dirname(beside);
   for (const f of await fs.promises.readdir(folder)) {
     if (!/^index\.chunk-.*\.js$/.test(f)) continue;
-    try { if ((await fs.promises.readFile(path.join(folder, f), 'utf8')).includes('exports.generateTitleAndBranch=')) return names(load(path.join(folder, f))); } catch (e) {}
+    try { if (written(await fs.promises.readFile(path.join(folder, f), 'utf8'))) { const made = load(path.join(folder, f)); return is(made) ? made : null; } } catch (e) {}
   }
   return null;
+}
+
+// The module the app asks for a chat's name.
+async function titleModule(modules, load) {
+  const names = m => typeof m.generateTitle === 'function' && typeof m.generateTitleAndBranch === 'function';
+  return loadedModule(modules, names) || unloadedModule(modules, load, names, text => text.includes('exports.generateTitleAndBranch='));
 }
 
 // A message for one of ours can be the first of a chat, and the app gives that one to Claude to name the chat after: with the
@@ -125,4 +130,4 @@ function engines({ childProcess, ports = [], native }, providerOf, envOf, guide)
 // For a second engine that a chat with Claude starts for one of its agents: the login it would inherit is blanked.
 const agentEnv = env => ({ CLAUDE_CODE_OAUTH_TOKEN: '', ANTHROPIC_API_KEY: '', ...OTHERS, ...env });
 
-module.exports = { manager, chats, mostUsed, engines, untitled, titleModule, agentEnv };
+module.exports = { manager, chats, mostUsed, engines, untitled, loadedModule, unloadedModule, titleModule, agentEnv };
