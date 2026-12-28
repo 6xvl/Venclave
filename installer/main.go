@@ -357,10 +357,7 @@ func writeFile(dest string, data []byte) error {
 	if old, err := os.ReadFile(dest); err == nil && bytes.Equal(old, data) {
 		return nil
 	}
-	if err := atomicWriteFile(dest, data, 0o644); err == nil {
-		return nil
-	}
-	return writeFileMoveAside(dest, data, 0o644)
+	return stageFile(dest, bytes.NewReader(data), 0o644, true)
 }
 
 // readConfig also returns what the user added, such as the path of a compiler.

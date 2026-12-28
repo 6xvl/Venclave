@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"math"
+	"os"
 	"path/filepath"
 	"runtime"
 	"syscall"
@@ -195,6 +196,10 @@ func run(doing, done string, during, after mood, successSound string, retry func
 
 // plain puts the cause where it fits: a long path would push it out of the window.
 func plain(err error) string {
+	var link *os.LinkError
+	if errors.As(err, &link) && link.Op == "rename" {
+		return "Couldn't replace " + filepath.Base(link.New) + ". " + link.Err.Error()
+	}
 	var p *fs.PathError
 	if errors.As(err, &p) {
 		return "Couldn't change " + filepath.Base(p.Path) + ". " + p.Err.Error()
