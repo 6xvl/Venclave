@@ -41,7 +41,7 @@ module.exports = async function edge(html, { width = 1100, height = 900, shots }
       return from;
     },
     async key(name, code) { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code }); await nap(60); },
-    async shot(name) { if (shots) { await nap(200); fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from((await send('Page.captureScreenshot')).result.data, 'base64')); } },
+    async shot(name, clip) { if (shots) { await nap(200); fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from((await send('Page.captureScreenshot', clip && { clip })).result.data, 'base64')); } },
     async close() { app.kill(); for (let i = 0; i < 20; i++) { await nap(150); try { fs.rmSync(home, { recursive: true, force: true }); return; } catch (e) {} } },
   };
 };

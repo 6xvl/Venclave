@@ -28,6 +28,9 @@ function modelMenu(providers) {
     '.ven-wide{grid-column:1/-1}.ven-wide .ven-chip{justify-content:flex-start;width:100%}',
     '.ven-tag{font-size:11px;line-height:16px;padding:0 6px;border-radius:6px;font-weight:500;color:var(--cds-fill-accent);background:color-mix(in srgb,var(--cds-fill-accent) 16%,transparent)}',
     '.ven-title{grid-column:1/-1;display:flex;justify-content:space-between;gap:16px;padding:2px 6px 6px;font-size:12px;line-height:16px;white-space:nowrap;opacity:.65}',
+    // Always two lines high and never wider than the menu, so nothing moves when the text changes.
+    '.ven-reads{order:4;box-sizing:border-box;width:0;min-width:100%;height:40px;padding:4px 8px;font-size:12px;line-height:16px;opacity:.65}',
+    '.ven-reads[data-warn]{opacity:1;font-weight:500}',
   ].join('\n');
   document.head.appendChild(sheet);
 
@@ -48,7 +51,7 @@ function modelMenu(providers) {
     return all;
   }
 
-  function dress(menu, api, label) {
+  function dress(menu, api, button) {
     var config = api.models(), scroller = menu.querySelector('.cds-menu-scroller');
     var subs = scroller && scroller.querySelectorAll(':scope>[role="menuitem"][aria-haspopup="menu"]');
     if (!subs || !subs.length || menu.classList.contains('ven-models')) return;
@@ -56,8 +59,35 @@ function modelMenu(providers) {
     if (!config.some(function (m) { return m.section === 'overflow'; })) return;
     if (config.some(function (m) { return m.section === 'overflow' && menu.querySelector('[data-model-id="' + CSS.escape(m.id) + '"]'); })) return;
     var more = subs[subs.length - 1], line = scroller.querySelector(':scope>[role="separator"]'), rows = [], at = -1, glides = [], panel = null, inPanel = false;
-    var picked = config.filter(function (m) { return label.indexOf(m.name) === 0; }).sort(function (a, b) { return b.name.length - a.name.length; })[0];
+    var using = function () { return config.filter(function (m) { return button.textContent.indexOf(m.name) === 0; }).sort(function (a, b) { return b.name.length - a.name.length; })[0]; };
+    var picked = using();
     var of = function (p) { return config.filter(function (m) { return providerOf(m) === p && !(m.section === 'deprecated' && !m.venWaits); }); };
+
+    // What a switch to the marked model reads. The pane of the menu's button says which chat it is, and can
+    // get another one while the menu is open. A new chat has nothing to read, and no line.
+    var pane = button.closest('[data-session-id]'), chat = null, asked = null, marked = null;
+    var here = function () { var id = button.isConnected && pane && pane.getAttribute('data-session-id'); return id && id !== 'new' ? id : null; };
+    var reads = el('ven-reads');
+    var say = function (m) {
+      // Closed, though still on its way out, when it can open again. Or undone, and only a late answer comes by.
+      if (button.getAttribute('aria-expanded') !== 'true' || !menu.classList.contains('ven-models')) return;
+      marked = m;
+      var id = here(), used = using(), other = id !== asked;
+      if (other) { asked = id; chat = null; if (id) scroller.appendChild(reads); else reads.remove(); }
+      if (!id) return;
+      if (other) api.chat(id, function (c) { if (asked === id) chat = c; say(marked); });
+      var claude = !!m && providerOf(m) === 'Anthropic', inUse = !!m && !!used && used.id === m.id;
+      if (claude && !inUse && !api.rooms[m.id]) api.want([m.id]);
+      var line = m && switchLine(chat, { id: m.id, room: claude ? api.rooms[m.id] : m.venRoom, claude: claude, inUse: inUse }, Date.now());
+      reads.textContent = line ? line.text : '';
+      reads.toggleAttribute('data-warn', !!line && line.warn);
+      if (other) api.want(of('Anthropic').map(function (m) { return m.id; }));   // after the marked one, which goes first
+    };
+    var mark = function () {
+      var row = scroller.querySelector('[data-model-id][data-highlighted]'), chip = chipOn();
+      say(row ? config.find(function (m) { return m.id === row.getAttribute('data-model-id'); }) : chip && chip.venModel);
+    };
+    var marks = new MutationObserver(mark);
 
     // Claude's row for a model is in the menu itself or in its submenu. One that had to wait outside comes in first.
     function pick(m) {
@@ -81,6 +111,7 @@ function modelMenu(providers) {
           chip.setAttribute('aria-label', v.model.name);
           chip.setAttribute('aria-checked', String(!!picked && picked.id === v.model.id));
           if (v.model.venTag) chip.appendChild(el('ven-tag', v.model.venTag));
+          chip.venModel = v.model;
           chip.venTell = function () { light(chip); tell(v.model); };
           chip.addEventListener('pointerenter', chip.venTell);
           chip.addEventListener('click', function (e) { e.stopPropagation(); pick(v.model); });
@@ -90,8 +121,9 @@ function modelMenu(providers) {
         panel.appendChild(chips);
       });
       if (first) tell(first);
+      mark();
     }
-    function light(chip) { panel.querySelectorAll('.ven-chip[data-highlighted]:not(.ven-glide)').forEach(function (c) { c.removeAttribute('data-highlighted'); }); if (chip) chip.setAttribute('data-highlighted', ''); }
+    function light(chip) { panel.querySelectorAll('.ven-chip[data-highlighted]:not(.ven-glide)').forEach(function (c) { c.removeAttribute('data-highlighted'); }); if (chip) { chip.setAttribute('data-highlighted', ''); say(chip.venModel); } else mark(); }
 
     var show = function (n) {
       inPanel = false;
@@ -126,7 +158,7 @@ function modelMenu(providers) {
     var state = new MutationObserver(function (all) {
       all.forEach(function (c) {
         if (c.target.getAttribute('aria-expanded') === 'true') opened(c.target, 30);
-        else if (c.target === more) { panel = null; inPanel = false; }
+        else if (c.target === more) { panel = null; inPanel = false; mark(); }
       });
     });
     if (more.getAttribute('aria-expanded') === 'true') requestAnimationFrame(function () { opened(more, 30); });
@@ -162,9 +194,14 @@ function modelMenu(providers) {
     var unaim = Motion.aim(rows, function () { return popupOf(more); }, function (row) { enter(rows.indexOf(row)); });
     glides.push(Motion.glide(scroller, '[role^="menuitem"]:not(.ven-more)'));
 
+    var chipOn = function () { return panel && panel.querySelector('.ven-chip[data-highlighted]:not(.ven-glide)'); };
+    if (pane) marks.observe(pane, { attributes: true, attributeFilter: ['data-session-id'] });
+    marks.observe(button, { attributes: true, attributeFilter: ['aria-expanded'] });
+    marks.observe(scroller, { subtree: true, attributes: true, attributeFilter: ['data-highlighted'] });
+    mark();
+
     // With the keys Claude's one row stands for all of ours and keeps the focus. Right goes into the panel, where the arrows
     // go from chip to chip, and left comes out again.
-    var chipOn = function () { return panel && panel.querySelector('.ven-chip[data-highlighted]:not(.ven-glide)'); };
     var goIn = function (tries) {
       if (panel && panel.isConnected) { inPanel = true; (panel.querySelector('.ven-chip[aria-checked="true"]') || panel.querySelector('.ven-chip')).venTell(); }
       else if (tries && menu.isConnected) requestAnimationFrame(function () { goIn(tries - 1); });
@@ -197,7 +234,7 @@ function modelMenu(providers) {
     scroller.addEventListener('pointerover', other);
     open.push({ menu: menu, undo: function () {
       window.removeEventListener('keydown', keys, true); more.removeEventListener('focus', focus); scroller.removeEventListener('pointerover', other);
-      state.disconnect(); unaim(); glides.forEach(function (g) { g.leave(); });
+      state.disconnect(); marks.disconnect(); reads.remove(); unaim(); glides.forEach(function (g) { g.leave(); });
       menu.classList.remove('ven-models'); more.classList.remove('ven-more'); list.remove();
       if (panel) { panel.closest('.ven-has-panel').classList.remove('ven-has-panel'); panel.remove(); }
     } });
@@ -206,12 +243,13 @@ function modelMenu(providers) {
   function tidy(all) { open = open.filter(function (o) { if (!all && o.menu.isConnected) return true; o.undo(); return false; }); }
 
   return {
-    // `api.models()` is what the menu is made of, `api.bring(id)` gets one in that had to wait outside.
+    // `api.models()` is what the menu is made of, `api.bring(id)` gets one in that had to wait outside, `api.chat(id, then)`
+    // hears what is known of a chat's size, and again when there is a new one in `api.rooms`, which `api.want(ids)` asks for.
     // The button says when the menu opens. The menu itself follows within a few frames.
     watch: function (api) {
       var find = function (button, tries) {
         var menu = document.querySelector(MENU + '[data-open]');   // only one can be open
-        if (menu) dress(menu, api, button.textContent);
+        if (menu) dress(menu, api, button);
         else if (tries && button.getAttribute('aria-expanded') === 'true') requestAnimationFrame(function () { find(button, tries - 1); });
       };
       var seen = new MutationObserver(function (changes) {
