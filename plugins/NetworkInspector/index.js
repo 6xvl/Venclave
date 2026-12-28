@@ -50,7 +50,9 @@ module.exports = definePlugin({
     const file = path.join(ctx.gate.dataDir, 'NetworkInspector.jsonl');
     const original = net.fetch;
     const log = (event) => appendLog(file, event);
+    let logging = true;
     const wrapped = async function fetch(input, init) {
+      if (!logging) return original.apply(this, arguments);
       const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
       const url = requestUrl(input);
       const started = Date.now();
@@ -75,13 +77,14 @@ module.exports = definePlugin({
     }
     const networkLog = (event) => log({ at: new Date().toISOString(), pid: process.pid, ...event });
     globalThis.__venclaveNetworkLog = networkLog;
-    active = { net, original, wrapped, networkLog, file };
+    active = { net, original, wrapped, networkLog, file, disable: () => { logging = false; } };
     ctx.log('enabled; logging to ' + file);
   },
   stop(ctx) {
     if (!active) return;
     const state = active;
     active = null;
+    state.disable();
     try { if (state.net.fetch === state.wrapped) state.net.fetch = state.original; } catch (e) {}
     if (globalThis.__venclaveNetworkLog === state.networkLog) delete globalThis.__venclaveNetworkLog;
     ctx.log('disabled');
