@@ -57,6 +57,7 @@ const (
 // page is what a screen says and offers. An empty label means the control isn't there.
 type page struct {
 	note, primary, link string
+	linkSound           string
 	onPrimary, onLink   func()
 	bad                 bool
 }
@@ -124,10 +125,10 @@ func currentPage() page {
 		return page{note: ui.failure, primary: "Try again", onPrimary: ui.retry, link: "Close", onLink: closeWindow, bad: true}
 	}
 	if status.Error != "" {
-		return page{note: "Venclave needs repair", primary: "Repair", onPrimary: startRepair, link: "Uninstall", onLink: func() { show(scrConfirm, moodAsk) }, bad: true}
+		return page{note: "Venclave needs repair", primary: "Repair", onPrimary: startRepair, link: "Uninstall", linkSound: "ask", onLink: func() { show(scrConfirm, moodAsk) }, bad: true}
 	}
 	if status.Installed {
-		return page{note: "Plugins for Claude Desktop", primary: "Update", onPrimary: startInstall, link: "Uninstall", onLink: func() { show(scrConfirm, moodAsk) }}
+		return page{note: "Plugins for Claude Desktop", primary: "Update", onPrimary: startInstall, link: "Uninstall", linkSound: "ask", onLink: func() { show(scrConfirm, moodAsk) }}
 	}
 	return page{note: "Plugins for Claude Desktop", primary: "Install", onPrimary: startInstall}
 }
@@ -151,11 +152,11 @@ func check() {
 }
 
 func startInstall() {
-	run("Installing Venclave", "Venclave is installed. Restart Claude if it's open.", moodWork, moodCheer, startInstall, install)
+	run("Installing Venclave", "Venclave is installed. Restart Claude if it's open.", moodWork, moodCheer, "done", startInstall, install)
 }
 
 func startRepair() {
-	run("Repairing Venclave", "Venclave is repaired. Restart Claude if it's open.", moodWork, moodCheer, startRepair, func() error {
+	run("Repairing Venclave", "Venclave is repaired. Restart Claude if it's open.", moodWork, moodCheer, "done", startRepair, func() error {
 		if err := repairFromInstaller(); err != nil {
 			return err
 		}
@@ -165,20 +166,22 @@ func startRepair() {
 }
 
 func startUninstall() {
-	run("Removing Venclave", "Venclave is removed. Restart Claude to finish.", moodPack, moodBye, startUninstall, uninstall)
+	run("Removing Venclave", "Venclave is removed. Restart Claude to finish.", moodPack, moodBye, "bye", startUninstall, uninstall)
 }
 
-func run(doing, done string, during, after mood, retry func(), job func() error) {
+func run(doing, done string, during, after mood, successSound string, retry func(), job func() error) {
 	work(scrWorking, doing, during, func() func() {
 		err := job()
 		return func() {
 			if err != nil {
 				ui.failure, ui.retry = plain(err), retry
 				show(scrFailed, moodSad)
+				play("failed")
 				return
 			}
 			ui.doneNote = done
 			show(scrDone, after)
+			play(successSound)
 		}
 	})
 }
@@ -354,16 +357,29 @@ func activate(hit int) {
 	p := currentPage()
 	switch {
 	case hit == hitPrimary && p.onPrimary != nil:
+		play("press")
 		p.onPrimary()
 	case hit == hitLink && p.onLink != nil:
+		sound := p.linkSound
+		if sound == "" {
+			sound = "press"
+		}
 		p.onLink()
+		play(sound)
 	case hit == hitClose && ui.at != scrWorking:
+		play("press")
 		closeWindow()
 	case hit == hitTheme:
 		setNight(!ui.night)
+		if ui.night {
+			play("dark")
+		} else {
+			play("light")
+		}
 		react(moodBlink)
 	case hit == hitMark:
 		poke()
+		play("poke")
 	}
 }
 
@@ -712,6 +728,7 @@ func runWindow() {
 
 	check()
 	user32.NewProc("ShowWindow").Call(ui.hwnd, 1)
+	play("open")
 	user32.NewProc("SetForegroundWindow").Call(ui.hwnd)
 
 	var msg struct {
