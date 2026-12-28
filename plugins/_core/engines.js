@@ -1,0 +1,95 @@
+// How Claude's app starts a chat's engine and changes its model, for all who step in there: Providers, SmartRouter and ProviderGuard.
+//   chats     the person picks another model: the same chat goes on, with an engine started for that provider. A chat starts a
+//             helper chat: any provider's model may do it, not only a cheaper Claude
+//   engines   the engine starts: with another provider it talks to the router instead of Claude
+const { recall } = require('./recall');
+
+const HIDDEN = /^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL|ANTHROPIC_CUSTOM_HEADERS)/i;   // model API credentials and address; keep Claude's OAuth login so voice can be offered
+// Claude's app starts engines like this itself when a company uses another provider. As "claude-desktop" the engine prefers
+// Claude's login over the router's key, also one the app sends it later.
+const OTHERS = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop-3p', ENABLE_TOOL_SEARCH: 'true' };
+
+// Puts `make(was)` in the place of a method and gives back how to undo it, also when another plugin has wrapped it since.
+function wrap(owner, name, make) {
+  const own = Object.hasOwn(owner, name), was = owner[name];
+  if (typeof was !== 'function') throw new Error(`Claude has no ${name} any more`);
+  const made = make(was);
+  let live = true;
+  const now = owner[name] = function (...all) { return (live ? made : was).apply(this, all); };
+  return () => { live = false; if (owner[name] !== now) return; if (own) owner[name] = was; else delete owner[name]; };
+}
+
+// With `adds` the list only gets more, so that it can be under another one.
+function chats(app, providerOf, models, adds = false) {
+  const settings = app.sessionModelSettings;
+  if (!settings || typeof settings.childModel !== 'function' || typeof app.applyModelByRestart !== 'function') throw new Error('Claude switches models in another way now');
+  // Claude takes only models that are on its list, and gets a new list from the page now and then.
+  const listed = ids => [...new Set([...(adds ? ids : ids.filter(id => !providerOf(id))), ...models()])];
+  const undo = [
+    wrap(app, 'setAvailableCodeModels', was => function (ids) { return was.call(this, listed(ids)); }),
+    wrap(settings, 'setModel', was => async function (id, model, ...more) {
+      const chat = this.deps.getSession(id);
+      if (!chat || providerOf(chat.model) === providerOf(model)) return was.call(this, id, model, ...more);
+      if (chat.backend && chat.backend.kind !== 'local') throw new Error('Other providers work only in chats on this PC.');
+      if (await app.applyModelByRestart(id, model) === 'busy') throw new Error('This chat is still working. Switch to the other provider when it is done.');
+    }),
+    wrap(settings, 'childModel', was => function (chat, start) {
+      const { model } = start;
+      return model && providerOf(model) !== providerOf(chat.model) && app.availableCodeModelIds.includes(model) ? model : was.call(this, chat, start);
+    }),
+  ];
+  app.availableCodeModelIds = listed(app.availableCodeModelIds);
+  const off = () => { undo.forEach(f => f()); if (adds) return; const ours = new Set(models()), used = new Set([...(app.sessions || new Map()).values()].map(c => c.model)); app.availableCodeModelIds = app.availableCodeModelIds.filter(id => !ours.has(id) || used.has(id)); };   // a chat's own model has to stay, or the app puts another in its place
+  return { off, refresh: () => { app.availableCodeModelIds = listed(app.availableCodeModelIds); } };
+}
+
+function modelOf(args) {
+  const at = args.indexOf('--model');
+  return at >= 0 ? args[at + 1] : (args.find(a => String(a).startsWith('--model=')) || '').slice(8);
+}
+
+// Windows takes one line for a program and its arguments, and the environment as sorted lines of NAME=value.
+const wordsOf = line => (String(line).match(/(?:[^\s"]|"(?:\\.|[^"\\])*")+/g) || []).map(w => w.replace(/"/g, ''));
+const quoted = word => /^[^\s"]+$/.test(word) ? word : '"' + word.replace(/(\\*)("|$)/g, (_, slashes, end) => slashes + slashes + (end && '\\"')) + '"';
+const objectOf = lines => Object.fromEntries(lines.map(l => { const at = l.indexOf('=', 1); return [l.slice(0, at), l.slice(at + 1)]; }));
+const linesOf = env => Object.entries(env).filter(([, v]) => v !== undefined).map(([k, v]) => [k.toUpperCase(), `${k}=${v}`]).sort(([a], [b]) => a < b ? -1 : 1).map(([, l]) => l);
+
+// Claude's app has three ways to start an engine, and picks one by the system and its own switches:
+//   native.startProcess     its own code for Windows
+//   postMessage of `ports`  a message to a thread or a process that starts it
+//   childProcess.spawn      what is left
+// Without a `guide` only the chats with other providers are touched.
+function engines({ childProcess, ports = [], native }, providerOf, envOf, guide) {
+  const ours = (file, args, env) => {
+    if (!/claude-code[\\/].*claude(\.exe)?$/i.test(String(file)) || !Array.isArray(args) || !args.includes('stream-json') || args.includes(guide)) return null;
+    const model = modelOf(args), provider = providerOf(model);
+    if (!guide && (!provider || (env.ANTHROPIC_AUTH_TOKEN && env.ANTHROPIC_AUTH_TOKEN === envOf(provider, model).ANTHROPIC_AUTH_TOKEN))) return null;   // it goes to us already
+    const clean = provider ? { ...Object.fromEntries(Object.entries(env).filter(([k]) => !HIDDEN.test(k))), ...OTHERS, ...envOf(provider, model) } : env;
+    const extra = provider && guide && recall(args);
+    return { args: [...args, ...(guide ? ['--plugin-dir', guide] : []), ...(extra ? ['--plugin-dir', extra.folder] : [])], env: { ...clean, ...extra?.env, VENCLAVE_ENGINE: file } };
+  };
+  const undo = [wrap(childProcess, 'spawn', was => function (file, args, options) {
+    const it = ours(file, args, (options && options.env) || process.env);
+    return it ? was.call(this, file, it.args, { ...options, env: it.env }) : was.apply(this, arguments);
+  }), ...ports.map(port => wrap(port, 'postMessage', was => function (message, ...more) {
+    const it = message && message.type === 'spawn' && ours(message.command, message.args, message.env || process.env);
+    return was.call(this, it ? { ...message, args: it.args, env: it.env } : message, ...more);
+  }))];
+  if (native && typeof native.startProcess === 'function') undo.push(wrap(native, 'startProcess', was => function (start, ...more) {
+    if (!start || !Array.isArray(start.environment)) return was.call(this, start, ...more);
+    const args = wordsOf(start.commandLine).slice(1);
+    const it = ours(start.program, args, objectOf(start.environment));
+    return was.call(this, it ? { ...start, commandLine: `${start.commandLine} ${it.args.slice(args.length).map(quoted).join(' ')}`, environment: linesOf(it.env) } : start, ...more);
+  }));
+  return () => undo.forEach(f => f());
+}
+
+// What Claude's app can start an engine with, see `engines`.
+function starters({ MessageChannelMain }, modules) {
+  const { port1, port2 } = new MessageChannelMain(), port = Object.getPrototypeOf(port1);
+  port1.close(); port2.close();
+  const native = Object.entries(modules).find(([file]) => /claude-native[^\\/]*\.node$/.test(file));
+  return { childProcess: process.mainModule.require('child_process'), ports: [process.mainModule.require('worker_threads').Worker.prototype, port], native: native && native[1].exports };
+}
+
+module.exports = { OTHERS, wrap, chats, engines, starters };

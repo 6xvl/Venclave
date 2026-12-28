@@ -306,13 +306,23 @@ its settings for the chat two on a line, and hides the environment and the permi
 Other models in Claude's own chats. The model menu shows the three you used most in the last 30 days and a row for each provider,
 with a line for each family of models and its versions, newest first. A chat keeps its history, tools and permissions when you switch. Claude can also start one as an agent: say "let Codex review this".
 
-- **Adding a provider** is one file in `providers`. One that speaks Claude's format needs nothing else:
+- **The Providers tab** in the Venclave panel shows each one with its state, and switches, adds, changes and removes them.
+  **Add provider** asks for the key of a known service (`services.js`, each address and format from the service's own docs), or for a name, an
+  address and a key. The test only asks for the list of models. The format is seen in that list and asked only when there is none.
+  - One file for each in `data\ProviderList` (`records.js` is the only one that reads or writes them), its key in `data\ProviderKeys`, a folder only
+    you can open. A key never goes back to the page. With a new address it is deleted. Those that come with Venclave can be switched off, not removed.
+  - Models get the provider's id in front (`groq:llama-3`), so two services can have the same one. With over 25 models only the first 10 are shown at first.
+  - "Share of side jobs" is for SmartRouter: 0 is never.
+- **A chat never falls back to Claude.** `_core\known.js` remembers every model that was ever ours in `data\ProviderModels.json`; anything else is Claude's.
+  Removed, switched off or without its model, the provider's chats still go to `router.js`, which sends nothing and says what to do. The core
+  plugin `ProviderGuard` always runs and does the same while this plugin starts, is off or was deleted. `node tests/goneprovidertest.js` tries all of it.
+- **Adding a provider in code** is one file in `providers`. One that speaks Claude's format needs nothing else:
 
   ```js
   module.exports = { name: 'Example', url: 'https://api.example.com/v1/messages', key: 'EXAMPLE_API_KEY', models: { 'example-1': 'Example 1' }, main: 'example-1', small: 'example-1' };
   ```
 
-  `shape: 'responses'` is for OpenAI's format, `headers()` for a login that isn't a key. `small` does the small jobs Claude Code
+  `shape: 'responses'` is for OpenAI's format, `'chat'` for its older one that most services speak, `headers()` for a login that isn't a key. `small` does the small jobs Claude Code
   gives to Haiku, `main` is what its agent runs on, and `versions` puts a tag behind a model's name. With `list`, the address of its
   list of models, it is asked for them. One with `list` and no key is a server on this PC (llama.cpp on 8088, Ollama): it is there while it runs. A new format is one file in `shapes` with `ask` and `answer`.
 - **Agents.** Every chat gets one agent for each provider, `providers:codex` for example, with the model in `main`. It looks and
@@ -328,12 +338,13 @@ with a line for each family of models and its versions, newest first. A chat kee
 - Claude shows one long list instead of its menu with more than 25 models. Those beyond that come in when you pick them.
 - `providers:local` is the agent for a model on this PC. It costs no tokens and takes the first model of the server that runs. It gets
   six basic tools and a short instruction instead of Claude Code's long ones, since a local model has little room.
-- Keys are read from the file named in the settings, one `NAME=key` per line. Codex uses the login of the Codex app. A provider
+- Keys typed in the tab come first. Then the file named in the settings is read, one `NAME=key` per line, and never written. Codex uses the login of the Codex app. A provider
   without either is not in the menu. What such a chat reads and writes goes to that provider and is billed there.
 - `app.js` has the three places in Claude's app this touches. Switching between providers starts the chat's engine anew, with
   Claude's own function for that, so it waits until the chat is done. Chats with Claude don't go through the router.
 - `router.js` answers on 127.0.0.1 and only with its key. The engine of such a chat never gets Claude's login.
 - Remote Control works only in chats with Claude: Claude Code turns it off for any other address.
+- `node tests/providertabtest.js` tries the tab in Edge, `node tests/chatformattest.js` the chat format with odd answers.
 - `node tests/providertest.js` sends one chat through the installed Claude Code with stand-ins for DeepSeek, Codex and Claude.
 
 With ChatSearch on, other-provider engines register `mcp__recall__recall`. The launcher binds its loopback token to the engine's transcript ID; ChatSearch checks that ID against the app's chat inventory before reading. `node tests/recalltooltest.js` checks scoping, exact output, paging, and disabled behavior.
@@ -345,5 +356,5 @@ Undo (off by default): `undo({back, apply, redo})` previews checkpointed edits i
 Off by default. Enable alongside Providers, then open a new chat; Opus stays in charge.
 `who_should_do_it` checks usage on demand and recommends a helper and task size. Shares are weights, not probabilities.
 Small work stays in the chat, because a handoff costs more than a few steps. Reviews always go to a helper, and small work does too once Claude's usage reaches the `orchestrate` setting.
-Qwen is only suggested for large reads with spare GPU capacity; DeepSeek shows its wallet by currency and is suggested only with an available positive balance, fresh subscription limits, and a share above zero.
+Qwen is only suggested for large reads with spare GPU capacity; DeepSeek shows its wallet by currency and is suggested only with an available positive balance, fresh subscription limits, and a share above zero. A provider you added follows the same rules with the share from its page in the Providers tab, and is marked as paid.
 At 80% Claude and 90% Codex usage, SmartRouter advises waiting, regardless of your settings.

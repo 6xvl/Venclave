@@ -11,6 +11,8 @@ const { attach, inventory } = require('./engine');
 function walletKey(home) {
   const { keyIn, settings } = require('../Providers');
   const { key } = require('../Providers/providers/deepseek');
+  const typed = require('../Providers/keys').keys(path.join(home, 'ProviderKeys')).get('deepseek');   // in the Providers tab
+  if (typed) return typed;
   let file;
   try { file = JSON.parse(fs.readFileSync(path.join(home, 'Providers.settings.json'), 'utf8'))?.keys; } catch {}
   return keyIn(typeof file === 'string' ? file : settings.keys.default, key);
@@ -44,7 +46,7 @@ function sources(findPlan, providers, home) {
 
 async function advise(size, job, read, shares, inventory = () => []) {
   if (!sizes.includes(size) || !jobs.includes(job)) return 'Use size toggle, small, medium or large and job read, code, review or plan.';
-  const fresh = job !== 'plan' && shares?.deepseek > 0 && inventory().some(p => p.id === 'deepseek' && p.model);
+  const fresh = job !== 'plan' && inventory().some(p => p.model && (p.id === 'deepseek' ? shares?.deepseek > 0 : p.own && p.paid && p.share > 0));
   const limits = await read(fresh);
   const connected = inventory();
   const options = limits.map(l => {
@@ -52,6 +54,9 @@ async function advise(size, job, read, shares, inventory = () => []) {
     const provider = connected.find(p => p.id === l.id);
     return { ...l, ready: l.ready && !!provider?.model && (l.id !== 'local' || l.model === provider.model), model: provider?.model, models: provider?.models, why: l.id === 'deepseek' && !provider?.model ? 'not connected; paid' : l.why };
   });
+  for (const { id, name, model, models, own, paid, share } of connected) {
+    if (own && share > 0) options.push({ id, name, own, paid, share, model, models, kind: paid ? 'money' : 'free', windows: [], ready: !!model, why: paid ? 'paid; you added it, usage unknown' : 'your own server' });
+  }
   const { best, next, delegateSize, why } = choose({ size, job, limits: options, shares, fresh });
   const show = route => route ? `${route.agent} (${route.model})` : 'none';
   return [...options.map(l => `${l.name}: ${l.windows.length ? l.windows.map(w => `${w.label} ${w.used}%${w.resets ? ` (resets ${w.resets})` : ''}`).join(', ') : l.why}${l.staleAt == null ? '' : `, ${Math.floor((Date.now() - l.staleAt) / 60000) || '<1'} min old`}`),
@@ -71,7 +76,7 @@ module.exports = Object.assign(definePlugin({
     const home = path.join(ctx.userDir, 'data');
     const folder = path.join(home, 'SmartRouter');
     const file = path.join(folder, 'bridge.json');
-    const providers = () => inventory(home).filter(p => p.id !== 'deepseek' || providersEnabled(ctx.userDir));
+    const providers = () => inventory(home).filter(p => (p.id !== 'deepseek' && !p.own) || providersEnabled(ctx.userDir));
     const app = process.mainModule;
     const modules = ctx.modules || app?.require('module')._cache || {};
     const findPlan = planReader(modules, file => app.require(file));
