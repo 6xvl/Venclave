@@ -90,18 +90,24 @@ function nativeInput(callback, attach) {
 //   postMessage of `ports`  a message to a thread or a process that starts it
 //   childProcess.spawn      what is left
 // Without a `guide` only the chats with other providers are touched. A guide goes to open chats too, unless `more` supplies new-engine-only environment.
+let accountStarters = 0;
+const account = /^claude-\d+:/;
 function engines({ childProcess, ports = [], native, app }, providerOf, envOf, guide, more, startAccount) {
   if (guide && !fs.existsSync(path.join(guide, '.claude-plugin', 'plugin.json'))) throw new Error(`${guide} has no .claude-plugin/plugin.json, so Claude would skip it`);
-  const ours = (file, args, env, direct = false) => {
+  // A chat on a further Claude account is for the one that has `startAccount`. The others add their part or let it pass, whoever was
+  // switched on last, and without such a one it doesn't start.
+  const separateFor = model => account.test(model) && (!!startAccount || (!guide && !accountStarters));
+  const ours = (file, args, env, direct = false, cwd) => {
     if (!/claude-code[\\/].*claude(\.exe)?$/i.test(String(file)) || !Array.isArray(args)) return null;
     const model = modelOf(args);
-    if (/^claude-\d+:/.test(model)) {
+    if (separateFor(model)) {
       if (!direct) throw Error('This chat can receive the desktop login after launch. To keep the accounts separate, it did not start.');
       if (!/^claude-\d+:[\w.\[\]-]+$/.test(model)) throw Error('Unknown Claude account model. Nothing started.');
       if (!startAccount) throw Error('Turn on Providers to use this Claude account. Nothing started.');
-      return startAccount(model.split(':')[0], args, env);
+      const it = startAccount(model.split(':')[0], args, env, file, cwd);
+      return guide ? { ...it, args: [...it.args, '--plugin-dir', guide], env: { ...it.env, VENCLAVE_ENGINE: file } } : it;
     }
-    if (!args.includes('stream-json') || args.includes(guide)) return null;
+    if (!args.includes('stream-json') || args.includes(guide) || (account.test(model) && !guide)) return null;
     const provider = providerOf(model);
     if (!guide && (!provider || (env.ANTHROPIC_AUTH_TOKEN && env.ANTHROPIC_AUTH_TOKEN === envOf(provider, model).ANTHROPIC_AUTH_TOKEN))) return null;   // it goes to us already
     const clean = provider ? { ...Object.fromEntries(Object.entries(env).filter(([k]) => !HIDDEN.test(k))), ...OTHERS, ...envOf(provider, model) } : env;
@@ -109,7 +115,7 @@ function engines({ childProcess, ports = [], native, app }, providerOf, envOf, g
     return { args: [...args, ...(guide ? ['--plugin-dir', guide] : []), ...(extra ? ['--plugin-dir', extra.folder] : [])], env: { ...clean, ...more, ...extra?.env, VENCLAVE_ENGINE: file } };
   };
   const undo = [wrap(childProcess, 'spawn', was => function (file, args, options) {
-    const it = ours(file, args, options?.env || process.env, true);
+    const it = ours(file, args, options?.env || process.env, true, options?.cwd);
     if (!it) return was.apply(this, arguments);
     if (it.attach && options?.shell) throw Error('Cannot isolate this Claude account in a shell.');
     const proc = was.call(this, file, it.args, { ...options, env: it.env });
@@ -124,8 +130,8 @@ function engines({ childProcess, ports = [], native, app }, providerOf, envOf, g
   if (native && typeof native.startProcess === 'function') undo.push(wrap(native, 'startProcess', was => function (start, ...more) {
     if (!start || !Array.isArray(start.environment)) return was.call(this, start, ...more);
     const args = wordsOf(start.commandLine).slice(1);
-    const separate = /^claude-\d+:/.test(modelOf(args));
-    const it = ours(start.program, args, separate ? process.env : objectOf(start.environment), separate);
+    const separate = separateFor(modelOf(args));
+    const it = ours(start.program, args, separate ? process.env : objectOf(start.environment), separate, start.folder);
     if (separate) {
       if (!it?.attach || typeof more[0] !== 'function') throw Error('Cannot filter the desktop login. Nothing started.');
       more[0] = nativeInput(more[0], it.attach);
@@ -134,6 +140,7 @@ function engines({ childProcess, ports = [], native, app }, providerOf, envOf, g
     return was.call(this, it ? { ...start, commandLine: `${start.commandLine} ${it.args.slice(args.length).map(quoted).join(' ')}`, environment: linesOf(it.env) } : start, ...more);
   }));
   if (guide && app && !more) undo.push(give(app, guide));
+  if (startAccount) { accountStarters++; undo.push(() => { accountStarters--; }); }
   return () => undo.forEach(f => f());
 }
 

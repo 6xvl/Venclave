@@ -2,13 +2,13 @@ const fs = require('fs'), path = require('path'), child = require('child_process
 const { promisify } = require('util');
 const run = promisify(child.execFile);
 const account = /^claude-([2-9]|[1-9]\d+)$/;
-const { safeArgs, protect } = require('./account-stream');
+const { safeArgs, protect, override } = require('./account-stream');
 const { wrap } = require('../_core/engines');
-const system = /^(PATH|PATHEXT|SystemRoot|SystemDrive|WINDIR|ComSpec|TEMP|TMP|USERPROFILE|HOMEDRIVE|HOMEPATH|HOME|APPDATA|LOCALAPPDATA|ProgramFiles(?:\(x86\))?|ProgramData|USERNAME|USERDOMAIN|PROCESSOR_ARCHITECTURE|NUMBER_OF_PROCESSORS|OS|LANG)$/i;
+const system = /^(PATH|PATHEXT|SystemRoot|SystemDrive|WINDIR|ComSpec|TEMP|TMP|USERPROFILE|HOMEDRIVE|HOMEPATH|HOME|APPDATA|LOCALAPPDATA|ProgramFiles(?:\(x86\))?|ProgramData|USERNAME|USERDOMAIN|PROCESSOR_ARCHITECTURE|NUMBER_OF_PROCESSORS|OS|LANG|VENCLAVE_\w+)$/i;
 
 // Select by name before accessing any values. In particular, don't inherit the desktop login or its gateway.
 function environment(folder, env = process.env) {
-  const clean = { CLAUDE_CONFIG_DIR: folder };
+  const clean = folder ? { CLAUDE_CONFIG_DIR: folder } : {};
   for (const key of Object.keys(env)) if (system.test(key)) clean[key] = env[key];
   return clean;
 }
@@ -39,12 +39,6 @@ function accounts(home, records, command, reserved = () => false, report) {
     while (reserved(`claude-${n}`) || records.read(`claude-${n}`) || stat(folderOf(`claude-${n}`))) n++;
     const id = `claude-${n}`, folder = folderOf(id);
     fs.mkdirSync(folder);
-    const projects = path.join(normal, 'projects');
-    fs.mkdirSync(projects, { recursive: true });
-    for (const part of ['projects', 'skills', 'agents', 'rules']) {
-      const source = path.join(normal, part), dest = path.join(folder, part);
-      if (stat(source)?.isDirectory() && !stat(dest)) fs.symlinkSync(source, dest, 'junction');
-    }
     records.write(id, { name, folder, provider: 'claude' });
     return id;
   }
@@ -62,15 +56,13 @@ function accounts(home, records, command, reserved = () => false, report) {
     return { state: 'ready', detail: detail.join(' · ') };
   }
   const options = dir => ({ cwd: dir, env: environment(dir), windowsHide: true, encoding: 'utf8', timeout: 5000, maxBuffer: 32768 });
-  async function status(id, emailOnly = false) {
+  async function status(id) {
     const dir = folder(id);
     if (!dir) return { state: 'missing' };
     try {
       const [file, ...args] = command();
       const { stdout } = await run(file, [...args, 'auth', 'status'], options(dir)).catch(e => ({ stdout: e.stdout }));
-      const result = parse(stdout, dir);
-      if (emailOnly) return result.state === 'ready' && JSON.parse(stdout).email;
-      return result;
+      return parse(stdout, dir);
     } catch { return { state: 'unknown' }; }
   }
   async function login(id) {
@@ -88,12 +80,41 @@ function accounts(home, records, command, reserved = () => false, report) {
       win.once('error', fail).once('exit', code => code === 0 ? resolve() : fail());
     });
   }
-  function start(id, args, env) {
+  async function verify(file, env, dir, cwd, sources) {
+    const [exe, ...args] = command(file);
+    const check = async (env, at = home, flags = []) => JSON.parse((await run(exe, [...args, ...flags, 'auth', 'status'], { ...options(at), env })).stdout);
+    const [chat, own, first] = await Promise.all([check(env, cwd, sources === undefined ? [] : ['--setting-sources', sources]), check(environment(dir, env)), check(environment(null, env))]);
+    const org = chat.storedLoginOrganizationUuid;
+    return [chat, own, first].every(v => v.loggedIn === true && v.authMethod === 'claude.ai') &&
+      typeof org === 'string' && !!org.trim() && org === own.orgId && typeof first.orgId === 'string' && !!first.orgId.trim() &&
+      org !== first.orgId && first.storedLoginOrganizationUuid === first.orgId;
+  }
+  function settingsOverride(cwd, sources) {
+    const enabled = new Set((sources ?? 'user,project,local').split(','));
+    const files = enabled.has('user') ? [path.join(normal, 'settings.json')] : [];
+    for (let at = cwd; ; at = path.dirname(at)) {
+      if (enabled.has('project') && path.relative(home, at)) files.push(path.join(at, '.claude', 'settings.json'));
+      if (enabled.has('local')) files.push(path.join(at, '.claude', 'settings.local.json'));
+      if (!path.relative(home, at) || stat(path.join(at, '.git')) || at === path.dirname(at)) break;
+    }
+    const managed = 'C:/Program Files/ClaudeCode';
+    const parts = path.join(managed, 'managed-settings.d');
+    files.push(path.join(managed, 'managed-settings.json'));
+    if (stat(parts)) for (const name of fs.readdirSync(parts)) {
+      if (!name.startsWith('.') && name.endsWith('.json')) files.push(path.join(parts, name));
+    }
+    for (const file of files) {
+      if (!stat(file)) continue;
+      const key = override(JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')));
+      if (key) return key;
+    }
+  }
+  function start(id, args, env, file, cwd) {
     const dir = folder(id);
     if (!dir) throw Error('This Claude account is off or its folder is missing. Pick another account.');
-    const projects = path.join(dir, 'projects');
-    if (!stat(projects)?.isSymbolicLink() || path.relative(fs.realpathSync(projects), fs.realpathSync(path.join(normal, 'projects')))) throw Error('The projects link is missing or changed. Nothing started.');
-    if (args.filter(a => /^--model(?:=|$)/.test(a)).length !== 1 || !safeArgs(args))
+    let key;
+    const safe = safeArgs(args, name => { key = name; });
+    if (!key && (args.filter(a => /^--model(?:=|$)/.test(a)).length !== 1 || !safe))
       throw Error('A login or address in the launch settings could override this Claude account. Nothing started.');
     const formats = args.filter(a => /^--input-format(?:=|$)/.test(a));
     const stream = formats.length === 1 && (formats[0] === '--input-format=stream-json' ||
@@ -103,15 +124,24 @@ function accounts(home, records, command, reserved = () => false, report) {
     const own = session && stream && claim(id, session);
     if (!own)
       throw Error('Cannot check the desktop login for this chat. Nothing started.');
+    if (!cwd || typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw Error('Cannot check this chat’s working folder. Nothing started.');
+    const flags = args.filter(a => /^--setting-sources(?:=|$)/.test(a));
+    const sources = flags[0] === '--setting-sources' ? args[args.indexOf(flags[0]) + 1] : flags[0]?.slice('--setting-sources='.length);
+    if (flags.length && (flags.length > 1 || sources == null || !/^(?:(?:user|project|local)(?:,(?:user|project|local))*)?$/.test(sources)))
+      throw Error('Cannot verify Claude settings sources. Nothing started.');
+    try { key ||= settingsOverride(path.resolve(cwd), sources); }
+    catch { throw Error('Cannot read Claude settings. Nothing started.'); }
+    if (key) throw Error(`Claude settings: ${key} could override this account. Nothing started.`);
     const modelAt = args.findIndex(a => /^--model(?:=|$)/.test(a));
     const launch = args.slice();
     const index = args[modelAt] === '--model' ? modelAt + 1 : modelAt;
     launch[index] = args[index].replace(id + ':', '');
+    const clean = { ...environment(null, env), CLAUDE_SECURESTORAGE_CONFIG_DIR: dir };
     const attach = (proc => {
       if (!proc.stdin?.write || !proc.stdin.end) throw Error('Cannot filter the desktop login. This chat stopped.');
-      protect(proc, () => own.query, () => status(id, true), report);
+      protect(proc, () => own.query, () => verify(file, clean, dir, cwd, sources), report);
     });
-    return { args: launch, env: environment(dir, env), attach };
+    return { args: launch, env: clean, attach };
   }
   return { add, status, login, start, watch };
 }

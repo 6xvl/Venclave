@@ -12,11 +12,18 @@ const wait = () => new Promise(r => setTimeout(r, 60));
   const args = ['--input-format','stream-json','--resume','s','--permission-prompt-tool','stdio','--settings','{"permissions":{}}'];
   assert(safeArgs(args));
   for (const bad of ['{"env":{"ANTHROPIC_AUTH_TOKEN":"x"}}','{"apiKeyHelper":"x"}','unknown-file']) assert(!safeArgs(['--settings',bad]));
+  for (const info of [{},{apiProvider:'firstParty'},{subscriptionType:'pro'},{apiProvider:'bedrock',subscriptionType:'pro'}]) {
+    let killed = false;
+    const child = new (require('events').EventEmitter)(); child.stdin = new (require('stream').PassThrough)();
+    child.kill = () => killed = true; protect(child,()=>({accountInfo:()=>info}),()=>true,()=>{});
+    child.stdin.write(line); await wait(); assert(killed && !child.stdin.readableLength);
+  }
+  assert(safeArgs(['--settings','{"includeCoAuthoredBy":true,"env":{"MAX_THINKING_TOKENS":"1"}}']));
   const proc = cp.spawn(process.execPath, ['-e',fake], { env:{} });
   let output = '', calls = 0, interrupts = 0, errors = [], callbacks = 0;
   proc.stdout.on('data', b => output += b);
-  const query = { accountInfo:async () => ({email: ++calls > 4 ? 'other@example.test' : 'fake@example.test'}), interrupt() { interrupts++; } };
-  protect(proc, () => query, async () => 'fake@example.test', e => errors.push(e));
+  const query = { accountInfo:async () => ({apiProvider:'firstParty',subscriptionType:'pro',tokenSource: ++calls > 4 ? 'CLAUDE_CODE_OAUTH_TOKEN' : undefined}), interrupt() { interrupts++; } };
+  protect(proc, () => query, async () => true, e => errors.push(e));
   const send = s => proc.stdin.write(s, () => callbacks++);
   send(push.slice(0,9)); send(push.slice(9)+line);
   await wait();

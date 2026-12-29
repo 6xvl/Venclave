@@ -20,8 +20,8 @@ const push = '{"type":"update_environment_variables","variables":{"CLAUDE_CODE_O
   let agree, other, notices = 0;
   const off = engines({native,childProcess:{spawn(){}}},()=>null,assert.fail,null,null,(id,args) => {
     assert.equal(args.at(-1),'{"permissions":{}}');
-    const answer = new Promise(resolve => agree = email => resolve({email}));
-    return {args,env:{},attach:proc => protect(proc,()=>({accountInfo:()=>answer}),async ()=>'work',()=>notices++)};
+    const answer = new Promise(resolve => agree = email => resolve(email === 'work' ? {apiProvider:'firstParty',subscriptionType:'pro'} : email === 'empty' ? {} : {apiKeySource:'ANTHROPIC_API_KEY'}));
+    return {args,env:{},attach:proc => protect(proc,()=>({accountInfo:()=>answer}),async ()=>true,()=>notices++)};
   });
   const socket = event => new net.Socket({fd:event.process.stdin,readable:false,writable:true});
   const run = () => native.startProcess(start('claude-2:opus'), event => {
@@ -32,6 +32,7 @@ const push = '{"type":"update_environment_variables","variables":{"CLAUDE_CODE_O
   assert.equal(other.text,push); assert.equal(good.text,control);
   agree('work'); await once(good.stdout,'data'); assert.equal(good.text,control+user); good.stdin.end(); await good.done;
   const bad = run(); agree('wrong'); await bad.done; await other.done; assert(!bad.text.includes(user)); assert.equal(notices,1);
+  const empty = run(); agree('empty'); await empty.done; await other.done; assert(!empty.text.includes(user)); assert.equal(notices,2);
   assert.throws(()=>native.startProcess(start('claude-2:opus'),()=>{}),/desktop login/);
   assert.equal(net.Socket,Socket); off(); console.log('nativeaccounttest ok');
 })().catch(e=>{console.error(e);process.exit(1);}).finally(()=>net.Socket=original);

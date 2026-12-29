@@ -62,7 +62,7 @@ const logs = [], opened = [], sent = [];
     await click(C('open claude')); await click(C('another')); await type('add name', 'Other Claude');
     await click(C('send')); await says('Other Claude is added.'); await says('Sign in with Claude Code'); await says('Status unknown');
     await click(C('remove')); await click(C('remove now')); await says('Other Claude is removed.');
-    assert(fs.existsSync(path.join(work, '.claude-2', 'projects')));
+    assert.deepEqual(fs.readdirSync(path.join(work, '.claude-2')), []);
     // Add a known one: only the key. A wrong one is said at the key, and typed again.
     await click(C('open codex')); await click(C('another')); await type('add name', 'Work');
     await type('add folder', process.env.CODEX_HOME); await click(C('send')); await says('That Codex folder is already in use.');

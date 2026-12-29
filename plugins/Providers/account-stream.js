@@ -1,14 +1,24 @@
 const harmless = new Set(['LANG', 'LC_ALL', 'NO_COLOR', 'TERM']);
-function safeArgs(args) {
+const pins = new Set(['forceLoginMethod', 'forceLoginOrgUUID', 'forceLoginGatewayUrl', 'gatewayInternalNetworks',
+  'inferenceIdpOidc', 'allowedAdminConsoleOrgUUIDs', 'apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport',
+  'gcpAuthRefresh', 'proxyAuthHelper', 'customHeadersHelper', 'allowedProviders', 'inferenceProvider', 'inferenceGatewayOidc']);
+// Only what can move Claude's own login or address. AWS_, GOOGLE_ and the like count for Claude only together with one of the USE_ names.
+const loginEnv = /^(?:ANTHROPIC_|CLAUDE_(?:CONFIG_DIR|SECURESTORAGE_CONFIG_DIR)$|CLAUDE_CODE_USE_(?:ANTHROPIC_AWS|BEDROCK|FOUNDRY|GATEWAY|VERTEX)$|CLAUDE_(?:\w+_)?(?:OAUTH|AUTH|CREDENTIALS?|CREDS|TOKEN|API_KEY|BASE_URL|ENDPOINT|GATEWAY|PROVIDER|ORGANIZATION)(?:_|$))/i;
+function override(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return 'settings';
+  if ('env' in data && (!data.env || typeof data.env !== 'object' || Array.isArray(data.env))) return 'env';
+  return Object.keys(data).find(k => pins.has(k)) || Object.keys(data.env || {}).find(k =>
+    loginEnv.test(k) && !/^ANTHROPIC_(?:LOG$|(?:\w+_)?MODEL(?:_|$))/i.test(k));
+}
+function safeArgs(args, refused = () => {}) {
   for (let i = 0; i < args.length; i++) {
     const flag = args[i].split('=')[0];
     if (/^--.*(?:auth|token|api-key|url|endpoint|gateway|proxy|header|credential|env$)/i.test(flag)) return false;
     if (flag !== '--settings') continue;
     try {
       const settings = JSON.parse(args[i] === flag ? args[++i] : args[i].slice(flag.length + 1));
-      if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return false;
-      if (Object.keys(settings).some(k => /auth|credential|apiKey|token|endpoint|baseUrl/i.test(k))) return false;
-      if (Object.keys(settings.env || {}).some(k => !harmless.has(k))) return false;
+      const key = override(settings);
+      if (key) { refused(key); return false; }
     } catch { return false; }
   }
   return true;
@@ -41,8 +51,9 @@ function protect(proc, find, expected, report) {
         query = find();
       }
       if (stopped) return;
-      const [info, email] = await Promise.all([query.accountInfo(), expected()]);
-      if (typeof email !== 'string' || !email || info?.email !== email) return stop();
+      const [info, verified] = await Promise.all([query.accountInfo(), expected()]);
+      if (!verified || info?.apiProvider !== 'firstParty' || typeof info.subscriptionType !== 'string' ||
+          !info.subscriptionType.trim() || info.apiKeySource || info.tokenSource) return stop();
       if (!--checking && !stopped) {
         if (held.length) write(Buffer.concat(held.splice(0)));
         finish?.();
@@ -98,4 +109,4 @@ function protect(proc, find, expected, report) {
   }
   check();
 }
-module.exports = { safeArgs, protect };
+module.exports = { safeArgs, protect, override };
