@@ -11,6 +11,7 @@ const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const TYPES = {
   switch: { fields: [], empty: () => false, wrong: (s, v) => typeof v === 'boolean' ? '' : 'must be true or false' },
   text: { fields: [], empty: () => '', wrong: (s, v) => typeof v !== 'string' ? 'must be text' : v.length > 100000 ? 'is too long' : '' },
+  textarea: { fields: [], empty: () => '', wrong: (s, v) => typeof v !== 'string' ? 'must be text' : v.length > 100000 ? 'is too long' : '' },
   color: { fields: [], empty: () => '#d97757', wrong: (s, v) => /^#[0-9a-f]{6}$/i.test(v) ? '' : 'must be a colour like #d97757' },
   number: {
     fields: ['min', 'max', 'step'],

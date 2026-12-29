@@ -55,7 +55,7 @@
     #venclave button,#venclave input{font:inherit;color:inherit;margin:0}
     #venclave button{border:0;background:none;padding:0;cursor:pointer}
     #venclave button:disabled{cursor:default}
-    #venclave :is(button,input):focus-visible{outline:2px solid var(--v-accent);outline-offset:2px}
+    #venclave :is(button,input,textarea):focus-visible{outline:2px solid var(--v-accent);outline-offset:2px}
     #venclave .v-box{width:min(920px,100%);height:min(760px,100%);display:flex;flex-direction:column;overflow:hidden;position:relative;isolation:isolate;gap:12px;padding:16px;--v-back:var(--cds-surface-1,#151515);--v-card:var(--cds-surface-2,#1f1f1f);--v-clay:var(--cds-clay,#d97757);background:radial-gradient(90% 70% at 85% 0,color-mix(in srgb,var(--v-clay) 26%,var(--v-back)),var(--v-back));border-radius:14px;box-shadow:0 0 0 1px var(--v-line),0 24px 64px rgba(0,0,0,.35)}
     #venclave .v-stage{position:absolute;inset:0;width:100%;height:100%;z-index:-1;animation:v-appear .5s ease-out}
     @keyframes v-appear{from{opacity:0}}
@@ -139,8 +139,10 @@
     #venclave .v-list:has(.v-form){align-items:start}
     #venclave .v-form{display:flex;flex-direction:column;gap:8px;margin:2px 6px 8px 0;padding-top:10px;border-top:1px solid var(--v-line)}
     #venclave .v-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px;font-size:13px}
+    #venclave .v-row.v-row-wide{flex-direction:column;align-items:stretch}
     #venclave .v-row>span{min-width:0;overflow-wrap:anywhere}
     #venclave .v-row input,#venclave .v-row select{width:130px;height:28px;padding:0 8px;border:0;border-radius:6px;background:var(--v-hover);color:inherit;font:inherit}
+    #venclave .v-row textarea{width:100%;min-height:110px;padding:8px;border:0;border-radius:6px;background:var(--v-hover);color:inherit;font:inherit;resize:vertical}
     #venclave .v-row input[type=color]{width:44px;padding:3px}
     #venclave .v-foot{display:flex;align-items:center;gap:8px;margin-top:auto;min-height:20px;font-size:12px;color:var(--v-dim)}
     #venclave .v-state{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -270,12 +272,13 @@
     p.settings.forEach(function (s) {
       var value = wait && wait.key === s.key ? wait.value : s.value;
       var id = p.name + '/' + s.key;
-      var row = el('label', 'v-row');
+      var area = s.type === 'textarea' || (s.type === 'text' && /Text$/.test(s.key));
+      var row = el('label', 'v-row' + (area ? ' v-row-wide' : ''));
       row.appendChild(el('span', '', s.label));
       function save(chosen) {
         delete drafts[id];
         // Later: a field reports its change while the focus is still on its way to the next one.
-        if (chosen !== s.value) send({ type: 'setting', name: p.name, key: s.key, value: chosen }, 'Saving', p.enabled, true, c.tagName === 'INPUT');
+        if (chosen !== s.value) send({ type: 'setting', name: p.name, key: s.key, value: chosen }, 'Saving', p.enabled, true, /^(INPUT|TEXTAREA)$/.test(c.tagName));
       }
       var c;
       if (s.type === 'switch') {
@@ -290,8 +293,8 @@
         c.value = value;
         c.addEventListener('change', function () { save(c.value); });
       } else {
-        c = el('input');
-        c.type = s.type;
+        c = el(area ? 'textarea' : 'input');
+        if (area) c.rows = 6; else c.type = s.type;
         ['min', 'max'].forEach(function (k) { if (s[k] !== undefined) c.setAttribute(k, s[k]); });
         if (s.type === 'number') c.step = s.step === undefined ? 'any' : s.step;
         c.value = drafts[id] !== undefined ? drafts[id] : value;
@@ -422,6 +425,7 @@
     var scroll = list.scrollTop;
     var active = document.activeElement;
     var focus = list.contains(active) && active.getAttribute('data-control') && { plugin: active.closest('[data-plugin]').getAttribute('data-plugin'), control: active.getAttribute('data-control') };
+    var place = focus && active.tagName === 'TEXTAREA' && [active.selectionStart, active.selectionEnd, active.scrollTop, active.style.height];
     // A resting control can't keep the focus. It gets it back with the answer, unless the user moved on.
     if (focus && pending[focus.plugin]) panel.lost = focus;
     if (!focus && panel.lost && answered === panel.lost.plugin && active === document.body) focus = panel.lost;
@@ -456,7 +460,10 @@
     fade(list);
     if (focus && focus.control) {
       var again = list.querySelector('[data-plugin="' + CSS_escape(focus.plugin) + '"] [data-control="' + CSS_escape(focus.control) + '"]');
-      if (again && !again.disabled) again.focus({ preventScroll: true });
+      if (again && !again.disabled) {
+        again.focus({ preventScroll: true });
+        if (place) { again.style.height = place[3]; again.setSelectionRange(place[0], place[1]); again.scrollTop = place[2]; }
+      }
     }
   }
 
@@ -541,7 +548,7 @@
     if (e.key === 'Escape') { e.preventDefault(); closePanel(); return; }
     if (e.key === 'Enter' && e.target.venEnter) { e.preventDefault(); e.target.venEnter(); return; }   // it never gets as far as the field
     if (e.key !== 'Tab') return;
-    var all = panel.overlay.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled)');
+    var all = panel.overlay.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled)');
     var edge = e.shiftKey ? all[0] : all[all.length - 1];
     if (document.activeElement === edge || !panel.overlay.contains(document.activeElement)) {
       e.preventDefault();
