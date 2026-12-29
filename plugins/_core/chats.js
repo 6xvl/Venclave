@@ -2,7 +2,11 @@
 //   manager(modules)       Claude's own object with all chats, or null
 //   reload(app, id, done)  starts the engine of one chat anew, as soon as that costs it nothing. Gives back how to call it off,
 //                          which says false when the restart has begun and can't be stopped any more. `waits(why)` hears what it
-//                          waits for: 'answer', 'background', 'loop' or 'other'
+//                          waits for: 'answer', 'background', 'loop' or 'other'. It ends by itself once `still()` says no
+//   give(find, folder)     the add-on in `folder` for every chat that is open on this PC, while it runs: a chat reads its add-ons
+//                          only when its engine starts, and one with work in the background may not start anew for days. An engine
+//                          that can't take it is started anew when that costs nothing. Given again, a changed one is read again.
+//                          `find()` gives the app, or null while it isn't there yet. Gives back how to call it off
 function manager(modules) {
   for (const m of Object.values(modules)) {
     let found;
@@ -21,10 +25,11 @@ function busy(app, chat) {
   return loses === undefined ? '' : { turn: 'answer', background_task: 'background', loop: 'loop' }[loses] || 'other';
 }
 
-function reload(app, id, done, waits = () => {}, every = 1000) {
+function reload(app, id, done, waits = () => {}, every = 1000, still = () => true) {
   let timer = null, off = false, begun = false, said = '';
   const end = (error, how) => { if (!off) { off = true; done(error, how); } };
   const look = async () => {
+    if (!still()) return end(null, 'next');
     try {
       const chat = app.sessions.get(id);
       if (!chat || chat.isArchived) throw new Error('This chat is not open any more.');
@@ -44,4 +49,31 @@ function reload(app, id, done, waits = () => {}, every = 1000) {
   return () => { if (begun) return false; off = true; clearTimeout(timer); return true; };
 }
 
-module.exports = { manager, reload };
+const turns = new WeakMap();   // one add-on after the other for each engine
+function give(find, folder, { log = () => {}, every = 2000 } = {}) {
+  let off = false, tries = 60;
+  const offs = [], timers = new Set();
+  const later = fn => { const t = setTimeout(() => { timers.delete(t); if (!off) fn(); }, every); timers.add(t); };
+  const ask = query => query.reloadPlugins({ addPlugins: [{ type: 'local', path: folder }], refuseIfBusy: true })
+    .then(() => 'given', e => e && e.errorCode === 'reload_plugins_busy' ? 'busy' : 'no');
+  const one = (app, id, query) => {
+    const still = () => !off && app.sessions.get(id)?.query === query;   // another engine since then was started with the add-on already
+    const turn = (turns.get(query) || Promise.resolve()).then(async () => {
+      if (!still()) return;
+      const said = typeof query.reloadPlugins === 'function' ? await ask(query) : 'no';
+      if (!still()) return;
+      if (said === 'busy') later(() => one(app, id, query));
+      else if (said === 'no') offs.push(reload(app, id, error => { if (error) log('a chat gets what is new only when it is reloaded: ' + error.message); }, undefined, every, still));
+    });
+    turns.set(query, turn);
+  };
+  const start = () => {
+    const app = find();
+    if (!app) { if (tries--) later(start); return; }
+    for (const [id, chat] of app.sessions) if (chat.query && !chat.isArchived && chat.backend?.kind === 'local') one(app, id, chat.query);
+  };
+  start();
+  return () => { off = true; timers.forEach(clearTimeout); offs.forEach(f => f()); };
+}
+
+module.exports = { manager, reload, give };

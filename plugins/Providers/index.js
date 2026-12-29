@@ -5,7 +5,7 @@ const { definePlugin } = require('../_api');
 const { open } = require('./router');
 const older = require('./claude');
 const { claudeRooms } = require('./rooms');
-const { reload } = require('../_core/chats');
+const { reload, give } = require('../_core/chats');
 const { manager, mostUsed, untitled, titleModule, agentEnv } = require('./app');
 const { chats, engines, starters } = require('../_core/engines');
 const { known: knownIn, isClaude, EARLIER } = require('../_core/known');
@@ -144,7 +144,7 @@ function writeAgents(folder, from, all, gone) {
   write('.claude-plugin/plugin.json', JSON.stringify({ name: 'providers', version: '1.0.0', description: 'Agents that run on models of other providers' }));
 }
 
-// Who there is now. A chat that is open already hears of who is gone, one that starts later also of who is new.
+// Who there is now. The chats that are open are given it anew, see `show`.
 function writeWho(folder, all, gone) {
   tell(folder, all, gone);
   const at = path.join(folder, 'agents');
@@ -160,12 +160,13 @@ You work for another agent. Do the task and report the result.${tools ? ' Before
 `);
 }
 
-// The app opens the last chats before its plugins are there. Their engines start again with the agents, each when it is free.
-// So do all others when this plugin is loaded anew: only an engine's own word since then counts.
+// The app opens the last chats before its plugins are there. The agents come to them while they run (see engines), but one with
+// another provider also needs the router's address: its engine starts again when it is free. So it does when this plugin is
+// loaded anew: only an engine's own word since then counts.
 function catchUp(app, has, log) {
   const offs = [...app.sessions.values()].filter(c => c.query && c.backend && c.backend.kind === 'local' && !has(c))
     .map(c => reload(app, c.sessionId, error => { if (error) log('a chat has no agents until it is reloaded: ' + error.message); }));
-  if (offs.length) log(`${offs.length} chats started before this plugin, and get the agents as soon as they are free`);
+  if (offs.length) log(`${offs.length} chats with other providers started before this plugin, and start again as soon as they are free`);
   return () => offs.forEach(off => off());
 }
 
@@ -316,7 +317,8 @@ const plugin = definePlugin({
       const models = chats(app, providerOf, () => all.map(m => m.id));
       turn.undo.push(models.off);
       turn.undo.push(engines(starters(ctx.electron, modules), providerOf, router.env, agents));
-      turn.undo.push(catchUp(app, has, ctx.log));
+      turn.undo.push(() => turn.given?.());
+      turn.undo.push(catchUp(app, c => has(c) || !providerOf(c.model), ctx.log));
       const titles = untitled(app, namer, text => calledBy(Object.values(told(agents)))(text), model => !!providerOf(model) && !Object.hasOwn(providers, providerOf(model)));
       if (titles) turn.undo.push(titles); else ctx.log('Claude names chats in another way now, so a private message could reach it by that. @ offers no agents.');
       const safe = () => titles ? [...app.sessions.values()].filter(c => c.query && has(c)).map(c => c.sessionId).sort() : [];
@@ -335,7 +337,7 @@ const plugin = definePlugin({
         list();
         models.refresh(); menu.refresh();
         const now = who(), next = JSON.stringify([now, absent(now)]);
-        if (next !== agentsNow) { agentsNow = next; writeWho(agents, now, absent(now)); }
+        if (next !== agentsNow) { agentsNow = next; writeWho(agents, now, absent(now)); turn.given?.(); turn.given = give(() => app, agents, { log: ctx.log }); }
         turn.tab.look();
       };
       turn.show = show;
