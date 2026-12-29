@@ -53,7 +53,7 @@ Chats that need you come first. Snooze what can wait. Settle what is done.
 <p align="center">Pick a theme, and the blossoms change with it. Or mix your own.</p>
 
 <p align="center">
-  <img src="assets/looks.webp" width="900" alt="The panel in five themes side by side: Neon, Royal, Heaven, Halo and Blaze">
+  <img src="assets/looks.webp" width="900" alt="The panel in five themes side by side: Neon, Royal, Iris, Halo and Blaze">
 </p>
 
 <br>
