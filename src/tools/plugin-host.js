@@ -104,7 +104,7 @@ if (!host) {
   if (release.fallback) log(release.message);
   const PLUGIN_DIR = release.dir;
   const languages = nodeRequire(path.join(ROOT, 'tools', 'languages'));
-  const { Settings } = nodeRequire(path.join(ROOT, 'tools', 'languages', 'schema.js'));
+  const { Settings, accepts } = nodeRequire(path.join(ROOT, 'tools', 'languages', 'schema.js'));
   const { Gate } = nodeRequire(path.join(ROOT, 'tools', 'languages', 'gate.js'));
   const tools = { require: nodeRequire, node: NODE_PATH, program: findProgram, cacheDir: path.join(USER_DIR, 'cache'), log };
   host = globalThis.__claudePlugins = {
@@ -120,6 +120,7 @@ if (!host) {
       return host.sync();
     },
     stateFile: STATE_FILE,
+    acceptsSetting: accepts,
     entries: new Map(),
     lastErrors: new Map(),
     watchMs: WATCH_MS,
@@ -239,6 +240,14 @@ if (!host) {
     entry.gate = null;
   };
 
+  const historyFile = path.join(DATA_DIR, 'started.json');
+  let history = new Set();
+  try {
+    const saved = JSON.parse(fs.readFileSync(historyFile, 'utf8'));
+    if (Array.isArray(saved)) history = new Set(saved);
+  } catch {}
+  host.wasEnabled = name => history.has(name);
+
   host._start = async function (entry) {
     if (entry.started) return;
     entry.error = null;
@@ -252,6 +261,14 @@ if (!host) {
       }
       if (!entry.gate) throw new Error(entry.error || 'it ended while starting');
       entry.started = true;
+      if (!entry.core && !history.has(entry.name)) {
+        history.add(entry.name);
+        try {
+          fs.mkdirSync(DATA_DIR, { recursive: true });
+          fs.writeFileSync(historyFile + '.tmp', JSON.stringify([...history]));
+          fs.renameSync(historyFile + '.tmp', historyFile);
+        } catch (e) { log('could not save plugin start history: ' + e.message); }
+      }
       log('started ' + entry.name);
     } catch (e) {
       entry.error = String(e && e.message ? e.message : e);
@@ -356,11 +373,12 @@ if (!host) {
   };
 
   // Saves what the user chose; a running plugin starts again with it.
-  host.setSetting = function (name, key, value) {
+  host.setSetting = (name, key, value) => host.setSettings(name, { [key]: value });
+  host.setSettings = function (name, values) {
     const info = host._catalog().get(name);
     if (!info) return Promise.reject(new Error('there is no plugin ' + name));
     const entry = host.entries.get(name);
-    try { new Settings(name, (entry || host._load(name, info.file, info.core)).module.settings, DATA_DIR).set(key, value); } catch (e) { return Promise.reject(e); }
+    try { new Settings(name, (entry || host._load(name, info.file, info.core)).module.settings, DATA_DIR).setMany(values); } catch (e) { return Promise.reject(e); }
     return entry ? host.reload(name) : host._alone(name, () => host._settle(name)).then(() => host.list());
   };
 

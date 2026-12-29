@@ -161,7 +161,7 @@ module.exports = definePlugin({
     for (const [u, why] of Object.entries({ ...s.releaseKept, ...s.listKept })) if (PARTS[u]) parts.push(PARTS[u]); else notes[u.split('/').pop()] = WHY[why];
     return {
       rev, auto, install: st.install, checked: s.checked, quiet, busy: st.busy === 'alone' ? 'update' : st.busy, failed, offer, done, unfinished, notes, parts,
-      version: versionOf(st), quietly: st.busy === 'alone' || !!st.soon,
+      version: versionOf(st), latest: s.latest?.tag.replace(/^v/, '') || '', quietly: st.busy === 'alone' || !!st.soon,
       atStart: auto && st.install && !done && !failed && release.mayAlone(st),   // comes by itself, now or at the next start
       newer, later: !!(offer || newer) && later === (offer ? offer.version : newer),
       waiting: Object.values(s.waiting).map(({ name, description }) => ({ name, description })),

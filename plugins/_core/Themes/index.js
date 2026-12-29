@@ -133,7 +133,13 @@ module.exports = definePlugin({
     if (st.watch) st.watch.close();
     st.leave();
   },
-  status() { return { themes: active ? all(active) : [], fonts: globalThis[FONTS] || [] }; },
+  status() {
+    const themes = active ? all(active) : [];
+    const chosen = Object.fromEntries(['light', 'dark'].map(mode => [mode,
+      !active ? null : themes.find(t => t.id === active.chosen[mode] && !t.error)?.id || PLAIN,
+    ]));
+    return { themes, chosen, fonts: globalThis[FONTS] || [] };
+  },
   // The folder for the user's own themes.
   folder() {
     if (!active) throw new Error('Themes is not running');

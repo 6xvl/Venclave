@@ -22,7 +22,7 @@ A plugin is a folder with one `index` file. The ending picks the language:
 | `index.wasm` | WebAssembly from any compiler | separate local process |
 | `index.exe` | any program: Rust, Go, C#, C++ | separate local process |
 
-There is an example of each in `examples/`. Copy one into the checkout’s `plugins/` to try it. Folders starting with `_` are not loaded.
+There is an example of each in `examples/`. Copy one into the checkoutï¿½s `plugins/` to try it. Folders starting with `_` are not loaded.
 
 In developer mode, saving a file reloads the plugin after about a second. A plugin with its own process can crash or hang without holding
 up Claude; it is stopped and the reason appears on its card. Plugins are trusted local code: JavaScript, TypeScript,
@@ -368,3 +368,5 @@ Off by default. Enable alongside Providers, then open a new chat; Opus stays in 
 Small work stays in the chat, because a handoff costs more than a few steps. Reviews always go to a helper, and small work does too once Claude's usage reaches the `orchestrate` setting.
 Qwen is only suggested for large reads with spare GPU capacity; DeepSeek shows its wallet by currency and is suggested only with an available positive balance, fresh subscription limits, and a share above zero. A provider you added follows the same rules with the share from its page in the Providers tab, and is marked as paid.
 At 80% Claude and 90% Codex usage, SmartRouter advises waiting, regardless of your settings.
+
+The core Control plugin adds one `venclave` tool for listing plugins and themes, inspecting supported settings, switching plugins on or off, and choosing a theme for light mode, dark mode or both. It uses the same saved choices as the panel. Settings stay in the panel unless explicitly approved for chat or marked `public: true` in their definition; never mark sensitive settings public. Unrestricted text stays panel-only. Changes require an **Allow** click within 60 seconds, except theme selection and explicitly allowlisted harmless changes. First-time enables and all changes to settings marked `paid: true` always ask. Core plugins cannot be changed by chat except for theme selection. Its `version` and `update` commands use Venclaveâ€™s updater; the tool never runs an installer or restarts Claude.
