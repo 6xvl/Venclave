@@ -373,4 +373,4 @@ The core Control plugin adds one `venclave` tool for listing plugins and themes,
 
 ## Chat introduction
 
-Introduce gives new chats the names of enabled features and their `tell.md` instructions (up to 700 characters, no title). Disabled or failed features get only a short description. Later switch changes are noted on the next accepted message, without changing the original context.
+Introduce gives new chats the names of enabled features and their `tell.md` instructions (up to 1,200 characters, no title). A switch in a plugin's settings can have its own part in `tell.<setting>.md`. Disabled or failed features get only a short description. Later switch changes are noted on the next accepted message, without changing the original context.

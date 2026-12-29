@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 type State = 'on' | 'off' | 'failed'
-type Feature = { state: State, text: string }
+type Feature = { title: string, state: State, text: string }
 
 function isState(value: unknown): value is State {
   return value === 'on' || value === 'off' || value === 'failed'
@@ -19,7 +19,7 @@ async function changes($: EngineInterface, told: Map<string, Record<string, unkn
   const raw = await readObject($, file)
   if (!raw || !Object.keys(raw).length) return
   const features = Object.entries(raw) as [string, Feature][]
-  if (!features.every(([, feature]) => feature && isState(feature.state) && typeof feature.text === 'string')) return
+  if (!features.every(([, feature]) => feature && isState(feature.state) && typeof feature.text === 'string' && typeof feature.title === 'string')) return
   const id = await $.session.id()
   if (!/^[a-z0-9_-]{1,100}$/i.test(id)) return
   const chat = `${$.plugin.root}/../IntroduceChats/${id}.json`
@@ -30,18 +30,19 @@ async function changes($: EngineInterface, told: Map<string, Record<string, unkn
   const notes: string[] = []
   let changed = !before
   if (before) {
-    for (const [name, { state, text }] of features) {
+    for (const [name, { title, state, text }] of features) {
       const last = Object.hasOwn(before, name) ? before[name] : undefined
       if (last === state) continue
       changed = true
       if (!isState(last) && state !== 'on') continue
       const what = state === 'on' ? 'was turned on' : state === 'off' ? 'was turned off' : 'is on, but did not start'
-      notes.push('Venclave: ' + name + ' ' + what + '.' + (text ? '\n' + text : ''))
+      notes.push('Venclave: ' + title + ' ' + what + '.' + (text ? '\n' + text : ''))
     }
     for (const [name, state] of Object.entries(before)) {
       if (Object.hasOwn(now, name)) continue
       changed = true
-      if (state === 'on') notes.push('Venclave: ' + name + ' was turned off.')
+      // A part, like Bots/crews, goes with its plugin, which says it already.
+      if (state === 'on' && !name.includes('/')) notes.push('Venclave: ' + name + ' was turned off.')
     }
   }
   if (!changed) return

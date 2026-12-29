@@ -1,5 +1,6 @@
 const actions = require('../plugin-actions');
 const policy = require('./policy');
+const { title } = require('../titles');
 const updates = require('./updates');
 
 const fields = { version: [], update: [], list: [], show: ['plugin'], on: ['plugin'], off: ['plugin'], set: ['plugin', 'setting', 'value'], themes: [], theme: ['id', 'mode'] };
@@ -37,10 +38,13 @@ function commands(host, live, root) {
         return host.entries.get('Themes')?.started ? `Theme ${t.id} saved for ${mode}.` : 'Theme saved, but Themes did not start.';
       }
       const plugins = catalog();
-      if (op === 'list') return { plugins: plugins.map(p => ({ name: line(p.name), on: p.enabled, description: line(p.description), error: p.error ? 'See the plugin card for its error.' : null })), themes: current() };
-      const p = plugins.find(p => lower(p.name) === lower(input.plugin));
+      // A folder's own name comes first, so a shown name never leads to another plugin.
+      const named = name => plugins.find(p => lower(p.name) === lower(name));
+      const shown = p => [undefined, p].includes(named(title(p.name))) ? title(p.name) : p.name;
+      if (op === 'list') return { plugins: plugins.map(p => ({ name: line(shown(p)), on: p.enabled, description: line(p.description), error: p.error ? 'See the plugin card for its error.' : null })), themes: current() };
+      const p = named(input.plugin) || plugins.find(p => lower(title(p.name)) === lower(input.plugin));
       if (!p) return 'There is no plugin with that name; use list.';
-      if (op === 'show') return { plugin: line(p.name), settings: p.settings.map(s => {
+      if (op === 'show') return { plugin: line(shown(p)), settings: p.settings.map(s => {
         const { key, label, type, options, min, max, step, value } = s;
         const name = { key, label: line(label) };
         return policy.visible(p, s) ? { ...name, type, options: type === 'switch' ? [false, true] : options, min, max, step, value } : { ...name, note: panelOnly };

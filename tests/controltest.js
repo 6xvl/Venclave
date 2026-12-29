@@ -32,7 +32,7 @@ async function main() {
   fs.mkdirSync(dir, { recursive: true });
   fs.cpSync(path.join(repo, 'src/tools'), at('tools'), { recursive: true });
   fs.writeFileSync(at('developer.json'), JSON.stringify({ source: root }));
-  for (const f of ['_api.js', '_core/Control', '_core/Introduce', '_core/Notices', '_core/Themes', '_core/bridge.js', '_core/plugin-actions.js', '_core/engines.js', '_core/chats.js', '_core/recall.js', '_core/motion.js', '_core/icons.js', 'PluginsV2/mark.js']) copy(f);
+  for (const f of ['_api.js', '_core/Control', '_core/Introduce', '_core/Notices', '_core/Themes', '_core/bridge.js', '_core/plugin-actions.js', '_core/engines.js', '_core/titles.js', '_core/chats.js', '_core/recall.js', '_core/motion.js', '_core/icons.js', 'PluginsV2/mark.js']) copy(f);
   put('Sample', `{ description: 'One line\u005cnSecond line', settings: {
     flag: { type: 'switch', public: true }, apiKey: { type: 'text', default: 'do-not-return-this' },
     colour: { type: 'color', public: true }, mode: { type: 'choice', public: true, options: ['Quiet', 'Loud'] },
@@ -46,6 +46,8 @@ async function main() {
   } }`);
   put('SmoothSidebar', '{ defaultEnabled: true }');
   put('ChatSleep', `{ defaultEnabled: true, settings: { minutes: { type: 'number', min: 1, max: 15, default: 2 }, other: { type: 'text', default: 'not named in the table' } } }`);
+  put('Memory report', '{}');   // a folder with the shown name of another plugin
+  put('Door', '{}');
   put('Broken', `{ start() { throw Error('broken'); } }`);
   process.env.APPDATA = base;
   Module._load = (name, ...args) => name === 'electron' ? electron : load(name, ...args);
@@ -118,6 +120,11 @@ async function main() {
   assert.equal(host.status('ChatSleep').settings.find(s => s.key === 'minutes').value, 5);
   assert.match(await call('set', { plugin: 'ChatSleep', setting: 'other', value: 'x' }), /in the panel/);
   assert(!(await call('show', { plugin: 'ChatSleep' })).includes('not named in the table'));
+  assert.equal(JSON.parse(await call('show', { plugin: 'sleeping chats' })).plugin, 'Sleeping chats', 'by the name people see');
+  assert((await call('list')).includes('"Sleeping chats"'));
+  assert.equal(await call('on', { plugin: 'Memory report' }), 'Saved.');
+  assert(host.status('Memory report').enabled && !host.status('Door').enabled, 'the folder of that name, not the one shown so');
+  assert.equal(JSON.parse(await call('show', { plugin: 'Door' })).plugin, 'Door', 'two are never shown under one name');
   assert.deepEqual(JSON.parse(await call('show', { plugin: 'SmartRouter' })).settings.find(s => s.key === 'ui').options, ['Balanced', 'Claude — clearly']);
   assert.equal(await call('set', { plugin: 'SmartRouter', setting: 'ui', value: 'Claude — clearly' }), 'Saved.');
   // The table names only settings that exist.

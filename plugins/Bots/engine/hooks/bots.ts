@@ -14,7 +14,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     tool = (await $.tool.register({
       name: 'bots', isDeferred: false, isReadOnly: false,
-      description: 'Bots watch GitHub projects for new issues, pull requests and failed runs. Run a specialist with a job when needed for the person’s request. Use followUp only to continue that bot’s last job. Use show with the bot name for the result. Remove bots on the Bots page.',
+      description: 'Lasting AI helpers of the person, with a role, a memory and jobs of their own, by hand, on a schedule or on GitHub news. Run one when its role fits the person’s request. Use followUp only to continue that bot’s last job. Use show with the bot name for the result. Remove bots on the Bots page.',
       inputSchema: { type: 'object', additionalProperties: false, required: ['do'], properties: {
         do: { enum: ['list', 'on', 'off', 'look', 'run', 'add', 'change', 'show', 'accept', 'handover'] },
         job: { type: 'string', maxLength: 2000 }, model: { type: 'string' }, effort: { type: 'string' },
