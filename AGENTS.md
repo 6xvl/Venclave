@@ -9,11 +9,41 @@ You are helping someone use Venclave, a plugin manager for the Claude desktop ap
 - Get the installer only from https://github.com/6xvl/Venclave/releases/latest.
 - Read a plugin's source before you suggest one that does not come with Venclave. Plugins run with the person's Windows permissions, and `uses` is a label, not a wall.
 
+## Find out what is there
+
+```powershell
+foreach ($f in 'config.json','updates\state.json') { $p = "$env:APPDATA\Venclave\$f"; if (Test-Path $p) { (Get-Content $p -Raw | ConvertFrom-Json).version } }
+```
+
+Nothing: Venclave isn't installed, go to **Install**. Else the higher number is the installed version. Compare it with the [latest release](https://github.com/6xvl/Venclave/releases/latest).
+
+## Update
+
+- **0.1.7 or newer:** Venclave updates itself when Claude starts. Ask the person to close Claude completely and open it again. That is all: no download, no installer, no copying of files. With **Update automatically** off, Venclave asks them at the start instead.
+- **0.1.6 or older, or the restart changed nothing:** do **Install** below. It keeps plugins and settings.
+
 ## Install
 
-1. Check: Windows, Claude from the Microsoft Store, and `node --version` 22 or newer.
-2. The person opens `VenclaveInstaller.exe`, approves the Windows prompt and presses **Install**. It closes Claude, installs and opens Claude again. If Claude stays closed, they open it.
-3. **Venclave** is then in Claude's sidebar.
+"Install Venclave for me" means these steps:
+
+1. Check: Windows, Claude from the Microsoft Store, and `node --version` 22 or newer. Without Node.js: `winget install OpenJS.NodeJS.LTS`, after the person said yes.
+2. Download the installer:
+
+   ```powershell
+   Invoke-WebRequest https://github.com/6xvl/Venclave/releases/latest/download/VenclaveInstaller.exe -OutFile "$HOME\Downloads\VenclaveInstaller.exe"
+   ```
+
+3. Tell the person that Claude will close, that chats which are working stop, and what to press. Wait for their yes.
+4. Open it for them. Use `explorer.exe`, as here:
+
+   ```powershell
+   explorer.exe "$HOME\Downloads\VenclaveInstaller.exe"
+   ```
+
+5. The person approves the Windows prompt and presses **Install**. It closes Claude, installs and opens Claude again. If Claude stays closed, they open it.
+6. **Venclave** is then in Claude's sidebar.
+
+Don't start the installer directly or with `--install` from a chat in the Claude app. It would close the chat that runs it, and Windows can give programs started by the app their own copy of `%APPDATA%`, where Claude doesn't look.
 
 On an account without administrator rights: open the installer with a double-click and type an administrator's password when Windows asks. Not with **Run as administrator**, which sets it up for the other account.
 
