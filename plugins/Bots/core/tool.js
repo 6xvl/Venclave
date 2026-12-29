@@ -28,6 +28,9 @@ async function tool(api, onShow, input, timers = globalThis, mode) {
     }
     const denied = 'This permission mode does not allow that.';
     if (action === 'add' && rank(may) > rank(mode)) return denied;
+    // A bot that gets a folder to work in works as freely as the chat that gives it, unless told otherwise.
+    const own = () => { if (place && may === undefined) fields.may = mode; return !place || may !== undefined || rank(mode) >= 0; };
+    if (action === 'add' && !own()) return denied;
     if (action === 'add') return `Added ${summary(api.add(fields, trusted))}`;
     const key = typeof bot === 'string' ? bot.trim().toLowerCase() : '';
     const match = all.find(b => b.id === key || b.name.toLowerCase() === key);
@@ -46,6 +49,7 @@ async function tool(api, onShow, input, timers = globalThis, mode) {
       if (target && higher(target)) return denied;
       return target ? api.handover(match.id, target.id, input) : 'Choose a receiving bot by name or id.';
     }
+    if (action === 'change' && !match.may && !own()) return denied;
     if (action === 'change') return summary(api.change(match.id, fields, trusted));
     if (action === 'accept') return api.accept(match.id, api.proposal(match.id));
     if (action === 'show') return match.waitingFor ? 'Waits for you. Open its chat from the Bots page.' : match.state === 'working' ? 'The bot is still working.' : match.result || match.trouble || 'No result yet.';
