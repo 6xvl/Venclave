@@ -240,6 +240,7 @@ const plugin = definePlugin({
     const checkOne = async id => {
       const p = providers[id], record = records.read(id);
       if (!p) return;
+      if (p.own && !record) { build(); return; }   // its file was deleted
       delete p.recheck;
       let state;
       const key = p.key ? keyOf(p) : '';
