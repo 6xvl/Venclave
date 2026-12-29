@@ -3,6 +3,7 @@
 //             helper chat: any provider's model may do it, not only a cheaper Claude
 //   engines   the engine starts: with another provider it talks to the router instead of Claude
 const { recall } = require('./recall');
+const { manager, give } = require('./chats');
 
 const HIDDEN = /^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL|ANTHROPIC_CUSTOM_HEADERS)/i;   // model API credentials and address; keep Claude's OAuth login so voice can be offered
 // Claude's app starts engines like this itself when a company uses another provider. As "claude-desktop" the engine prefers
@@ -58,8 +59,8 @@ const linesOf = env => Object.entries(env).filter(([, v]) => v !== undefined).ma
 //   native.startProcess     its own code for Windows
 //   postMessage of `ports`  a message to a thread or a process that starts it
 //   childProcess.spawn      what is left
-// Without a `guide` only the chats with other providers are touched.
-function engines({ childProcess, ports = [], native }, providerOf, envOf, guide) {
+// Without a `guide` only the chats with other providers are touched. With one, the chats that are open already get it too.
+function engines({ childProcess, ports = [], native, app }, providerOf, envOf, guide) {
   const ours = (file, args, env) => {
     if (!/claude-code[\\/].*claude(\.exe)?$/i.test(String(file)) || !Array.isArray(args) || !args.includes('stream-json') || args.includes(guide)) return null;
     const model = modelOf(args), provider = providerOf(model);
@@ -81,6 +82,7 @@ function engines({ childProcess, ports = [], native }, providerOf, envOf, guide)
     const it = ours(start.program, args, objectOf(start.environment));
     return was.call(this, it ? { ...start, commandLine: `${start.commandLine} ${it.args.slice(args.length).map(quoted).join(' ')}`, environment: linesOf(it.env) } : start, ...more);
   }));
+  if (guide && app) undo.push(give(app, guide));
   return () => undo.forEach(f => f());
 }
 
@@ -89,7 +91,7 @@ function starters({ MessageChannelMain }, modules) {
   const { port1, port2 } = new MessageChannelMain(), port = Object.getPrototypeOf(port1);
   port1.close(); port2.close();
   const native = Object.entries(modules).find(([file]) => /claude-native[^\\/]*\.node$/.test(file));
-  return { childProcess: process.mainModule.require('child_process'), ports: [process.mainModule.require('worker_threads').Worker.prototype, port], native: native && native[1].exports };
+  return { childProcess: process.mainModule.require('child_process'), ports: [process.mainModule.require('worker_threads').Worker.prototype, port], native: native && native[1].exports, app: () => manager(modules) };
 }
 
 module.exports = { OTHERS, wrap, chats, engines, starters };
