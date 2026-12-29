@@ -5,7 +5,7 @@ const { steps, LIMIT } = require('./steps');
 const SAVE_ERROR = 'The bot state could not be written. Is the disk full?';
 const DAMAGED = 'The saved state of this bot is damaged. It does nothing until you start it over.';
 const { createHash, randomUUID } = require('node:crypto');
-const { pulls, ours } = require('./pulls');
+const { pulls, ours, watchKeys } = require('./pulls');
 const fs = require('node:fs');
 const path = require('node:path');
 const { round, read, memory, write } = require('./bot');
@@ -24,11 +24,13 @@ function fix(errors) {
   if (has('GH_MISSING')) return 'This needs the program "gh" from GitHub. Ask Claude to install it.';
   if (has('GH_LOGIN')) return 'GitHub needs you to sign in. Ask Claude to run: gh auth login';
   if (has('PR_PAGE_LIMIT')) return 'GitHub results reached the 1,000-item per list limit; some items may be missing.';
+  const unread = [...new Set(errors.map(e => e.pr).filter(Boolean))];
+  if (unread.length) return `GitHub could not read ${unread.join(', ')}. Check the PR links or your access.`;
   if (repos.length) return `GitHub did not answer for ${repos.join(', ')}. Is the name right?`;
   return errors.length ? 'GitHub did not answer. Are you online?' : '';
 }
 
-function fields({ name, projects, minutes = 10, every, job, model, effort, who, code, mine, perDay, answers, wakes }) {
+function fields({ name, projects, minutes = 10, every, job, model, effort, who, code, mine, perDay, answers, wakes, watch }) {
   if (typeof name !== 'string' || !name.trim() || [...name.trim()].length > 24 || /[\p{Cc}\p{Cf}]/u.test(name)) {
     throw Error('Use a bot name of 1 to 24 characters without control characters.');
   }
@@ -36,7 +38,7 @@ function fields({ name, projects, minutes = 10, every, job, model, effort, who, 
   if (model !== undefined && typeof model !== 'string') throw Error('Use a model name.');
   if (effort !== undefined && typeof effort !== 'string') throw Error('Use an effort name.');
   if (who !== undefined && typeof who !== 'string') throw Error('Use persona text or a Markdown file path.');
-  if ((job?.trim() || mine || code?.length) && projects === undefined) projects = [];
+  if ((job?.trim() || mine || code?.length || watch !== undefined) && projects === undefined) projects = [];
   if (!Array.isArray(projects) || projects.length > 20 || projects.some(p => typeof p !== 'string' || !p.trim())) {
     throw Error('Supply a list of up to 20 projects as owner/name.');
   }
@@ -47,7 +49,7 @@ function fields({ name, projects, minutes = 10, every, job, model, effort, who, 
   if (perDay !== undefined && (!Number.isInteger(perDay) || perDay < 0 || perDay > MOST)) throw Error(`Use a daily limit from 0 to ${MOST}.`);
   if (answers !== undefined && !['short', 'detailed'].includes(answers)) throw Error('Use short or detailed for answers.');
   if (wakes !== undefined && (typeof wakes !== 'string' || (wakes !== '' && !sessionId.test(wakes)))) throw Error('Choose a chat id or leave it empty.');
-  return { ...(wakes !== undefined && { wakes }), ...(answers !== undefined && { answers }), ...(mine !== undefined && { mine }), ...(code !== undefined && { code: repositories(code) }), ...(perDay !== undefined && { perDay }), name: name.trim(), projects: repositories(projects), minutes, ...(every !== undefined && { every }), ...(job !== undefined && { job: job.trim() }), ...(model !== undefined && { model }), ...(effort !== undefined && { effort }), ...(who !== undefined && { who }) };
+  return { ...(watch !== undefined && { watch: watchKeys(watch) }), ...(wakes !== undefined && { wakes }), ...(answers !== undefined && { answers }), ...(mine !== undefined && { mine }), ...(code !== undefined && { code: repositories(code) }), ...(perDay !== undefined && { perDay }), name: name.trim(), projects: repositories(projects), minutes, ...(every !== undefined && { every }), ...(job !== undefined && { job: job.trim() }), ...(model !== undefined && { model }), ...(effort !== undefined && { effort }), ...(who !== undefined && { who }) };
 }
 
 // `soon` ms after the start, after `add` and after a change of projects comes a first look, so that nothing new is missed.
@@ -274,8 +276,8 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
     clear(e);
     if (e.pending) e.again ||= !!first;   // it starts after the look that runs now
     if (stopped || !e.bot.on || e.pending || !entries.has(e.bot.id)) return;
-    if (e.bot.job && !e.bot.projects.length && !e.bot.mine) return;
-    const delay = first && (!e.bot.job || e.bot.projects.length || e.bot.mine) && soon || e.bot.minutes * 60000;
+    if (e.bot.job && !e.bot.projects.length && !e.bot.mine && !e.bot.watch?.length) return;
+    const delay = first && (!e.bot.job || e.bot.projects.length || e.bot.mine || e.bot.watch?.length) && soon || e.bot.minutes * 60000;
     e.next = now() + delay;
     e.timer = timers.setTimeout(() => look(e.bot.id), delay);
   }
@@ -304,14 +306,14 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       let result;
       const { pulls: cursor, pullSince } = store.load(id);
       const prior = { pulls: cursor, pullSince };
-      try { result = await pulls(bot.projects, bot.mine, prior, fetch, now()); }
+      try { result = await pulls(bot.projects, bot.mine, prior, fetch, now(), bot.watch); }
       catch (err) { result = { errors: [{ code: err.code }], events: [], skipped: [], after: prior }; }
       if (cancelled()) return;
       const { after, events, skipped, errors } = result;
       const time = now(), found = [...events.map(({ dossier, pr, ...row }) => row), ...skipped];
       const stats = { ...e.stats, last: time, trouble: fix(errors), news: e.stats.news + events.length,
         found: [...found, ...e.stats.found].slice(0, 30) };
-      store.change(id, latest => ({ ...append(latest, events.map(row => ({ id: randomUUID(), dossier: row.dossier, url: row.url, pr: row.pr, ready: time + 120000 }))), pulls: after.pulls, pullSince: after.pullSince, stats }));
+      store.change(id, latest => ({ ...append(latest, (bot.job || bot.wakes ? events : []).map(row => ({ id: randomUUID(), dossier: row.dossier, url: row.url, pr: row.pr, ready: time + 120000 }))), pulls: after.pulls, pullSince: after.pullSince, stats }));
       e.stats = stats;
       scheduleBatch(e);
       if (errors.length) await tell(bot, [], errors, signal);
@@ -339,7 +341,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
         if (e.bot.on) void wake(e, why, { outside: true });
       } }, () => {
       if (!cancelled()) e.stats.trouble = 'The finds could not be saved. Is the disk full?';
-    }).then(() => { if (bot.wakes && !cancelled()) return lookAtPulls(); }).finally(done);   // the chat it wakes hears about pull requests too
+    }).then(() => { if ((bot.wakes || bot.watch?.length) && !cancelled()) return lookAtPulls(); }).finally(done);   // the chat it wakes hears about pull requests too
     return e.pending;
   }
   function list() {
@@ -457,7 +459,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       return list().find(b => b.id === id);
     },
     change(id, input, trusted = false) {
-      const e = find(id), data = fields({ ...e.bot, ...input }), more = data.projects.some(p => !e.bot.projects.includes(p));
+      const e = find(id), data = fields({ ...e.bot, ...input }), more = data.projects.some(p => !e.bot.projects.includes(p)) || data.watch?.some(p => !e.bot.watch?.includes(p));
       unique(data.name, id);
       if (input.wakes && !openChat(app(), input.wakes)) throw Error('Choose an open local chat.');
       if (input.wakes !== undefined) e.workTrouble = undefined;

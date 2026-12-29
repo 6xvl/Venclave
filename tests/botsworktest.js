@@ -609,8 +609,94 @@ async function wakesTest(dir) {
   watcher.stop();
 }
 
+async function explicitTest(dir) {
+  const { pulls, ours } = require('../plugins/Bots/core/pulls');
+  const { endpointOK } = require('../plugins/Bots/core/github');
+  const tick = 1700000000000, at = new Date(tick + 1).toISOString(), key = 'x/demo#1';
+  const row = { title: 'Fix', number: 1, state: 'open', head: { sha: 'a'.repeat(40) }, user: { login: 'test' } };
+  const review = (login, id) => ({ id, user: { login }, state: 'APPROVED', submitted_at: at });
+  const comment = (login, id, body = 'A note') => ({ id, user: { login }, author_association: 'MEMBER', body, updated_at: at });
+  let reviews = [review('reviewer', 1)], comments = [comment('member', 1)], routes = [];
+  const get = async route => {
+    assert(endpointOK(route), route); routes.push(route);
+    if (route === 'user') return { login: 'test' };
+    if (route.includes('/pulls?')) return route.includes('state=open') ? [row] : [];
+    if (route.startsWith('search/issues')) return { items: [{ ...row, repository_url: 'https://api.github.com/repos/x/demo' }] };
+    if (route.endsWith('/pulls/2')) throw Object.assign(Error('Gone'), { code: 'GH_404' });
+    if (route.endsWith('/pulls/1')) return row;
+    if (route.includes('/issues/1/comments')) return comments;
+    if (route.includes('/reviews?')) return reviews;
+    if (route.includes('/check-runs')) return { check_runs: row.failed ? [{ name: 'Build', status: 'completed', conclusion: 'failure' }] : [] };
+    return [];
+  };
+  const look = (before, repos = ['x/demo'], mine = false, watch = []) => pulls(repos, mine, before, get, tick, watch);
+  const first = await look({}); assert.equal(first.events.length + first.skipped.length, 0);
+  reviews.push(review('robot[bot]', 2), review('reviewer', 3), review('test', 4));
+  comments.push(comment('member', 2), comment('test', 3));
+  const next = await look(first.after);
+  assert.deepEqual(next.events.map(x => ours(x.reason).split('; ').sort()), [['Maintainer or reviewer commented', 'PR approved']]);
+  assert.equal((await look(next.after)).events.length, 0);
+  // Opened and approved between two looks: all of it is new. Opened before: only what comes from now on.
+  for (const [created, times] of [[at, 1], [new Date(tick - 86400000).toISOString(), 0]]) {
+    row.created_at = created;
+    const born = await look({ pulls: {}, pullSince: tick }); assert.equal(born.events.length, times);
+    assert.equal((await look(born.after)).events.length, 0);
+  }
+  delete row.created_at;
+  row.user.login = 'other'; reviews = []; comments = [];
+  const alone = await look({}, [], false, [key, 'x/demo#2']);
+  assert.equal(alone.errors[0]?.code, 'GH_404'); assert(alone.after.pulls[key]);
+  comments = [comment('member', 9)]; row.failed = true; row.mergeable = false;
+  for (const [repos, mine] of [[[], true], [['x/demo'], false]]) {
+    routes = [];
+    const combined = await look(alone.after, repos, mine, [key]);
+    assert.equal(combined.events[0]?.reason, 'Maintainer or reviewer commented');
+    assert.equal(routes.filter(r => r.includes('/issues/1/comments')).length, 1);
+    assert.deepEqual(combined.skipped.map(x => x.reason).sort(), ['A check failed on the newest commit', 'Merge conflict']);
+  }
+  row.state = 'closed'; row.closed_at = at;
+  const closed = await look(alone.after, [], false, [key]);
+  assert(closed.events[0]?.reason.includes('PR closed'));
+  routes = []; await look(closed.after, [], false, [key]);
+  assert.deepEqual(routes, ['user', 'repos/x/demo/pulls/1']);
+  row.state = 'open'; row.closed_at = null; comments.push(comment('member', 10, '@test'));
+  assert((await look(closed.after, [], false, [key])).events[0]?.reason.includes('You were mentioned'));
+  comments = [comment('member', 20)]; reviews = [];
+  const added = await look({ pulls: {}, pullSince: tick }, [], false, [key]);
+  row.state = 'closed'; row.closed_at = at;
+  const initiallyClosed = await look({}, [], false, [key]);
+  assert.equal(initiallyClosed.after.pulls[key].seen, undefined);
+  row.state = 'open'; row.closed_at = null;
+  const firstOpen = await look(initiallyClosed.after, [], false, [key]);
+  row.user.login = 'test'; comments = []; reviews = [{ ...review('reviewer', 50), body: 'Looks good @test' }];
+  const approved = await look({});
+  reviews[0] = { ...reviews[0], state: 'DISMISSED' };
+  const dismissed = await look(approved.after);
+  row.state = 'closed'; row.merged = true; row.closed_at = at; row.merged_at = at; row.merged_by = { login: 'test' };
+  const selfMerge = await look(dismissed.after, [], false, [key]);
+  const failures = [];
+  for (const [label, actual] of [['added PR', added], ['first open look', firstOpen], ['dismissed review', dismissed], ['own merge', selfMerge]]) {
+    if (actual.events.length) failures.push(label);
+  }
+  assert.deepEqual(failures, []);
+  assert.notEqual(dismissed.after.pulls[key].seen['review:50'], approved.after.pulls[key].seen['review:50']);
+  assert(selfMerge.skipped.some(x => x.reason === 'PR merged'));
+  row.state = 'open'; row.merged = false; row.closed_at = row.merged_at = null;
+  const api = bots({ dir, timers: { setTimeout() {}, clearTimeout() {} }, get });
+  api.add({ name: 'Legacy', projects: ['x/demo'] });
+  assert.match(await tool(api, null, { do: 'add', name: 'Watch', watch: [key, 'https://github.com/X/Demo/pull/1'] }), /Added Watch/);
+  assert.deepEqual(api.list()[1].watch, [key]);
+  assert.match(await tool(api, null, { do: 'list', bot: 'watch' }), /x\/demo#1/);
+  assert.match(await tool(api, null, { do: 'change', bot: 'watch', watch: ['https://elsewhere/x/demo/pull/1'] }), /could not/);
+  assert.throws(() => api.change('watch', { watch: Array.from({ length: 21 }, (_, i) => `x/demo#${i + 1}`) }));
+  await api.look('watch'); assert.equal(api.list()[1].pendingJobs, 0);
+  api.stop();
+  const reloaded = bots({ dir, timers: { setTimeout() {}, clearTimeout() {} } });
+  assert.deepEqual(reloaded.list().map(b => b.id), ['legacy', 'watch']); reloaded.stop();
+}
+
 const dir = fs.mkdtempSync(path.join(process.argv.slice(2).find(arg => arg !== '--wakes-only') || require('node:os').tmpdir(), 'bots-work-'));
-wakesTest(path.join(dir, 'wakes')).then(() => process.argv.includes('--wakes-only') ? undefined : test(dir)).then(() => console.log('Bots work tests passed'), err => {
+wakesTest(path.join(dir, 'wakes')).then(() => explicitTest(path.join(dir, 'explicit'))).then(() => process.argv.includes('--wakes-only') ? undefined : test(dir)).then(() => console.log('Bots work tests passed'), err => {
   console.error(err);
   process.exitCode = 1;
 }).finally(() => fs.rmSync(dir, { recursive: true, force: true }));

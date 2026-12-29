@@ -75,6 +75,13 @@ class Port { postMessage() {} close() {} }
     await page.send('Input.insertText', { text: 'nd' }); await press('Add');
     await until('the second project', () => bot().projects.length === 2); assert.deepEqual(bot().projects, ['me/garden', 'me/pond']);
 
+    for (const ref of ['https://github.com/Me/Pond/pull/9', 'me/garden#10']) {
+      await click('.b-add input'); await page.send('Input.insertText', { text: ref }); await press('Add');
+      const key = ref.includes('/pull/') ? 'me/pond#9' : 'me/garden#10';
+      await until('the watched pull request', () => bot().watch?.includes(key));
+      await press(`Stop watching ${key}`); await until('the PR was removed', () => !bot().watch?.includes(key));
+    }
+
     await press('Ask Claude'); await until('the message box', async () => /gate squeaks/.test(await text('.ProseMirror')));
     assert.equal(await ev(`!!document.querySelector('#venclave')`), false, 'the panel is out of the way');
 

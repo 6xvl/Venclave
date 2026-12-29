@@ -10,15 +10,34 @@ const validSha = s => typeof s === 'string' && /^[a-f0-9]{40}$/i.test(s);
 const failed = new Set(['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure', 'error']);
 const ask = /\?|\b(?:please|could you|can you|would you|need you|request changes)\b/i;
 
-function classify(item, { login, own, reviewers, repeated }) {
+const isBot = item => item.user?.type === 'Bot' || /\[bot\]$/i.test(loginOf(item));
+const plain = new Set(['PR approved', 'Maintainer or reviewer commented']);
+
+function watchKeys(values) {
+  if (!Array.isArray(values) || values.length > 20) throw Error('Supply up to 20 pull requests.');
+  return [...new Set(values.map(value => {
+    const key = typeof value === 'string' && value.trim().toLowerCase().replace(/^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/([1-9]\d*)\/?$/, '$1#$2');
+    const ref = key && /^([^#]+)#([1-9]\d*)$/.exec(key);
+    if (!ref || !validRepo.test(ref[1]) || !validNumber(Number(ref[2]))) throw Error('Use owner/repo#number or a GitHub pull request link.');
+    return key;
+  }))];
+}
+
+function classify(item, { login, own, watched, reviewers, repeated }) {
   const who = loginOf(item);
+  if (item.state === 'DISMISSED') return [false, 'Review dismissed'];
   if (who === login) return [false, 'Your own action'];
   if (repeated) return [false, 'Repeated bot comment'];
   if ((String(item.body || '').match(/@[a-z0-9-]+/gi) || []).some(name => name.toLowerCase() === `@${login}`)) return [true, 'You were mentioned'];
-  if (!own) return [false, 'Discussion on someone else’s PR'];
-  if (role.has(item.author_association) || reviewers.has(who)) {
+  if (!own && !watched) return [false, 'Discussion on someone else’s PR'];
+  const reviewer = role.has(item.author_association) || reviewers.has(who);
+  if (reviewer) {
     if (item.state === 'CHANGES_REQUESTED') return [true, 'Reviewer requested changes'];
     if (ask.test(item.body || '')) return [true, 'Maintainer or reviewer asked a question'];
+  }
+  if (!isBot(item)) {
+    if (own && item.state === 'APPROVED') return [true, 'PR approved'];
+    if (reviewer && (String(item.body || '').trim() || watched && item.state === 'APPROVED')) return [true, 'Maintainer or reviewer commented'];
   }
   return [false, 'No question or change request for you'];
 }
@@ -28,13 +47,13 @@ const date = (...values) => values.map(value => typeof value === 'string' ? Date
 const closeTime = row => date(row.closed_at, row.merged_at);
 const commentTime = row => date(row.updated_at, row.submitted_at, row.created_at);
 
-async function pulls(repos, mine, before, get, look = Date.now()) {
+async function pulls(repos, mine, before, get, look = Date.now(), watch = []) {
   const stamp = at => ({ time: at ?? look, timeSource: at == null ? 'look' : 'github' });
   const when = at => `${new Date(at ?? look).toISOString()} (${at == null ? 'look time' : 'GitHub'})`;
   const login = String((await get('user')).login || '').toLowerCase();
   if (!/^[a-z0-9-]{1,39}$/.test(login)) throw Object.assign(Error('Sign in to GitHub.'), { code: 'GH_LOGIN' });
   const previous = before.pulls || {}, after = {}, events = [], skipped = [], errors = [];
-  const keys = new Set(), baseline = !before.pulls;
+  const explicit = new Set(watch), keys = new Set(explicit), baseline = !before.pulls;
   const since = before.pullSince;
   const newClosing = (row, old) => !old || old.closed && closeTime(row) > old.closedAt;
   let retryNew = false;
@@ -75,7 +94,9 @@ async function pulls(repos, mine, before, get, look = Date.now()) {
     }
   } catch (err) {
     if (err.code === 'STOPPED') throw err;
-    return { after: before, errors: [{ code: err.code }], events, skipped };
+    if (!explicit.size) return { after: before, errors: [{ code: err.code }], events, skipped };
+    errors.push({ code: err.code });
+    retryNew = true;
   }
   for (const [key, old] of Object.entries(previous)) {
     if (old.closed) after[key] = old;
@@ -84,13 +105,14 @@ async function pulls(repos, mine, before, get, look = Date.now()) {
   for (const key of keys) {
     const [repo, raw] = key.split('#'), number = Number(raw);
     if (!validRepo.test(repo) || !validNumber(number)) continue;
+    const watched = explicit.has(key);
     const base = `repos/${repo}/pulls/${number}`, old = previous[key], skippedBefore = skipped.length;
     const readPages = (route, query) => pages(route, query, undefined, undefined, true);
     try {
       const first = await get(base);
       if (!validSha(first.head?.sha)) throw Error('Missing head commit.');
       const sha = first.head.sha, own = loginOf(first) === login;
-      if (mine && !own) continue;
+      if (mine && !own && !watched) continue;
       const closed = first.state === 'closed', merged = !!(first.merged || first.merged_at);
       const closedAt = closeTime(first);
       const closedTime = date(merged ? first.merged_at : first.closed_at);
@@ -103,10 +125,11 @@ async function pulls(repos, mine, before, get, look = Date.now()) {
       const lifecycle = `#${number} ${text(first.title, 90)} (by ${author || 'unknown'})`;
       const opened = closed && !old && openedAt >= since;
       const closedReason = merged ? 'PR merged' : 'PR closed';
-      const closeWake = own && (merged ? String(first.merged_by?.login || '').toLowerCase() !== login : !!old && !old.closed);
-      if (closed && (!old || old.closed) && (baseline || closedAt < since || !closeWake)) {
+      const closeWake = own ? (merged ? String(first.merged_by?.login || '').toLowerCase() !== login : !!old && !old.closed) : watched && !!old;
+      const historical = baseline || (!old && watched && !own) || (closedAt < since && !(watched && old));
+      if (closed && (!old || old.closed) && (historical || !closeWake)) {
         after[key] = { ...old, own, sha, closed, closedAt };
-        if (!baseline && !(closedAt < since)) {
+        if (!historical) {
           if (opened) skipped.push(note('PR activity', 'PR opened', lifecycle, openedAt));
           skipped.push(note('PR activity', closedReason, lifecycle, closedTime));
         }
@@ -136,11 +159,12 @@ async function pulls(repos, mine, before, get, look = Date.now()) {
         state.seen[id] = value;
         if (prior === value || prior && !prior.includes(':') && prior === hash(`${row.updated_at || ''} ${row.state || ''} ${row.body || ''}`)) continue;
         if (type === 'review' && row.state === 'CHANGES_REQUESTED' && decisive.get(loginOf(row)) !== row.id) continue;
-        const bot = row.user?.type === 'Bot' || /\[bot\]$/i.test(loginOf(row));
+        const bot = isBot(row);
         const fingerprint = hash(`${loginOf(row)}:${String(row.body || '').toLowerCase()}`);
         const repeated = bot && state.bots.includes(fingerprint);
         if (bot && !repeated) state.bots = [...state.bots.slice(-49), fingerprint];
-        const [wake, reason] = classify(row, { login, own, reviewers: people, repeated });
+        const [wake, reason] = classify(row, { login, own, watched, reviewers: people, repeated });
+        if (!old?.seen && plain.has(reason) && !(openedAt >= since && !watched)) continue;   // talk from before we looked, unless the PR itself is new
         if (wake) causes.push(`${when(at)} ${type} ${text(row.id, 24)} - ${text(loginOf(row), 50)} / ${text(row.author_association || 'unknown', 30)}: ${text(row.body, 700)}`);
         item(edited ? `${type === 'inline' ? 'comment' : type} edited: ${reason}` : reason, `#${number} ${loginOf(row)}: ${text(row.body, 120)}`, wake, at, loginOf(row));
       }
@@ -187,19 +211,19 @@ async function pulls(repos, mine, before, get, look = Date.now()) {
       if (err.code === 'STOPPED') throw err;
       if (old) after[key] = old; else delete after[key];
       skipped.length = skippedBefore;
-      if (err.code !== 'PR_CHANGED') errors.push({ code: err.code, repo });
-      if (!old && err.code !== 'PR_PAGE_LIMIT') retryNew = true;
+      if (err.code !== 'PR_CHANGED') errors.push({ code: err.code, repo, ...(watched && { pr: key }) });
+      if (!watched && !old && err.code !== 'PR_PAGE_LIMIT') retryNew = true;
     }
   }
   const closed = Object.keys(after).filter(key => after[key].closed).reverse();
   closed.sort((a, b) => (after[b].closedAt ?? 0) - (after[a].closedAt ?? 0));
   const pullSince = retryNew ? since : since == null ? look : Math.max(since, look - 600000);   // never before the first look
-  for (const key of closed.slice(200)) if ((after[key].closedAt ?? 0) < pullSince) delete after[key];
+  for (const key of closed.filter(key => !explicit.has(key)).slice(200)) if ((after[key].closedAt ?? 0) < pullSince) delete after[key];
   return { after: { ...before, pulls: baseline && retryNew && !Object.keys(after).length ? undefined : after, pullSince }, events, skipped, errors };
 }
 
 // Why a pull request can need the person, in our own words. Only these go into a chat that may have every tool.
-const REASONS = new Set(['You were mentioned', 'Reviewer requested changes', 'Maintainer or reviewer asked a question', 'A check failed on the newest commit', 'Merge conflict', 'PR merged', 'PR closed']);
+const REASONS = new Set(['You were mentioned', 'Reviewer requested changes', 'Maintainer or reviewer asked a question', 'A check failed on the newest commit', 'Merge conflict', 'PR merged', 'PR closed', ...plain]);
 const ours = reason => String(reason).split('; ').filter(part => REASONS.has(part.replace(/^(?:comment|review) edited: /, ''))).join('; ');
 
-module.exports = { pulls, classify, ours };
+module.exports = { pulls, classify, ours, watchKeys };

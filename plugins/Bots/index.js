@@ -93,9 +93,9 @@ function plugin(exec = execFile, timers = globalThis) {
       });
       const state = active = { api, gateway, mine: [] };
       // What the page asks for. Every answer goes back to the window that asked.
-      const run = async ({ do: what, id, on, url, name, projects, minutes, code, mine, perDay, answers, wakes, ids }) => {
-        if (what === 'add') return api.add({ name, projects, minutes, code, mine, perDay }).id;
-        if (what === 'change') return void api.change(id, { ...(answers && { answers }), ...(wakes !== undefined && { wakes }), ...(name && { name }), ...(projects && { projects }), ...(minutes && { minutes }), ...(code !== undefined && { code }), ...(mine !== undefined && { mine }), ...(perDay !== undefined && { perDay }) });
+      const run = async ({ do: what, id, on, url, name, projects, watch, minutes, code, mine, perDay, answers, wakes, ids }) => {
+        if (what === 'add') return api.add({ name, projects, watch, minutes, code, mine, perDay }).id;
+        if (what === 'change') return void api.change(id, { ...(answers && { answers }), ...(wakes !== undefined && { wakes }), ...(name && { name }), ...(projects && { projects }), ...(watch !== undefined && { watch }), ...(minutes && { minutes }), ...(code !== undefined && { code }), ...(mine !== undefined && { mine }), ...(perDay !== undefined && { perDay }) });
         if (what === 'turn') return void api.turn(id, on === true);
         if (what === 'look') return void api.look(id);
         if (what === 'remove') return void api.remove(id);

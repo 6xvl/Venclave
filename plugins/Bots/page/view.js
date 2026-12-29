@@ -137,8 +137,20 @@ const VenclaveBots = (() => {
       run(kit); return it;
     }
     const b = bots.find(x => x.id === open) || bots[0]; open = b.id;
-    const project = h('input', 'b-in'); project.placeholder = 'Add owner/name'; project.value = draft; project.addEventListener('input', () => { draft = project.value; }); project.setAttribute('aria-label', 'Add a project'); project.dataset.control = 'more ' + b.id;
-    const add = h('form', 'b-add', '', project, h('button', 'b-btn', 'Add')); add.addEventListener('submit', e => { e.preventDefault(); const p = project.value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, ''); if (p) kit.send({ do: 'change', id: b.id, projects: [...b.projects, p] }, () => { draft = ''; }); });
+    const project = h('input', 'b-in'); project.placeholder = 'Add project or pull request'; project.value = draft; project.addEventListener('input', () => { draft = project.value; }); project.setAttribute('aria-label', 'Add a project or pull request'); project.dataset.control = 'more ' + b.id;
+    const watch = b.watch || [];
+    const add = h('form', 'b-add', '', project, h('button', 'b-btn', 'Add'));
+    add.addEventListener('submit', e => {
+      e.preventDefault();
+      const p = project.value.trim();
+      if (p) kit.send({ do: 'change', id: b.id, ...(p.includes('#') || /\/pull\//i.test(p) ? { watch: [...watch, p] } :
+        { projects: [...b.projects, p.replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '')] }) }, () => { draft = ''; });
+    });
+    const watched = (p, key, values, remove) => {
+      const label = h('span', '', p), x = press('b-x', '', () => kit.send({ do: 'change', id: b.id, [key]: values.filter(q => q !== p) }), { 'aria-label': `Stop watching ${p}`, title: 'Stop watching' });
+      x.append(icon('bad', 13)); label.title = p;
+      return h('div', 'b-proj', '', label, ...(remove ? [x] : []));
+    };
     const often = h('select'); often.setAttribute('aria-label', 'How often'); for (const [m, t] of [[5, 'every 5 min'], [10, 'every 10 min'], [30, 'every 30 min'], [60, 'every hour'], [360, 'every 6 hours'], [1440, 'once a day']]) often.append(new Option(t, m, false, m === b.minutes)); if (![...often.options].some(o => o.selected && +o.value === b.minutes)) often.prepend(new Option(`every ${b.minutes} min`, b.minutes, true, true)); often.addEventListener('change', () => kit.send({ do: 'change', id: b.id, minutes: +often.value }));
     const size = h('select'); size.setAttribute('aria-label', 'How long the answers are'); for (const [v, t] of [['short', 'short'], ['detailed', 'a bit more']]) size.append(new Option(t, v, false, v === (b.answers || 'short'))); size.addEventListener('change', () => kit.send({ do: 'change', id: b.id, answers: size.value }));
     const wakes = h('select'); wakes.setAttribute('aria-label', 'Wakes');
@@ -148,7 +160,7 @@ const VenclaveBots = (() => {
     for (const chat of chats) wakes.append(new Option(chat.title, chat.id, false, chat.id === b.wakes));
     wakes.addEventListener('change', () => kit.send({ do: 'change', id: b.id, wakes: wakes.value }));
     const home = h('section', 'b-home', '', face(kit, b, 206, 'page', true), h('h2', '', b.name), h('p', 'b-now' + (b.trouble ? ' b-bad' : ''), saying(b)), h('div', 'b-acts', '', lookNow(kit, b, 'b-btn b-go'), toggle(kit, b)),
-      h('div', 'b-set', '', h('h3', '', 'Watches'), ...b.projects.map(p => { const s = h('span', '', p), x = press('b-x', '', () => kit.send({ do: 'change', id: b.id, projects: b.projects.filter(q => q !== p) }), { 'aria-label': `Stop watching ${p}`, title: 'Stop watching' }); x.append(icon('bad', 13)); s.title = p; return h('div', 'b-proj', '', s, ...(b.projects.length > 1 ? [x] : [])); }), add, h('p', 'b-oops', kit.error || ''), h('div', 'b-often', '', h('span', '', 'Looks'), often), h('div', 'b-often', '', h('span', '', 'Answers'), size), h('div', 'b-often', '', h('span', '', 'Wakes'), wakes)),
+      h('div', 'b-set', '', h('h3', '', 'Watches'), ...b.projects.map(p => watched(p, 'projects', b.projects, b.projects.length > 1 || watch.length > 0)), ...watch.map(p => watched(p, 'watch', watch, true)), add, h('p', 'b-oops', kit.error || ''), h('div', 'b-often', '', h('span', '', 'Looks'), often), h('div', 'b-often', '', h('span', '', 'Answers'), size), h('div', 'b-often', '', h('span', '', 'Wakes'), wakes)),
       sure === b.id ? h('div', 'b-sure', '', h('span', '', `Remove ${b.name} and its finds?`), press('b-btn', 'Keep', () => { sure = ''; kit.redraw(); }), press('b-btn', 'Remove', () => { sure = ''; kit.send({ do: 'remove', id: b.id }); }, { 'data-control': 'remove ' + b.id })) : press('b-del', 'Remove this bot', () => { sure = b.id; kit.redraw(); }));
     const who = h('div', 'b-who', '', ...bots.map(x => { const t = press('b-tab' + (x.on ? '' : ' b-off'), '', () => { open = x.id; sure = ''; kit.redraw(); }, { 'aria-pressed': String(x === b), 'data-control': 'bot ' + x.id }); t.append(face(kit, x, 40, 'tab', false), x.name); if (x.news && x !== b) t.append(h('span', 'b-count', String(x.news))); return t; }),
       (() => { const t = press('b-tab b-new', '', () => { making = true; wrong = ''; kit.redraw(); }, { 'data-control': 'new' }); t.append(icon('plus'), 'New bot'); return t; })());
