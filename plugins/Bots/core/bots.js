@@ -389,6 +389,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       if (e.writeBlocked) return SAVE_ERROR;
       if (store.load(id).inFlight) return 'A paid queue job may already have run. Dismiss its queued items before retrying.';
       if (e.bot.perDay === 0) return 'The daily limit is zero; no paid job was started.';
+      if (job === undefined && !followUp) job = e.bot.job;
       if (typeof job !== 'string' || !job.trim() || job.length > 2000) return 'Supply a job of 1 to 2000 characters.';
       if ([model, effort].some(value => value !== undefined && typeof value !== 'string')) return 'Use text for model and effort.';
       if (!Array.isArray(folders) || folders.length > 10 || folders.some(folder => typeof folder !== 'string')) return 'Supply up to ten absolute folder paths.';

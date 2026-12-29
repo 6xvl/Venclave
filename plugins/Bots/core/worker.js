@@ -221,7 +221,8 @@ async function work({ app, waiting = () => {}, signal, outside, dossier, handove
     const sent = await app.sendMessage(id, message(), undefined, { messageUuid });
     if (signal?.aborted) return {};
     if (!sent?.delivered) return reason('The bot message was not accepted.');
-    let until = Date.now() + 30 * 60000;
+    const call = () => Promise.resolve().then(() => app.updateSession(id, { title })).catch(() => {});
+    let until = Date.now() + 30 * 60000, called = !!session;
     do {
       if (signal?.aborted) return {};
       const current = inspect();
@@ -233,6 +234,7 @@ async function work({ app, waiting = () => {}, signal, outside, dossier, handove
           try { pending ||= broker?.hasPendingFor(sessionId) === true; } catch {}
         }
         waiting(pending ? id : undefined);
+        if (pending && !called) { called = true; call(); }   // the person has to find it among the chats
       }
       if (!pending && app.canRestartForModelNow(current.chat)) {
         const transcript = await app.getTranscript(id);
@@ -250,7 +252,7 @@ async function work({ app, waiting = () => {}, signal, outside, dossier, handove
         if (result && app.canRestartForModelNow(latest.chat)) {
           if (!session) {
             write(file, JSON.stringify({ id, title, cwd, job: place, ...(acting && { may: mode }), folders, outside: outside === true }));
-            Promise.resolve().then(() => app.updateSession(id, { title })).catch(() => {});
+            if (!called) call();
           }
           const output = remember(result, folder, index, outside);
           sending = false;

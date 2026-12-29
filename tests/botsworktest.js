@@ -705,6 +705,7 @@ async function act(root) {
   fs.mkdirSync(place, { recursive: true });
   const sessions = new Map(), rows = new Map();
   let sent = 0, stopped = 0, drift, pending = false, trusted;
+  const titles = [];
   const app = {
     sessions, getSession: id => sessions.get(id), canRestartForModelNow: () => true,
     permissionBroker: { hasPendingFor: () => pending },
@@ -716,6 +717,7 @@ async function act(root) {
     },
     async saveWorkspaceTrust(folder) { trusted = folder; },
     async interruptSession() { stopped++; },
+    async updateSession(id, { title }) { titles.push(title); },
     async sendMessage(id, text, _, { messageUuid }) {
       sent++;
       drift?.(sessions.get(id));
@@ -767,12 +769,22 @@ async function act(root) {
   for (drift of [c => sessions.set(String(sessions.size - 1), { ...c }), c => c.cwd = root, c => c.backend.kind = 'remote', c => c.permissionMode = 'auto']) assert.match((await run()).trouble, /stopped/);
   assert.equal(stopped, 4);
   drift = undefined;
+  pending = true; titles.length = 0;
+  const waited = run();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(titles.length, 1);
+  pending = false;
+  const awake = setInterval(() => {}, 1000);   // the wait of a job keeps no program open
+  await waited; clearInterval(awake);
+  assert.equal(titles.length, 1, 'a name the person gave meanwhile stays');
   api.change('do', { perDay: 1 });
   pending = true;
   const before = sent;
-  assert.match(await call({ do: 'run', job: 'Edit' }, 'auto'), /started/);
+  titles.length = 0;
+  assert.match(await call({ do: 'run' }, 'auto'), /started/, 'its own job');
   await new Promise(resolve => setImmediate(resolve));
   assert(api.list()[0].waitingFor);
+  assert.deepEqual(titles, ['Do: Edit'], 'a chat that waits can be found by its name');
   assert.match(await call({ do: 'run', job: 'Edit' }, 'auto'), /limit/);
   api.turn('do', false);
   await new Promise(resolve => setImmediate(resolve));
@@ -829,7 +841,8 @@ async function act(root) {
 }
 
 const dir = fs.mkdtempSync(path.join(process.argv.slice(2).find(arg => arg !== '--wakes-only') || require('node:os').tmpdir(), 'bots-work-'));
-act(path.join(dir, 'act')).then(() => wakesTest(path.join(dir, 'wakes'))).then(() => explicitTest(path.join(dir, 'explicit'))).then(() => process.argv.includes('--wakes-only') ? undefined : test(dir)).then(() => console.log('Bots work tests passed'), err => {
+process.exitCode = 1;   // until the end is reached
+act(path.join(dir, 'act')).then(() => wakesTest(path.join(dir, 'wakes'))).then(() => explicitTest(path.join(dir, 'explicit'))).then(() => process.argv.includes('--wakes-only') ? undefined : test(dir)).then(() => { process.exitCode = 0; console.log('Bots work tests passed'); }, err => {
   console.error(err);
   process.exitCode = 1;
 }).finally(() => fs.rmSync(dir, { recursive: true, force: true }));
