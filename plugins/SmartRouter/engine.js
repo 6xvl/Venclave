@@ -16,4 +16,19 @@ function inventory(home) {
   } catch { return []; }
 }
 
-module.exports = { attach, inventory };
+async function nativeCatalog(electron) {
+  const pages = electron?.webContents?.getAllWebContents?.() ?? [];
+  const reads = pages.filter(wc => !wc.isDestroyed() && /^https:\/\/claude\.ai(?:\/|$)/.test(wc.getURL())).map(async wc => {
+    try {
+      const data = await wc.executeJavaScript('window.__VenclaveProviders?.nativeModels?.()');
+      if (typeof data?.model === 'string' && Array.isArray(data.models) && data.models.includes(data.model)) return { ...data, id: 'claude' };
+    } catch {}
+    throw new Error('No native model catalog');
+  });
+  if (!reads.length) return null;
+  let timer;
+  try { return await Promise.race([Promise.any(reads).catch(() => null), new Promise(resolve => { timer = setTimeout(resolve, 300, null); })]); }
+  finally { clearTimeout(timer); }
+}
+
+module.exports = { attach, inventory, nativeCatalog };

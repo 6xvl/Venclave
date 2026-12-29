@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { choose } = require('../plugins/SmartRouter/choose');
 const { wallet, reader, claude, planReader, codexWindows, codexLimits, loaded, gpuReady } = require('../plugins/SmartRouter/limits');
-const router = require('../plugins/SmartRouter'), { advise, sources } = router;
+const router = require('../plugins/SmartRouter'), { advise, sources, receipts, currentChatModel } = router;
 const { register } = require('../plugins/SmartRouter/engine/hooks/router.ts');
 const models = ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6-luna'];
 const usage = (id, used, label = '5-hour limit') => ({ id, ready: true, windows: [{ used, label }] });
@@ -195,6 +195,136 @@ const pick = (data, size = 'medium', job = 'code', shares) => choose({ limits: d
     try { await test(); } catch (error) { failures.push(`${i + 1}: ${error.message}`); }
   }
   assert.deepEqual(failures, []);
+  const { record, history, halfLife, read: readPrefs } = require('../plugins/SmartRouter/learning');
+  const { nativeCatalog } = require('../plugins/SmartRouter/engine');
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'router-learning-'));
+  try {
+    const file = path.join(folder, 'outcomes.json'), settings = path.join(folder, 'SmartRouter.settings.json');
+    const now = Date.now(), data = limits(5, 5);
+    const route = (kind, extra = {}) => choose({ size: 'large', job: 'code', limits: data, kind, ...extra });
+    assert.equal(route('ui', { preferences: readPrefs(settings), history: history(file, now) }).best.agent, 'general-purpose');
+    fs.writeFileSync(settings, '{broken');
+    fs.writeFileSync(file, '{broken');
+    assert.equal(route('ui', { preferences: readPrefs(settings), history: history(file, now) }).best.agent, 'general-purpose');
+    fs.writeFileSync(settings, JSON.stringify({ ui: 'None' }));
+    assert.equal(route('ui', { preferences: readPrefs(settings) }).best.agent, 'providers:codex');
+    assert.equal(route('debug', { limits: limits(9, 60) }).best.agent, 'general-purpose');
+    assert.match(route('debug', { limits: limits(91, 9) }).why, /9% left/);
+    assert.equal(route('ui', { limits: limits(91, 9) }).best.agent, 'providers:codex');
+    assert.equal(route('ui', { limits: limits(91, 9), preferences: { ui: 'Claude — always' } }).best.agent, 'general-purpose');
+    assert.equal(route('ui', { limits: limits(100, 9), preferences: { ui: 'Claude — always' } }).best.agent, 'providers:codex');
+    assert.equal(route('ui', { limits: limits(95, 99), preferences: { ui: 'Claude — always' } }).best.agent, 'general-purpose');
+    assert.equal(route('ui', { limits: limits(95, 99) }).best, null);
+    assert.equal(record(file, { ai: 'prompt text' }, now), false);
+    const outcome = (ai, outcome, size = 'large') => record(file, { ai, kind: 'ui', size, outcome }, now);
+    outcome('codex', 'first_time');
+    assert.equal(route('ui', { history: history(file, now) }).best.agent, 'general-purpose');
+    for (let i = 0; i < 6; i++) { outcome('codex', 'first_time'); outcome('claude', 'failed'); }
+    const early = history(file, now);
+    assert.equal(route('ui', { history: early, preferences: { ui: 'Claude — a little' } }).best.agent, 'providers:codex');
+    assert.equal(route('ui', { history: early }).best.agent, 'general-purpose');
+    for (let i = 0; i < 14; i++) { outcome('codex', 'first_time'); outcome('claude', 'failed'); }
+    outcome('claude', 'after_correction', 'medium');
+    assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).flat().every(Number.isFinite));
+    const learned = history(file, now);
+    assert.equal(route('ui', { history: learned }).best.agent, 'providers:codex');
+    assert.match(route('ui', { history: learned }).why, /better recent record/);
+    assert.equal(route('ui', { history: learned, size: 'medium' }).best.agent, 'general-purpose');
+    assert.equal(route('ui', { history: history(file, now + 12 * halfLife) }).best.agent, 'general-purpose');
+    assert.deepEqual(route(undefined, { history: learned, preferences: { code: 'Claude — always' } }), pick(data, 'large'));
+    const unknown = [data[0], { ...data[1], model: 'future-main', models: ['future-other', 'future-main'] }];
+    assert.equal(route('code', { limits: unknown }).best.model, 'future-main');
+    assert.equal(route('research', { job: 'read' }).best.model, models[1]);
+    const native = { model: 'claude-sonnet-9-1', models: ['claude-haiku-9-1', 'claude-opus-9-1', 'claude-sonnet-9-1'] };
+    const catalog = await nativeCatalog({ webContents: { getAllWebContents: () => [{ getURL: () => 'https://claude.ai/', isDestroyed: () => false, executeJavaScript: async () => native }] } });
+    const say = (size, job) => advise(size, job, async () => data, {}, () => [{ id: 'codex', model: models[0], models }], 'ui', {}, learned.map(([at]) => [at, 0, 0]), catalog);
+    assert.equal(await say('medium', 'code'), 'Claude (claude-sonnet-9-1): You prefer it for UI.');
+    assert.equal(await say('large', 'code'), 'Claude (claude-opus-9-1): You prefer it for UI.');
+    assert.equal(await say('medium', 'review'), 'Claude (claude-opus-9-1): You prefer it for UI.');
+  } finally { fs.rmSync(folder, { recursive: true, force: true }); }
+  // Compare the no-kind decision and exact output against the version on origin/main.
+  const { execFileSync } = require('node:child_process');
+  const origin = file => execFileSync('git', ['show', `origin/main:plugins/SmartRouter/${file}`], { cwd: __dirname, encoding: 'utf8' });
+  const requireRouter = require('node:module').createRequire(require.resolve('../plugins/SmartRouter'));
+  const loadOrigin = (file, deps) => {
+    const module = { exports: {} };
+    new Function('require', 'module', origin(file))(deps, module);
+    return module.exports;
+  };
+  const baseline = loadOrigin('choose.js', requireRouter);
+  const oldAdvise = loadOrigin('index.js', id => id === './choose' ? baseline : requireRouter(id)).advise;
+  for (const size of baseline.sizes) for (const job of baseline.jobs) {
+    for (const a of [null, 0, 50, 79, 80, 95, 100]) for (const b of [null, 0, 50, 89, 90, 100]) {
+      for (const catalog of [[], [{ id: 'codex', model: models[0], models }, { id: 'local', model: 'Qwen' }], [{ id: 'codex', model: 'unknown', models: ['unknown'] }, { id: 'deepseek', model: 'deepseek-flash' }]]) {
+        const options = limits(a, b, true).map(l => ({ ...l, name: l.id, windows: (l.windows ?? []).filter(w => w.used !== null) }));
+        const shares = { deepseek: 65 };
+        const input = { size, job, limits: options, fresh: true, shares };
+        assert.deepEqual(choose(input), baseline.choose(input));
+        const args = [size, job, async () => options, shares, () => catalog];
+        assert.equal(await advise(...args), await oldAdvise(...args));
+      }
+    }
+  }
+  const raceFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'router-race-'));
+  try {
+    const file = path.join(raceFolder, 'outcomes.json');
+    const { execFile } = require('node:child_process');
+    const compete = () => new Promise((resolve, reject) => execFile(process.execPath, ['-e', `
+      const { record } = require(process.argv[1]);
+      (async () => {
+        for (let i = 0; i < 25; i++) {
+          for (;;) try { record(process.argv[2], { ai: 'codex', kind: 'debug', size: 'medium', outcome: 'first_time' }, 1); break; }
+          catch (err) { if (err.code !== 'EEXIST') throw err; await new Promise(r => setTimeout(r, 2)); }
+        }
+      })().catch(err => { console.error(err); process.exitCode = 1; });`, require.resolve('../plugins/SmartRouter/learning'), file], { timeout: 5000 }, error => error ? reject(error) : resolve()));
+    await Promise.all([compete(), compete()]);
+    assert.equal(history(file, 1).reduce((sum, row) => sum + row[1], 0), 50);
+    assert.deepEqual(fs.readdirSync(raceFolder), ['outcomes.json']);
+  } finally { fs.rmSync(raceFolder, { recursive: true, force: true }); }
+  let clock = Date.now();
+  const tickets = receipts(() => clock);
+  const work = { ai: 'claude', kind: 'ui', size: 'small' };
+  const id = tickets.issue(work), accept = (input, save = () => true) => tickets.accept({ id, ...work, ...input }, save);
+  const output = await advise('medium', 'code', async () => limits(91, 20), {}, () => [{ id: 'codex', model: models[0], models }], 'debug', null, null, null, null, tickets.issue);
+  const returned = output.match(/\[([\w-]+)\]$/)?.[1];
+  assert.ok(returned);
+  assert.equal(tickets.accept({ id: returned, ai: 'codex', kind: 'debug', size: 'medium' }, () => true), true);
+  assert.equal(accept({ id: 'invented' }), false);
+  assert.equal(accept({ ai: 'codex' }), false);
+  assert.equal(accept({ kind: 'code' }), false);
+  assert.equal(accept({ size: 'large' }), false);
+  assert.equal(accept({}, () => false), false);
+  assert.equal(accept({}), true);
+  assert.equal(accept({}), false);
+  const expiring = tickets.issue(work);
+  clock += 86400000;
+  assert.equal(accept({ id: expiring }), false);
+  tickets.clear();
+  assert.equal(currentChatModel({ sessions: new Map([['desktop', { model: 'claude-opus-9-1', cliSessionId: 'engine' }]]) }, 'engine'), 'claude-opus-9-1');
+  const now = Date.now();
+  const typed = { size: 'small', job: 'code', kind: 'code', chatModel: 'claude-opus-9-1', now, limits: limits(10, 20) };
+  typed.limits[0].model = 'claude-sonnet-9-1';
+  typed.limits[0].windows.push({ label: 'Weekly · Opus', used: 100 });
+  assert.notEqual(choose(typed).best.agent, 'this chat');
+  assert.notEqual(choose({ ...typed, chatModel: undefined }).best.agent, 'this chat');
+  assert.equal(choose({ ...typed, chatModel: 'claude-sonnet-9-1' }).best.agent, 'this chat');
+  assert.equal(choose({ ...typed, size: 'medium', job: 'plan', kind: 'plan', limits: limits(50, 50) }).best.agent, 'general-purpose');
+  const reset = limits(91, 20);
+  reset[0].windows[0].resets = new Date(now + 60000).toISOString();
+  assert.equal(choose({ ...typed, size: 'medium', kind: 'ui', limits: reset }).best.agent, 'general-purpose');
+  const capped = limits(30, 0);
+  Object.assign(capped[1], codexLimits({ rateLimits: { primary: { usedPercent: 20 } }, rateLimitsByLimitId: { [models[1]]: { primary: { usedPercent: 99, resetsAt: (now + 60000) / 1000 } } } }));
+  assert.equal(choose({ ...typed, size: 'large', limits: capped }).best.agent, 'providers:codex');
+  const table = [0, 50, 65, 80, 88, 92, 95, 99].map(used => ['None', 'Claude — a little', 'Claude — clearly'].map(pref => {
+    const { best } = choose({ ...typed, size: 'medium', limits: limits(used, 20), preferences: { code: pref } });
+    return best.agent === 'general-purpose' ? 'Claude' : 'Codex';
+  }));
+  assert.deepEqual(table, [
+    ['Claude', 'Claude', 'Claude'],
+    ...Array.from({ length: 2 }, () => ['Codex', 'Claude', 'Claude']),
+    ...Array.from({ length: 2 }, () => ['Codex', 'Codex', 'Claude']),
+    ...Array.from({ length: 3 }, () => ['Codex', 'Codex', 'Codex']),
+  ]);
   for (const size of ['toggle', 'small', 'medium', 'large']) {
     const own = size === 'toggle' || size === 'small', work = pick(limits(5, 5), size);
     assert.equal(work.best.agent, own ? 'this chat' : 'providers:codex', 'a few steps cost less than a handoff');
@@ -275,6 +405,9 @@ const pick = (data, size = 'medium', job = 'code', shares) => choose({ limits: d
     await router.start({ venclave: { setting: async () => undefined }, userDir: user, pluginDir: path.join(__dirname, '../plugins/SmartRouter'), modules: { [path.join(chunks, 'index.chunk-main.js')]: { exports: {} } }, electron: { MessageChannelMain: class { port1 = new Port(); port2 = new Port(); } } });
     try {
       const { port, token } = JSON.parse(fs.readFileSync(path.join(user, 'data/SmartRouter/bridge.json'), 'utf8'));
+      const feedback = await fetch(`http://127.0.0.1:${port}/how_it_went?ai=codex&kind=debug&size=large&outcome=first_time`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
+      assert.match(await feedback.text(), /unused routing ID/);
+      assert.equal(fs.existsSync(path.join(user, 'data/SmartRouter/outcomes.json')), false);
       assert.equal((await fetch(`http://127.0.0.1:${port}/ready`, { method: 'POST', headers: { authorization: `Bearer ${token}` } })).status, 204);
       for (let i = 0; i < 100 && !globalThis.planLoads; i++) await new Promise(r => setTimeout(r, 20));
       assert.equal(globalThis.planLoads, 1, 'found when a chat opens');
@@ -294,12 +427,12 @@ const pick = (data, size = 'medium', job = 'code', shares) => choose({ limits: d
   const capture = async (enabled, live = enabled, afterStart = live, stillOn = enabled) => {
     const handlers = {}, put = [], name = 'mcp__plugin_smart-router__who_should_do_it';
     register((event, a, b) => { handlers[event] = b ? (...args) => { assert(a.tool.includes(args[1].tool)); return b(...args); } : a; return { catch() {} }; });
-    const $ = { fs: { read: async () => { if (!enabled) throw Error(); return JSON.stringify({ port: 1234, token: 'a'.repeat(64) }); } }, plugin: { root: '/test' }, tool: { register: spec => { put.push(spec); return { tool: name }; } }, http: { fetch: async url => ({ ok: live, text: url }) } };
+    const $ = { fs: { read: async () => { if (!enabled) throw Error(); return JSON.stringify({ port: 1234, token: 'a'.repeat(64) }); } }, plugin: { root: '/test' }, tool: { register: spec => { put.push(spec); return { tool: name }; } }, session: { id: async () => 'test-session' }, http: { fetch: async url => ({ ok: live, text: url }) } };
     await handlers['session.start']($, {}, () => 'started');
     live = afterStart; enabled = stillOn;
     const apply = blocks => handlers['prompt.context']($, { blocks }, e => e);
     const context = await apply([]);
-    return { put, context, repeated: await apply(context.blocks), answer: () => handlers['tool.run']($, { tool: name, size: 'small', job: 'code' }) };
+    return { put, context, repeated: await apply(context.blocks), answer: args => handlers['tool.run']($, { tool: name, size: 'small', job: 'code', ...args }) };
   };
   const first = await capture(true);
   assert.deepEqual(first.put, (await capture(true)).put);
@@ -311,8 +444,10 @@ const pick = (data, size = 'medium', job = 'code', shares) => choose({ limits: d
   assert.match(first.context.blocks[0]?.text ?? '', /^Make one known change yourself without asking.*anything bigger ask first/, 'a small fix still asks, since the limits decide');
   assert.match(first.context.blocks[0]?.text ?? '', /mcp__plugin_smart-router__who_should_do_it.*ToolSearch/);
   assert.deepEqual((await capture(false)).context.blocks, []);
-  assert.match(first.put[0].description, /explicit AI choice first/);
+  assert.match(first.context.blocks[0].text, /explicit AI choice takes precedence/);
   assert.match((await first.answer()).result, /size=small&job=code/);
+  assert.match((await first.answer({ kind: 'debug' })).result, /kind=debug&session=test-session/);
+  assert.match((await first.answer({ action: 'how_it_went', id: 'receipt', ai: 'codex', kind: 'debug', outcome: 'after_correction' })).result, /how_it_went\?id=receipt&ai=codex&kind=debug&size=small&outcome=after_correction/);
   assert.deepEqual((await capture(false)).put, []);
   assert.deepEqual((await capture(true, false)).put, []);
   console.log('SmartRouter tests passed');
