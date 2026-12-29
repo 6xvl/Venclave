@@ -1,0 +1,59 @@
+{
+  "tools": [
+    {
+      "name": "Bash",
+      "description": "Run a shell command.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "Monitor",
+      "description": "Watch a background process.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "timeout_ms": {
+            "type": "number"
+          },
+          "command": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "Workflow",
+      "description": "Run a workflow.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "script": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ],
+  "claudeRoles": [
+    "user",
+    "system"
+  ],
+  "otherRoles": [
+    "user"
+  ]
+}

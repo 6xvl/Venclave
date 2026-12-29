@@ -5,6 +5,8 @@ const { Readable, Transform } = require('stream');
 
 const SHAPES = { messages: require('./shapes/messages'), responses: require('./shapes/responses'), chat: require('./shapes/chat') };
 const { view, tokens } = require('./view');
+const catalog = require('./catalog');
+const toolCatalog = require('./tool-catalog');
 const MOST = 128 * 1024 * 1024;
 const TYPES = { 400: 'invalid_request_error', 401: 'authentication_error', 403: 'permission_error', 404: 'not_found_error', 413: 'request_too_large', 429: 'rate_limit_error', 529: 'overloaded_error' };
 
@@ -84,8 +86,12 @@ function parse(raw) {
   catch { throw new Refused(400, 'The request is not JSON.'); }
 }
 
-function prepare(asked, { model, format, room, requested, capacity, count, chat, provider, usage }) {
-  const ask = plain(asked);
+function prepare(asked, { model, format, room, requested, capacity, count, chat, provider, usage, lean, active }) {
+  const original = plain(asked);
+  lean ??= !!chat && !asked.messages.some(m => m.role === 'assistant') && original.tools?.some(t => catalog.recallName.test(t.name)) === true;
+  const lists = lean ? catalog.compact(original) : { ask: original, entries: [] };
+  const selected = lean ? toolCatalog.prepareTools(lists.ask, active) : { ask: lists.ask };
+  const { ask } = selected;
   ask.model = model;
   const cuts = [];
   const copy = limited(ask, room, (before, after) => cuts.push([before, after]));
@@ -95,7 +101,8 @@ function prepare(asked, { model, format, room, requested, capacity, count, chat,
     size += tokens(copy.max_tokens) - tokens(requested);
   }
   const body = count ? null : JSON.stringify(SHAPES[format].ask(copy, { chat, provider, usage }));
-  return { size, cuts, body, tools: SHAPES[format].answer && ask.tools?.map(({ name }) => ({ name })) };
+  return { size, cuts, body, lean, active: selected.active, hidden: selected.hidden, recall: selected.recall,
+    entries: count ? [] : [...lists.entries, ...(selected.entries || [])], tools: ask.tools?.map(({ name }) => ({ name })) };
 }
 
 const reserve = (capacity, requested) => Math.min(requested, Math.max(1024, Math.floor(capacity / 4)), Math.floor(capacity / 2));
@@ -224,10 +231,12 @@ async function responses(reply) {
   }
 }
 
-async function handle(req, res, providers, secret, keyOf, limits, log, pool, gone) {
+async function handle(req, res, providers, secret, keyOf, limits, log, pool, gone, modes) {
   const given = Buffer.from(String(req.headers.authorization || '')), wanted = Buffer.from('Bearer ' + secret);
   if (given.length !== wanted.length || !crypto.timingSafeEqual(given, wanted)) throw new Refused(403, 'Only for chats of this PC.');
-  const [, id, path] = /^\/([\w-]+)(\/[^?]*)/.exec(req.url) || [];
+  const [, id, route] = /^\/([\w-]+)(\/[^?]*)/.exec(req.url) || [];
+  const agent = route?.startsWith('/agent/');
+  const path = agent ? route.slice(6) : route;
   const provider = Object.hasOwn(providers, id || '') && providers[id];
   if (!path || req.method !== 'POST' || !path.startsWith('/v1/messages') || (!provider && !gone(id))) throw new Refused(404, 'Not here.');
   if (!provider) throw new Refused(400, gone(id) + ' Nothing was sent.');
@@ -244,6 +253,7 @@ async function handle(req, res, providers, secret, keyOf, limits, log, pool, gon
   const asked = large ? null : parse(raw);
   const format = provider.shape || 'messages', shape = SHAPES[format];
   const count = path === '/v1/messages/count_tokens', chat = req.headers['x-claude-code-session-id'];
+  let mode = agent ? { lean: false } : modes.get(chat), substitutes, recall;
   let reply, stream, guess = Infinity, model, key, listed, capacity, requested, room, ask, streaming;
   function options(info) {
     if (!ask) {
@@ -266,7 +276,7 @@ async function handle(req, res, providers, secret, keyOf, limits, log, pool, gon
     }
     if (capacity < 2) throw new Refused(400, 'This model has no room for this chat. Pick a model with more room.');
     room = Math.min(capacity - reserve(capacity, requested), guess);
-    return { model: ask.model, format, room, requested, capacity, count, chat, provider: id, usage: provider.usage };
+    return { model: ask.model, format, room, requested, capacity, count, chat, provider: id, usage: provider.usage, lean: mode?.lean, active: mode?.active };
   }
   for (let attempt = 0; ; attempt++) {
     const done = large ? await pool.submit(raw, options, left.signal) : prepare(asked, options(asked));
@@ -275,6 +285,10 @@ async function handle(req, res, providers, secret, keyOf, limits, log, pool, gon
     ask.tools = done.tools;
     for (const [before, after] of done.cuts) log(`${model} ${before} ${after}`);
     if (count) return send(res, 200, { input_tokens: done.size });
+    if (chat && !agent) modes.set(chat, mode = { lean: done.lean, active: done.active });
+    substitutes = toolCatalog.substitutions(done.hidden || [], done.tools?.map(t => t.name));
+    recall = done.recall;
+    catalog.remember(chat, done.entries);
     headers ||= { ...(provider.key && { 'x-api-key': login }), ...(provider.headers && provider.headers()) };
     reply = await fetch(provider.url, {
       method: 'POST', signal: left.signal, ...(provider.own && { redirect: 'error' }),
@@ -321,12 +335,26 @@ async function handle(req, res, providers, secret, keyOf, limits, log, pool, gon
   }
   if (!shape.answer) {
     const type = reply.headers.get('content-type') || 'application/json';
+    if (substitutes.size) {
+      if (!/event-stream/.test(type)) {
+        const answer = await reply.json();
+        if (Array.isArray(answer.content)) answer.content = answer.content.map(b => toolCatalog.rewriteBlock(b, substitutes, recall));
+        return send(res, 200, answer);
+      }
+      const events = toolCatalog.rewriteEvents(eventsOf(reply.body), substitutes, recall);
+      return relay(res, events, id);
+    }
     res.writeHead(200, { 'content-type': type });
     const body = Readable.fromWeb(reply.body).on('error', () => res.destroy());
     return (/event-stream/.test(type) ? body.pipe(signed(id)) : body).pipe(res);
   }
-  const events = cleaned(shape.answer(stream, ask), clean);
+  const original = cleaned(shape.answer(stream, ask), clean);
+  const events = substitutes.size ? toolCatalog.rewriteEvents(original, substitutes, recall) : original;
   if (!streaming) return send(res, 200, await whole(events));
+  return relay(res, events, id);
+}
+
+async function relay(res, events, id) {
   res.writeHead(200, { 'content-type': 'text/event-stream' });
   for await (const e of events) {
     if (e.type === 'message_start') e.message.id = idOf(id);
@@ -366,12 +394,13 @@ const send = (res, status, value) => { res.writeHead(status, { 'content-type': '
 // provider isn't there any more, or nothing for one that never was.
 function open(providers, keyOf, kept, log, gone = () => '') {
   kept.limits ||= new Map();
+  kept.catalogModes ||= new Map();
   kept.secret ||= crypto.randomBytes(24).toString('hex');
   const pool = views();
   const sessions = new Map();
   const server = http.createServer((req, res) => {
     const chat = req.headers['x-claude-code-session-id'];
-    const start = () => !res.destroyed && handle(req, res, providers, kept.secret, keyOf, kept.limits, log, pool, gone);
+    const start = () => !res.destroyed && handle(req, res, providers, kept.secret, keyOf, kept.limits, log, pool, gone, kept.catalogModes);
     const task = (sessions.get(chat) || Promise.resolve()).then(start).catch(e => {
       if (res.destroyed) return;
       if (!(e instanceof Refused)) log('request failed: ' + e.message);
@@ -394,8 +423,8 @@ function open(providers, keyOf, kept, log, gone = () => '') {
       // "opus" and the other short names mean the chat's own model there, so agents that ask for one still work.
       const names = (id, model) => Object.fromEntries([['OPUS', model], ['SONNET', model], ['FABLE', model], ['HAIKU', providers[id]?.small || model]].map(([k, v]) => [`ANTHROPIC_DEFAULT_${k}_MODEL`, v]));
       // The engine owns the complete history. Only the outgoing copy has a smaller budget.
-      const env = (id, model) => ({
-        ANTHROPIC_BASE_URL: `http://127.0.0.1:${kept.port}/${id}`, ANTHROPIC_AUTH_TOKEN: kept.secret,
+      const env = (id, model, agent = false) => ({
+        ANTHROPIC_BASE_URL: `http://127.0.0.1:${kept.port}/${id}${agent ? '/agent' : ''}`, ANTHROPIC_AUTH_TOKEN: kept.secret,
         ...names(id, model), CLAUDE_CODE_MAX_CONTEXT_TOKENS: '1000000',
       });
       resolve({ env, close: () => { kept.open = false; pool.close(); server.close(); server.closeAllConnections(); } });
