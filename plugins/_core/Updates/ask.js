@@ -12,6 +12,7 @@ function question(u) {
   const why = u.failed.slice(0, 300);
   if (why && u.unfinished) return { type: 'problem', title: 'The update is not finished', text: why + '\nThe next start of Claude finishes it or takes it back.', buttons: ['OK'] };
   if (why) return { type: 'question', mood: 'sad', title: 'The update did not work', text: 'Venclave works on as before. ' + why, buttons: ['Later', 'Try again'] };
+  if (u.newer && !u.later) return { type: 'question', title: `Venclave ${u.newer} is out`, text: 'Restart Claude first, the last update waits for that.' + (u.auto && u.install ? ' Then this one installs itself.' : ''), buttons: ['OK'] };
   if (u.done) {
     if (u.done.seen) return null;
     const text = u.done.restart ? 'Your plugins are up to date now. The rest works from the next start of Claude.' : 'Your plugins are up to date now.';
@@ -27,13 +28,14 @@ function question(u) {
   return { type: 'question', title: `Venclave ${version} is out`, text: says.join('\n'), buttons };
 }
 
-let said = '';
+let said = '', leaves;   // whether what is shown leaves by itself; not known when this file was loaded anew
 // act('later' | 'update' | 'page') does what was chosen.
 module.exports = function ask(status, act) {
   const q = question(status), now = JSON.stringify(q);
   if (now === said) return;
   said = now;
-  if (!q) { if (!(status.done && status.done.alone)) notices.drop(SLOT); return; }   // the note about it leaves by itself
+  if (!q) { if (!(leaves ?? (status.done && status.done.alone))) notices.drop(SLOT); return; }
+  leaves = q.type === 'note' && !q.stays;
   const { mood, stays, ...notice } = q;
   notices.show(notice, { slot: SLOT, mood, stays, answered(button) { if (q.type !== 'note') { said = ''; act(DOES[button]); } } });
 };
