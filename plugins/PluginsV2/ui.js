@@ -51,7 +51,7 @@
     #venclave button,#venclave input{font:inherit;color:inherit;margin:0}
     #venclave button{border:0;background:none;padding:0;cursor:pointer}
     #venclave button:disabled{cursor:default}
-    #venclave :is(button,input):focus-visible{outline:2px solid var(--v-accent);outline-offset:2px}
+    #venclave :is(button,input,textarea):focus-visible{outline:2px solid var(--v-accent);outline-offset:2px}
     #venclave .v-box{width:min(920px,100%);height:min(760px,100%);display:flex;flex-direction:column;overflow:hidden;background:var(--cds-surface-2,#1f1f1f);border-radius:14px;box-shadow:0 0 0 1px var(--v-line),0 24px 64px rgba(0,0,0,.35)}
     #venclave .v-head{display:flex;align-items:center;gap:10px;padding:18px 16px 14px 22px}
     #venclave .v-mark{margin:-4px 0 0 -4px;padding:2px 4px 4px}
@@ -110,8 +110,10 @@
     #venclave .v-list:has(.v-form){align-items:start}
     #venclave .v-form{display:flex;flex-direction:column;gap:8px;margin:2px 6px 8px 0;padding-top:10px;border-top:1px solid var(--v-line)}
     #venclave .v-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px;font-size:13px}
+    #venclave .v-row.v-row-wide{flex-direction:column;align-items:stretch}
     #venclave .v-row>span{min-width:0;overflow-wrap:anywhere}
     #venclave .v-row input,#venclave .v-row select{width:130px;height:28px;padding:0 8px;border:0;border-radius:6px;background:var(--v-hover);color:inherit;font:inherit}
+    #venclave .v-row textarea{width:100%;min-height:110px;padding:8px;border:0;border-radius:6px;background:var(--v-hover);color:inherit;font:inherit;resize:vertical}
     #venclave .v-row input[type=color]{width:44px;padding:3px}
     #venclave .v-foot{display:flex;align-items:center;gap:8px;margin-top:auto;min-height:32px;font-size:12px;color:var(--v-dim)}
     #venclave .v-state{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -239,7 +241,8 @@
     p.settings.forEach(function (s) {
       var value = wait && wait.key === s.key ? wait.value : s.value;
       var id = p.name + '/' + s.key;
-      var row = el('label', 'v-row');
+      var area = s.type === 'textarea' || (s.type === 'text' && /Text$/.test(s.key));
+      var row = el('label', 'v-row' + (area ? ' v-row-wide' : ''));
       row.appendChild(el('span', '', s.label));
       function save(chosen) {
         delete drafts[id];
@@ -259,8 +262,8 @@
         c.value = value;
         c.addEventListener('change', function () { save(c.value); });
       } else {
-        c = el('input');
-        c.type = s.type;
+        c = el(area ? 'textarea' : 'input');
+        if (area) c.rows = 6; else c.type = s.type;
         ['min', 'max'].forEach(function (k) { if (s[k] !== undefined) c.setAttribute(k, s[k]); });
         if (s.type === 'number') c.step = s.step === undefined ? 'any' : s.step;
         c.value = drafts[id] !== undefined ? drafts[id] : value;
