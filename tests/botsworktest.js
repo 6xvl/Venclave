@@ -742,7 +742,12 @@ async function act(root) {
     assert.match(await call({ ...plain, name: mode }, mode), new RegExp(`May: ${mode},`), 'the mode of the chat that gives the folder');
     api.remove(mode.toLowerCase());
   }
-  assert.match(await call({ ...plain, name: 'Reader', place: undefined }, 'auto'), /Only read/);
+  const reader = await call({ ...plain, name: 'Reader', place: undefined }, 'auto');
+  assert.match(reader, /Only read/); assert.doesNotMatch(reader, /every/, 'no schedule, nothing watched');
+  assert.match(await tool(api, null, { do: 'change', bot: 'reader', every: 60, projects: ['x/demo'], minutes: 5 }, undefined, 'auto'), /GitHub every 5 min, 0 unseen: x\/demo\. Repeats its job every 60 min\./);
+  assert.doesNotMatch(await tool(api, null, { do: 'change', bot: 'reader', perDay: 0 }, undefined, 'auto'), /Repeats/);
+  await tool(api, null, { do: 'off', bot: 'reader' }, undefined, 'auto');
+  assert.doesNotMatch(await tool(api, null, { do: 'list' }), /every/, 'one that is off does nothing by itself');
   assert.match(await tool(api, null, { do: 'change', bot: 'reader', place }, undefined, 'auto'), /May: auto,/);
   assert.match(await tool(api, null, { do: 'change', bot: 'reader', place }, undefined, 'bypassPermissions'), /May: auto,/, 'one that has a mode keeps it');
   api.remove('reader');

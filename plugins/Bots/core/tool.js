@@ -4,7 +4,10 @@ const off = 'The Bots plugin is off.';
 const actions = ['list', 'on', 'off', 'look', 'run', 'add', 'change', 'show', 'accept', 'handover'];
 
 function summary(bot) {
-  return `${bot.name} (${bot.id}): ${bot.waitingFor ? 'Waits for you' : bot.state}, every ${bot.minutes} min, ${bot.news} unseen; ${bot.projects.join(', ') || 'no projects'}. ${bot.may ? `May: ${bot.may}, place: ${bot.place}.` : 'Only read.'}${bot.trouble ? ` ${bot.trouble}` : ''}`;
+  const watched = [...bot.projects, ...(bot.watch || []), ...(bot.mine ? ['own pull requests'] : [])];
+  const looks = bot.on && watched.length ? ` Looks at GitHub every ${bot.minutes} min, ${bot.news} unseen: ${watched.join(', ')}.` : '';
+  const repeats = bot.on && bot.job && bot.every && bot.perDay !== 0 ? ` Repeats its job every ${bot.every} min.` : '';
+  return `${bot.name} (${bot.id}): ${bot.waitingFor ? 'Waits for you' : bot.state}.${looks}${repeats} ${bot.may ? `May: ${bot.may}, place: ${bot.place}.` : 'Only read.'}${bot.trouble ? ` ${bot.trouble}` : ''}`;
 }
 
 function details(bot) {
