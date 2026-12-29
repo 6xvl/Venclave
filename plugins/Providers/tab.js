@@ -2,8 +2,9 @@
 // an answer, not in an error.
 const services = require('./services');
 const { address, isNear } = require('./address');
-const { checked } = require('./keys');
-const { test } = require('./own');
+const { checked, binding } = require('./keys');
+const engines = require('../_core/engines-here');
+const { test, probe, bound } = require('./own');
 const { EARLIER } = require('../_core/known');
 const { SHAPES } = require('./records');
 const RULE = require('./agents-plugin/called.json');
@@ -36,8 +37,8 @@ module.exports = function tab({ builtIn, providers, records, keys, states, keyOf
     const own = !Object.hasOwn(builtIn, id), record = records.read(id) || {}, broken = record.broken || '';
     const p = providers[id] || (own ? null : builtIn[id]), service = services[record.service], on = Object.hasOwn(providers, id);
     const name = own ? record.name || (service ? service.name : (known.providers()[id] || {}).name || id) : p.title || p.name;
-    const local = !own && !!p.list && !p.key, near = own && !service && !broken && isNear(record.url);
-    const key = own ? !!keys.get(id) : !!p.key && !!keyOf(p), hidden = new Set(record.hidden);
+    const local = Boolean(record.discovered) || (!own && !!p.list && !p.key), near = own && !service && !broken && isNear(record.url);
+    const key = own ? !!keys.get(id, bound(record)) : !!p.key && !!keyOf(p), hidden = new Set(record.hidden);
     const listed = own ? [...new Map([...((record.seen || {}).models || []), ...(record.models || [])].map(m => [m.id, m])).values()] : Object.entries(p.models).map(([model, name]) => ({ id: model, name }));
     const models = listed.map(m => ({ id: m.id, name: m.name || m.id, on: !hidden.has(m.id), hand: !!(record.models || []).some(h => h.id === m.id) }));
     const at = states.get(id) || {}, takesKey = own || !!p.key;
@@ -67,8 +68,24 @@ module.exports = function tab({ builtIn, providers, records, keys, states, keyOf
   const owned = id => { const r = records.read(id); if (!r || Object.hasOwn(builtIn, id)) throw new Error('This provider is not there any more.'); return r; };
   const some = id => { if (!Object.hasOwn(builtIn, id)) owned(id); return records.read(id) || {}; };
 
+  const saved = () => [...Object.values(builtIn).map(p => p.list).filter(Boolean), ...records.ids().map(id => records.read(id)?.url).filter(Boolean)];
+  const already = url => saved().some(a => engines.sameAddress(a.replace(/\/models$/, ''), url));
+  let discoveries = [];
   const does = {
-    async add({ service, url, name, key, format, model }) {
+    async discover() {
+      discoveries = await engines.look('chat', saved().map(a => a.replace(/\/models$/, '')), probe);
+      return { engines: discoveries, known: engines.engines.filter(r => r.format === 'chat').map(({ name, about }) => ({ name, about })) };
+    },
+    discoverSite({ name }) {
+      const row = engines.engines.find(r => r.name === name && r.format === 'chat');
+      if (row) browse(row.site);
+    },
+    addEngine({ url }) {
+      const row = discoveries.find(r => r.address === url);
+      if (!row || already(url)) throw new Error('That engine is already added or was not found.');
+      return does.add({ name: row.name, url }, row.items);
+    },
+    async add({ service, url, name, key, format, model }, discovered) {
       const listed = Object.hasOwn(services, service || '') && services[service];
       if (listed && records.read(service)) throw oops('', `${listed.name} is there already.`);
       const record = listed ? { service } : { name: nameFor(name) };
@@ -79,7 +96,11 @@ module.exports = function tab({ builtIn, providers, records, keys, states, keyOf
       if (!held && (listed || !isNear(record.url))) throw oops('key', 'Type the key you got there.');
       if (format && !SHAPES.includes(format)) throw oops('format', 'Pick a format.');
       if (format) record.shape = format;
-      const found = await test(record, held ? held.key : '');
+      const found = discovered ? { state: 'ready', api: record.url, shape: 'chat', models: discovered } : await test(record, held ? held.key : '');
+      if (discovered) {
+        record.discovered = true;
+        record.seen = { api: found.api, shape: found.shape, models: found.models };
+      }
       if (found.state === 'refused') { held = null; throw oops('key', `${label} doesn't take this key. Copy it again, all of it.`); }
       if (found.state === 'key') throw oops('key', `${label} answers only with a key.`);
       if (found.state === 'down') throw oops(listed ? '' : 'url', listed ? `${label} doesn't answer. Check your internet and try again. Your key is kept until you leave this page.` : 'Nobody answers at this address. Is it right, and is the server running?');
@@ -92,15 +113,16 @@ module.exports = function tab({ builtIn, providers, records, keys, states, keyOf
       let id = service;
       const taken = id => RESERVED.includes(id) || [services, builtIn, known.providers()].some(all => Object.hasOwn(all, id)) || records.ids().includes(id);
       if (!listed) for (let n = 2, base = id = slug(record.name); taken(id); n++) id = `${base}-${n}`;
-      if (held) await keys.set(id, held.key);
+      if (held && !discovered) await keys.set(id, held.key, bound(record));
       try { records.write(id, { ...record, enabled: true }); } catch (e) { keys.drop(id); throw e; }
       held = null;
       states.delete(id);
       build();
-      await recheck(id);
+      if (discovered) { states.set(id, { state: 'ready', at: Date.now() }); show(); }
+      else await recheck(id);
       return { id, text: `${label} is added.` };
     },
-    set({ id, field, value }) {
+    async set({ id, field, value }) {
       const now = some(id);
       if (now.broken) throw new Error('Its file can\'t be read, so nothing was changed.');
       let text = 'Saved', again = false;
@@ -114,9 +136,10 @@ module.exports = function tab({ builtIn, providers, records, keys, states, keyOf
         let url;
         try { url = address(value); } catch (e) { throw oops('url', e.message); }
         if (url === now.url) return { text };
-        const had = !!keys.get(id);
-        keys.drop(id);   // before the address: the key must never get to the new one
-        records.write(id, { url, seen: undefined, shape: undefined, hidden: undefined, main: undefined });
+        const had = keys.get(id, bound(now), true);
+        keys.drop(id);   // before the address: the key must never get to the new one, in no version
+        try { records.write(id, { url, seen: undefined, discovered: undefined, shape: undefined, hidden: undefined, main: undefined }); }
+        catch (e) { if (had) await keys.set(id, had, bound(now)); throw e; }
         again = true;
         if (had) text = 'Saved. The old key was deleted, so it can\'t get to the new address. Type the key for this one.';
       } else throw new Error('This can\'t be changed.');
@@ -125,9 +148,9 @@ module.exports = function tab({ builtIn, providers, records, keys, states, keyOf
       return { text };
     },
     async key({ id, key }) {
-      some(id);
+      const record = some(id);
       if (Object.hasOwn(builtIn, id) && !builtIn[id].key) throw new Error('This one takes no key.');
-      if (key) { try { await keys.set(id, key); } catch (e) { throw oops('key', e.message); } } else keys.drop(id);
+      if (key) { try { await keys.set(id, key, Object.hasOwn(builtIn, id) ? binding(id, builtIn[id].url) : bound(record)); } catch (e) { throw oops('key', e.message); } } else keys.drop(id);
       states.delete(id);
       build(); show();
       recheck(id);

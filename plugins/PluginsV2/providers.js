@@ -52,6 +52,7 @@ var VenclaveProviders = (function () {
   var waits = {};         // number of a command -> { control, value } until its answer
   var marks = {};         // control -> { text, bad }, what came of it
   var fields = {};        // control -> { input, saved }: a redraw puts the same field back, with what is typed in it
+  var discoveries, knownEngines;
   var sure = false, find = '', kept = false, askFormat = false, focus = '';
 
   function reset(to, which) {
@@ -81,6 +82,8 @@ var VenclaveProviders = (function () {
     if (said && kit) kit.say(said);
     // Its page was left: what came of it is said in the list, and never in another form.
     if (w.view !== view) { if (w.what === 'add' && answer.ok && page === 'list') marks.top = { text: said }; return; }
+    if (w.what === 'discover' && answer.ok) { discoveries = answer.engines; knownEngines = answer.known; return; }
+    if (w.what === 'addEngine' && answer.ok) { discoveries = discoveries.filter(r => r.address !== w.value); }
     if (w.what === 'add') {
       if (answer.ok && answer.id) { view++; page = 'one'; id = answer.id; marks = { top: { text: answer.text } }; fields = {}; kept = false; askFormat = false; focus = 'back'; return; }
       // The key was taken out of its field when it was sent. The plugin has it for the next try, unless it was wrong.
@@ -201,7 +204,30 @@ var VenclaveProviders = (function () {
     check.disabled = !!waiting('check');
     var add = button('Add provider', 'add', function () { go('pick', '', 'back'); }, 'plus');
     add.classList.add('v-main');
-    part(list, 'Providers', [check, add]);
+    var discover = button(waiting('discover') ? 'Looking…' : 'Find running engines', 'discover', function () { send('discover', 'discover', {}); });
+    discover.disabled = !!waiting('discover');
+    part(list, 'Providers', [check, add, discover]);
+    if (discoveries) {
+      if (!discoveries.length) {
+        list.appendChild(kit.el('p', 'v-lead', 'No engine is running.'));
+        list.appendChild(button('Add by address', 'engine address', function () { go('form', '', 'back'); }));
+        var details = kit.el('details');
+        details.appendChild(kit.el('summary', '', 'Known engines'));
+        knownEngines.forEach(function (r) {
+          var line = kit.el('p');
+          line.appendChild(button(r.name, 'engine site ' + r.name, function () { kit.push({ type: 'provider', what: 'discoverSite', name: r.name }); }));
+          line.appendChild(kit.el('span', '', ' ' + r.about)); details.appendChild(line);
+        });
+        list.appendChild(details);
+      }
+      discoveries.forEach(function (r) {
+        var control = 'engine ' + r.name, line = kit.el('p');
+        line.appendChild(kit.el('span', '', r.name + ': ' + r.items.map(function (m) { return m.name || m.id; }).join(', ') + ' '));
+        var save = button('Add', control, function () { send('addEngine', control, { url: r.address }, r.address); });
+        save.disabled = !!waiting(control); line.appendChild(save); list.appendChild(line);
+        note(list, marks[control], control);
+      });
+    }
     list.appendChild(kit.el('p', 'v-lead', 'Other AIs for your chats. Those that are ready are in Claude\u2019s model menu.'));
     note(list, marks.top, 'top');
     var rows = kit.el('div', 'v-rows');
@@ -418,5 +444,5 @@ var VenclaveProviders = (function () {
     }
   }
 
-  return { css: CSS, fill: fill, take: take, reset: function () { reset(); waits = {}; } };
+  return { css: CSS, fill: fill, take: take, reset: function () { reset(); waits = {}; discoveries = knownEngines = undefined; } };
 })();

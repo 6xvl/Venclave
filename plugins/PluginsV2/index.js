@@ -39,7 +39,7 @@ module.exports = definePlugin({
     if (active) return;
     const { app, webContents } = ctx.electron;
     const { electron, chrome, node } = process.versions, versions = { claude: app.getVersion?.(), electron, chromium: chrome, node };
-    const script = '(function () {' + ['mark.js', '../_core/stage.js', 'look/sprites.js', 'look/scene.js', 'look/icons.js', 'themes.js', 'providers.js', 'ui.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();';
+    const script = '(function () {' + ['mark.js', '../_core/stage.js', 'look/sprites.js', 'look/scene.js', 'look/icons.js', 'themes.js', 'providers.js', 'voice.js', 'ui.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();';
     const st = { wcs: new Map(), onWcCreated: null, timer: null, busy: new Set(), told: new Map(), toldProviders: new Map() };
 
     const inject = wc => {
@@ -81,6 +81,28 @@ module.exports = definePlugin({
 
     const handleCommand = async (wc, cmd) => {
       if (!cmd || !cmd.type) return;
+      if (cmd.type === 'voice') {
+        const entry = globalThis.__claudePlugins?.entries.get('Providers');
+        const api = entry?.started && entry.module.voices?.();
+        let answer = { what: cmd.what, id: cmd.id };
+        try {
+          if (!api) answer.off = true;
+          else if (cmd.what === 'list') {}
+          else if (cmd.what === 'look') answer.found = await api.look();
+          else if (cmd.what === 'voices') answer.voices = await api.voices(cmd.id);
+          else if (cmd.what === 'choose') api.choose(cmd.id, cmd.voice, cmd.speed);
+          else if (cmd.what === 'remove') api.remove(cmd.id);
+          else if (cmd.what === 'change') await api.change(cmd.id, cmd.value);
+          else if (cmd.what === 'add') {
+            const base = String(cmd.value?.name || cmd.value?.kind || 'voice').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 22).replace(/-$/, '') || 'voice';
+            const saved = api.list().services;
+            let id = base; for (let i = 2; saved.some(s => s.id === id); i++) id = `${base}-${i}`;
+            await api.add(id, cmd.value);
+          }
+        } catch { answer.error = 'That voice setting could not be saved. Check its details and try again.'; }
+        if (isClaudePage(wc)) await wc.executeJavaScript(`window.__ClaudePluginsV2?.voice(${JSON.stringify(api ? api.list() : null)},${JSON.stringify(answer)});0`);
+        return;
+      }
       if (cmd.type === 'provider') {   // it can have a key in it, so it goes nowhere else
         const { type, n, ...rest } = cmd, tab = providersTab();
         tellProviders(wc, { n, ...(tab ? await tab.run(rest) : { ok: false, error: 'Providers is not running.' }) });

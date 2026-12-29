@@ -1,3 +1,4 @@
+const voiceServices = require('../_core/voices');
 // Other providers in Claude's own chats. One file in `providers` is one that comes with Venclave; records.js has those the user added.
 const fs = require('fs'), path = require('path');
 const { Worker } = require('worker_threads');
@@ -10,8 +11,8 @@ const { manager, mostUsed, untitled, titleModule, agentEnv } = require('./app');
 const { chats, engines, starters } = require('../_core/engines');
 const { known: knownIn, isClaude, EARLIER } = require('../_core/known');
 const { records: recordsIn } = require('./records');
-const { keys: keysIn } = require('./keys');
-const { test, made } = require('./own');
+const { keys: keysIn, binding } = require('./keys');
+const { bound, test, made } = require('./own');
 const tab = require('./tab');
 
 const TRIES = 60, AGAIN = 2000, LOOK = 15000, HOUR = 60 * 60 * 1000, SOON = 60 * 1000, MANY = 25, FIRST = 10;
@@ -191,9 +192,15 @@ const plugin = definePlugin({
     const file = await ctx.venclave.setting('keys');
     if (over()) return;
     const builtIn = load(path.join(ctx.pluginDir, 'providers')), records = recordsIn(path.join(data, 'ProviderList'), id => Object.hasOwn(builtIn, id)), keys = keysIn(path.join(data, 'ProviderKeys'));
+    turn.voices = voiceServices.create(data);
+    turn.voiceLoop = voiceServices.loop;
     const providers = {};   // those that are on, as the router and the menu have them
     const states = new Map();   // id: { state, at }, from the last check
-    const keyOf = p => p.own ? keys.get(p.key) : keys.get(idOf(p)) || keyIn(file, p.key), idOf = p => Object.keys(builtIn).find(id => builtIn[id] === p);
+    const ownKey = (id, expected) => {
+      const current = records.read(id);
+      return current && !current.broken && bound(current) === expected ? keys.get(id, expected) : '';
+    };
+    const keyOf = p => p.own ? ownKey(p.key, p.binding) : keys.get(idOf(p), binding(idOf(p), p.url)) || keyIn(file, p.key), idOf = p => Object.keys(builtIn).find(id => builtIn[id] === p);
     const isOn = id => { const r = records.read(id), own = !Object.hasOwn(builtIn, id); return r ? !r.broken && r.enabled !== false : !own; };
     const build = () => {
       const own = records.ids().filter(id => !Object.hasOwn(builtIn, id));
@@ -201,13 +208,14 @@ const plugin = definePlugin({
       for (const id of [...Object.keys(builtIn), ...own].filter(isOn)) {
         const record = records.read(id) || {};
         if (!own.includes(id)) builtIn[id].hidden = new Set(record.hidden);
-        providers[id] = own.includes(id) ? made(id, record, () => keys.get(id)) : builtIn[id];
+        providers[id] = own.includes(id) ? made(id, record, () => ownKey(id, bound(record))) : builtIn[id];
       }
     };
     build();
     // One without a key or a login is not offered. A server on this PC is, while it runs.
     const ready = ([id, p]) => {
-      if ((states.get(id) || {}).state === 'refused') return false;
+      const state = states.get(id)?.state;
+      if (state === 'refused' || (state === 'down' && p.discovered)) return false;
       try { return p.own ? p.near || !!keyOf(p) : p.key ? !!keyOf(p) : p.headers ? !!p.headers() : !!p.list; } catch (e) { return false; }
     };
     const usable = () => Object.entries(providers).filter(ready);
@@ -351,7 +359,7 @@ const plugin = definePlugin({
     };
     turn.tab = tab({
       builtIn, providers, records, keys, states, keyOf, known,
-      keyInFile: p => !!p.key && !p.own && !keys.get(idOf(p)) && !!keyIn(file, p.key),
+      keyInFile: p => !!p.key && !p.own && !keys.get(idOf(p), binding(idOf(p), p.url)) && !!keyIn(file, p.key),
       check: checkOne, build, show: () => (turn.show || list)(),
       chats: id => chatsNow().filter(c => providerOf(c.model) === id).length,
       browse: url => ctx.electron.shell.openExternal(url),
@@ -365,7 +373,7 @@ const plugin = definePlugin({
 });
 
 function pages(ctx, turn, shown, ask, chatSize, want) {
-  const code = ['../_core/motion.js', '../_core/icons.js', 'switchline.js', 'menu.js', 'pings.js', 'pingpanel.js', 'slashmenu.js', 'page.js', 'voice.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
+  const code = ['../_core/motion.js', '../_core/icons.js', '../_core/speech.js', 'switchline.js', 'menu.js', 'pings.js', 'pingpanel.js', 'slashmenu.js', 'page.js', 'voice.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
   let now = shown();
   const script = () => `(function(all){var MODELS=all[0],PROVIDERS=[{name:'Anthropic'}].concat(all[1]),TOP=all[2],AGENTS=all[3],SENDERS=all[4],SAFE=all[5];\n${code}\n})(${now});0`;
   const { app, webContents } = ctx.electron, tracked = new Map();
@@ -419,9 +427,12 @@ function pages(ctx, turn, shown, ask, chatSize, want) {
       page.loop?.abort();
       const { signal } = page.loop = new AbortController();
       try {
-        await run(wc, 'window.__VenclaveVoice?.leave?.();0');
+        await run(wc, 'window.__VenclaveVoice?.leave?.();window.__VenclaveSpeech?.leave?.();0');
         if (!signal.aborted) await run(wc, script());
-        if (!signal.aborted) { sizeLoop(wc, signal).catch(() => {}); await voiceLoop(wc, signal); }
+        if (!signal.aborted) {
+          turn.voiceLoop?.(turn.voices, wc, run, signal).catch(() => {});
+          sizeLoop(wc, signal).catch(() => {}); await voiceLoop(wc, signal);
+        }
       } catch {}
     }
     function gone() { page.loop?.abort(); tracked.delete(wc); }
@@ -437,11 +448,11 @@ function pages(ctx, turn, shown, ask, chatSize, want) {
       if (wc.isDestroyed()) continue;
       wc.removeListener('dom-ready', ready);
       wc.removeListener('destroyed', gone);
-      run(wc, 'window.__VenclaveVoice?.leave?.();window.__VenclaveProviders?.leave();0').catch(() => {});
+      run(wc, 'window.__VenclaveVoice?.leave?.();window.__VenclaveSpeech?.leave?.();window.__VenclaveProviders?.leave();0').catch(() => {});
     }
   });
   const room = (model, room) => { for (const wc of tracked.keys()) run(wc, `window.__VenclaveProviders?.room(${JSON.stringify(model)}, ${room});0`).catch(() => {}); };
   return { room, refresh: () => { const next = shown(); if (next === now) return; now = next; for (const wc of tracked.keys()) run(wc, script()); } };
 }
 
-module.exports = Object.assign(plugin, { tab: () => active && active.tab, catchUp, keyIn, look, shortNames, callable, calledBy, senders, helpers, writeAgents });
+module.exports = Object.assign(plugin, { tab: () => active && active.tab, voices: () => active?.voices, catchUp, keyIn, look, shortNames, callable, calledBy, senders, helpers, writeAgents });
