@@ -278,16 +278,32 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       scheduleBatch(e, done ? 0 : 120000);
     }, Math.max(wait, first.ready - now(), retry, 0));
   }
-  function scheduleWork(e) {
+  // The next time is saved: a restart of Claude moves nothing, and what was missed meanwhile runs once.
+  function due(e, anew) {
+    const { id, every } = e.bot, time = now(), at = time + every * 60000, saved = store.load(id).due;
+    if (!anew && saved?.every === every && saved.at < at) return saved.at - time;
+    store.change(id, state => ({ ...state, due: { at, every } }));
+    return at - time;
+  }
+  function scheduleWork(e, anew) {
     if (e.workTimer !== undefined) timers.clearTimeout(e.workTimer);
     e.workTimer = undefined;
     if (stopped || !e.bot.on || !e.bot.job || !e.bot.every || e.bot.perDay === 0 || e.writeBlocked) return;
-    e.workTimer = timers.setTimeout(() => {
+    let delay = e.bot.every * 60000;
+    try { delay = due(e, anew); } catch {}
+    const wait = ms => { e.workTimer = timers.setTimeout(fire, Math.max(ms, 60000)); };   // not while Claude is still starting
+    function fire() {
       if (stopped || !entries.has(e.bot.id) || !e.bot.on) return;
-      const pending = wake(e, 'Your scheduled job is due.');
-      scheduleWork(e);
-      return pending;
-    }, e.bot.every * 60000);
+      // Nothing is paid before the next time is saved, and a used-up limit moves the job to when it is free again.
+      try {
+        const limit = allowance(e).wait;
+        if (limit) e.workTrouble = 'Daily job limit reached.';
+        wait(limit || due(e, true));
+        if (!limit) return wake(e, 'Your scheduled job is due.');
+      } catch { e.workTrouble = SAVE_ERROR; wait(0); }
+      revision++;
+    }
+    wait(delay);
   }
   function schedule(e, first) {
     clear(e);
@@ -499,7 +515,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       update(e, { ...e.bot, on });
       if (!on) { e.ctl?.abort(); stopWork(e); }
       schedule(e, true);
-      scheduleWork(e);
+      scheduleWork(e, on);
       scheduleBatch(e);
     },
     remove(id) {

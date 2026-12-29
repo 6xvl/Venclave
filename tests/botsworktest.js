@@ -700,6 +700,46 @@ async function explicitTest(dir) {
   assert.deepEqual(reloaded.list().map(b => b.id), ['legacy', 'watch']); reloaded.stop();
 }
 
+async function scheduleTest(dir) {
+  const minute = 60000, day = 1440 * minute, begin = Date.UTC(2026, 0, 5);
+  let time = begin, waits = [];
+  const start = () => { waits = []; return bots({ dir, now: () => time, timers: { setTimeout(fn, ms) { waits.push(ms); return fn; }, clearTimeout() {} } }); };
+  let api = start();
+  api.add({ name: 'Daily', job: 'Look', every: 1440 });
+  assert.equal(waits.at(-1), day);
+  api.stop(); time += 20 * 60 * minute; api = start();
+  assert.equal(waits.at(-1), 4 * 60 * minute, 'a restart does not begin the day anew');
+  api.change('daily', { who: 'Someone' });
+  assert.equal(waits.at(-1), 4 * 60 * minute, 'nor does another change');
+  api.change('daily', { every: 60 });
+  assert.equal(waits.at(-1), 60 * minute);
+  api.stop(); time += 9 * day; api = start();
+  assert.equal(waits.at(-1), minute, 'what was missed runs soon');
+  api.turn('daily', false); time += day; api.turn('daily', true);
+  assert.equal(waits.at(-1), 60 * minute, 'turned on, it begins anew');
+  api.stop(); time -= 30 * day; api = start();
+  assert.equal(waits.at(-1), 60 * minute, 'a clock set back does not stop it');
+  api.stop();
+
+  // A job that is due: `app` is asked for once per paid start.
+  let paid = 0, fire;
+  const other = path.join(dir, 'due'), state = path.join(other, 'daily.json'), timers = { setTimeout(fn, ms) { fire = fn; waits.push(ms); return fn; }, clearTimeout() {} };
+  api = bots({ dir: other, now: () => time, app: () => { paid++; }, timers });
+  api.add({ name: 'Daily', job: 'Look', every: 1440, perDay: 1 });
+  const put = more => fs.writeFileSync(state, JSON.stringify({ ...JSON.parse(fs.readFileSync(state)), ...more }));
+  time += day; put({ budget: { time, starts: [time - day + 2 * minute] } });
+  await fire();
+  assert.equal(paid, 0); assert.equal(waits.at(-1), 2 * minute, 'the limit moves it to when it is free, not by a day');
+  time += 2 * minute;
+  fs.mkdirSync(state + '.tmp');   // nothing can be saved
+  await fire();
+  assert.equal(paid, 0, 'nothing is paid that a restart would repeat'); assert.equal(waits.at(-1), minute);
+  fs.rmdirSync(state + '.tmp');
+  await fire();
+  assert.equal(paid, 1); assert.equal(waits.at(-1), day);
+  api.stop();
+}
+
 async function act(root) {
   const dir = path.join(root, 'data', 'Bots'), place = path.join(root, 'project');
   fs.mkdirSync(place, { recursive: true });
@@ -857,7 +897,7 @@ async function act(root) {
 
 const dir = fs.mkdtempSync(path.join(process.argv.slice(2).find(arg => arg !== '--wakes-only') || require('node:os').tmpdir(), 'bots-work-'));
 process.exitCode = 1;   // until the end is reached
-act(path.join(dir, 'act')).then(() => wakesTest(path.join(dir, 'wakes'))).then(() => explicitTest(path.join(dir, 'explicit'))).then(() => process.argv.includes('--wakes-only') ? undefined : test(dir)).then(() => { process.exitCode = 0; console.log('Bots work tests passed'); }, err => {
+Promise.resolve().then(() => scheduleTest(path.join(dir, 'schedule'))).then(() => act(path.join(dir, 'act'))).then(() => wakesTest(path.join(dir, 'wakes'))).then(() => explicitTest(path.join(dir, 'explicit'))).then(() => process.argv.includes('--wakes-only') ? undefined : test(dir)).then(() => { process.exitCode = 0; console.log('Bots work tests passed'); }, err => {
   console.error(err);
   process.exitCode = 1;
 }).finally(() => fs.rmSync(dir, { recursive: true, force: true }));
