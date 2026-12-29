@@ -5,14 +5,12 @@ var VenclaveThemes = (function () {
   var CSS = `
     #venclave .v-views{display:flex;gap:2px;flex:1}
     #venclave .v-views button{height:32px;padding:0 12px;border-radius:8px;color:var(--v-dim)}
-    #venclave .v-views button:hover{color:var(--v-text)}
     #venclave .v-views button[aria-pressed="true"]{background:var(--v-hover);color:var(--v-text);font-weight:500}
     #venclave .v-list.v-themes{display:block;padding-top:4px}
     #venclave .v-part{display:flex;align-items:center;gap:8px;min-height:32px;margin:0 2px 10px}
     #venclave .v-part:not(:first-child){margin-top:32px}
     #venclave .v-part h3{flex:1;margin:0;font-size:16px;line-height:20px;font-weight:600}
     #venclave .v-small{display:flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;font-size:13px;font-weight:500;box-shadow:inset 0 0 0 1px var(--v-line)}
-    #venclave .v-small:hover{background:var(--v-hover)}
     #venclave .v-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
     #venclave .v-more-button{margin:10px 0}
     @media (prefers-reduced-motion:no-preference){
@@ -77,7 +75,6 @@ var VenclaveThemes = (function () {
     #venclave .v-line input.v-hex{width:88px;height:28px;font-family:var(--cds-font-mono,Consolas,monospace);font-size:12px}
     #venclave .v-edit .v-line{padding:8px 14px}
     #venclave .v-small.v-main{background:var(--v-accent);color:var(--cds-on-accent,#fff);box-shadow:none}
-    #venclave .v-small.v-main:hover{background:var(--v-accent);opacity:.9}
     @media (max-width:700px){#venclave .v-edit{grid-template-columns:1fr}#venclave .v-line{flex-wrap:wrap}}
   `;
 
