@@ -7,6 +7,7 @@ const { definePlugin } = require('../../_api');
 const check = require('./check');
 
 const PLAIN = 'claude';   // Claude's own look: its file is only for the picture in the tab
+const BEST = ['heaven', 'halo', 'blaze', 'mono', 'iris', 'sakura'];
 const BIGGEST = 64 * 1024;
 let active = null;
 const FONTS = Symbol.for('venclave.fontList');   // outlives this file, which is loaded anew after every change
@@ -28,7 +29,13 @@ function read(dir, own) {
 function all(dirs) {
   const found = new Map(read(dirs.ours, false).map(t => [t.id, t]));
   for (const t of read(dirs.own, true)) if (t.id !== PLAIN) found.set(t.id, t);
-  return [...found.values()].sort((a, b) => (b.id === PLAIN) - (a.id === PLAIN) || a.own - b.own || a.name.localeCompare(b.name));
+  const rank = t => {
+    if (t.id === PLAIN) return -1;
+    const best = BEST.indexOf(t.id);
+    return best >= 0 ? best : BEST.length + Number(!t.own);
+  };
+  return [...found.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
+    .map(t => ({ ...t, more: rank(t) > BEST.length }));
 }
 
 // What the page needs: the settings, with the two chosen themes' colours (null for Claude's own).

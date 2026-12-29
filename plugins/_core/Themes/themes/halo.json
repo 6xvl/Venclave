@@ -1,0 +1,21 @@
+{
+  "name": "Halo",
+  "light": {
+    "back": "#fffefa",
+    "side": "#fcf6e6",
+    "card": "#ffffff",
+    "text": "#2b2210",
+    "dim": "#6b5d3e",
+    "accent": "#a87400",
+    "glow": "#ffcf4a"
+  },
+  "dark": {
+    "back": "#14110a",
+    "side": "#0d0b06",
+    "card": "#1f1a10",
+    "text": "#fdf6e3",
+    "dim": "#c8b98f",
+    "accent": "#e6ab2e",
+    "glow": "#ffd769"
+  }
+}

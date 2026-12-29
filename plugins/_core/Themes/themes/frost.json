@@ -1,0 +1,21 @@
+{
+  "name": "Frost",
+  "light": {
+    "back": "#f8fbfc",
+    "side": "#edf3f6",
+    "card": "#ffffff",
+    "text": "#18262d",
+    "dim": "#546871",
+    "accent": "#2b7c93",
+    "glow": "#9fd8e6"
+  },
+  "dark": {
+    "back": "#0d1417",
+    "side": "#080e10",
+    "card": "#151f24",
+    "text": "#ebf5f8",
+    "dim": "#a0b5bd",
+    "accent": "#5cb5cc",
+    "glow": "#b9e8f3"
+  }
+}

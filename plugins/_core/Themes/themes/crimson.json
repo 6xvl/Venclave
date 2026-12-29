@@ -1,0 +1,21 @@
+{
+  "name": "Crimson",
+  "light": {
+    "back": "#fffafa",
+    "side": "#faeaeb",
+    "card": "#ffffff",
+    "text": "#2a1013",
+    "dim": "#70484d",
+    "accent": "#b91c2e",
+    "glow": "#ff6b78"
+  },
+  "dark": {
+    "back": "#060304",
+    "side": "#030202",
+    "card": "#150b0d",
+    "text": "#fdeced",
+    "dim": "#bfa0a3",
+    "accent": "#e5384d",
+    "glow": "#ff4b5f"
+  }
+}

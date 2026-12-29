@@ -1,0 +1,21 @@
+{
+  "name": "Royal",
+  "light": {
+    "back": "#f8f9fe",
+    "side": "#ebeefa",
+    "card": "#ffffff",
+    "text": "#141b3a",
+    "dim": "#535c80",
+    "accent": "#3348b8",
+    "glow": "#f0b93a"
+  },
+  "dark": {
+    "back": "#0a1030",
+    "side": "#070b23",
+    "card": "#121a42",
+    "text": "#f2f3ff",
+    "dim": "#aab1da",
+    "accent": "#e5b13c",
+    "glow": "#ffcf5c"
+  }
+}

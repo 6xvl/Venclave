@@ -1,0 +1,21 @@
+{
+  "name": "Dusk",
+  "light": {
+    "back": "#fff9f6",
+    "side": "#fbeee8",
+    "card": "#ffffff",
+    "text": "#311a22",
+    "dim": "#75545c",
+    "accent": "#c24e52",
+    "glow": "#ff9d7a"
+  },
+  "dark": {
+    "back": "#17101a",
+    "side": "#100b13",
+    "card": "#221826",
+    "text": "#fbecee",
+    "dim": "#c3a5b1",
+    "accent": "#ef7f77",
+    "glow": "#ffa98a"
+  }
+}

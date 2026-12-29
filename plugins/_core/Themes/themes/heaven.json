@@ -1,0 +1,21 @@
+{
+  "name": "Heaven",
+  "light": {
+    "back": "#f6faff",
+    "side": "#e9f2fd",
+    "card": "#ffffff",
+    "text": "#14243a",
+    "dim": "#50647f",
+    "accent": "#2f7fe0",
+    "glow": "#8cc4ff"
+  },
+  "dark": {
+    "back": "#0c1626",
+    "side": "#08101c",
+    "card": "#14223a",
+    "text": "#f1f7ff",
+    "dim": "#a9bdd8",
+    "accent": "#7dbbff",
+    "glow": "#d5eaff"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "Volt",
+  "light": {
+    "back": "#fcfff5",
+    "side": "#f0f7dd",
+    "card": "#ffffff",
+    "text": "#1a220a",
+    "dim": "#55613a",
+    "accent": "#557a00",
+    "glow": "#b9ec2f"
+  },
+  "dark": {
+    "back": "#060802",
+    "side": "#040501",
+    "card": "#10140a",
+    "text": "#f5fce4",
+    "dim": "#abb891",
+    "accent": "#a8dc1f",
+    "glow": "#c6f540"
+  }
+}
