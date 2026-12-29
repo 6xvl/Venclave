@@ -14,6 +14,7 @@ async function look(st) {
   const s = st.state, signal = st.stop.signal, now = await github.releases(signal, s.releases.etag);
   if (now) s.releases = now;
   const tags = s.releases.tags || [];
+  if (!tags.length) s.latest = null;   // all of them were taken off GitHub
   const learn = (tag, tree) => {
     for (const [k, f] of tree.files) record.learn(st, k, f.sha);
     if (tree.stub) record.learn(st, STUB, tree.stub);
@@ -42,11 +43,12 @@ async function stubIsOld(st) {
   return !!latest.stub && rules.came(known, f) && !rules.same(f, { sha: latest.stub });
 }
 
-// Sets st.offer and returns the plan behind it. Nothing is offered while an update waits for the next start.
+// Sets st.offer and returns the plan behind it. Nothing is offered while an update waits for the next start, and after one that
+// is done only a newer one.
 async function offer(st, done) {
   const s = st.state;
   st.offer = null;
-  if (!s.latest || done || swap.unfinished(st.root)) return null;
+  if (!s.latest || done && !rules.newer(s.latest.tag, done.version) || swap.unfinished(st.root)) return null;
   const { tag } = s.latest, step = rules.standing(tag, s.version, s.learned);
   if (step === 'older') return null;
   const plan = await makePlan(st), installer = await stubIsOld(st);

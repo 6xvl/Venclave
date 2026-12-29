@@ -442,6 +442,26 @@ const tests = {
     hub.tags['v0.3.0'] = hub.main = commit({ ...TWO, 'src/door.js': 'door 3\n' }); await quit(); await start(); assert.equal(status().done.version, '0.3.0'); assert(status().done.alone); await quit();
   },
 
+  async 'the next release is offered too when one was installed while Claude runs'() {
+    const beta = n => ({ ...ONE, 'plugins/Beta/index.js': plugin('Beta', n) });
+    releases(ONE); const said = await start();
+    hub.tags['v0.2.0'] = hub.main = commit(beta(2)); await mod().check(); await mod().update(); assert.equal(status().failed, ''); assert.equal(status().done.version, '0.2.0'); assert.equal(status().offer, null);
+    await mod().check(); assert.equal(status().done.version, '0.2.0'); assert.equal(status().offer, null, 'the same one is not offered again');
+    hub.tags['v0.3.0'] = hub.main = commit(beta(3)); await mod().check(); assert.equal(status().offer && status().offer.version, '0.3.0'); assert.equal(status().done, null);
+    assert.equal(said.at(-1).title, 'Venclave 0.3.0 is out'); await mod().update(); assert.equal(status().done.version, '0.3.0'); await quit();
+    // The last one waits for a restart: the next is told, once, and comes after it.
+    releases(ONE); const told = await start(); hub.tags['v0.2.0'] = hub.main = commit(TWO); await mod().check(); await mod().update(); assert(status().done.restart); assert.equal(status().newer, '');
+    hub.tags['v0.3.0'] = hub.main = commit({ ...TWO, 'src/door.js': 'door 3\n' }); await mod().check(); assert.equal(status().newer, '0.3.0'); assert.equal(status().offer, null);
+    assert.equal(told.at(-1).title, 'Venclave 0.3.0 is out'); assert.match(told.at(-1).text, /Restart Claude first/);
+    const count = told.length; mod().later(); assert(status().later); await mod().check(); assert.equal(told.length, count); await quit();
+    await start(); assert.equal(status().newer, ''); assert.equal(status().version, '0.3.0'); await quit();
+    // Taken off GitHub again while it is told: the notice goes too, also after an update that came by itself.
+    for (const left of [['v0.1.0', 'v0.2.0'], []]) {
+      releases(ONE, TWO); const seen = await start(); assert(status().done.alone && status().done.restart); hub.tags['v0.3.0'] = hub.main = commit({ ...TWO, 'src/door.js': 'door 3\n' }); await mod().check(); assert.equal(seen.at(-1).title, 'Venclave 0.3.0 is out');
+      hub.tags = Object.fromEntries(Object.entries(hub.tags).filter(([t]) => left.includes(t))); await mod().check(); assert.equal(status().newer, ''); assert.deepEqual(noticed(), [], 'still told: ' + left); await quit();
+    }
+  },
+
   async 'alone: one that was taken back at the start, or files somebody set back, are asked about'() {
     releases(ONE, TWO); await start(); await quit();
     const rename = fs.renameSync; fs.renameSync = (a, b) => { if (String(a).endsWith(path.join('stage', 'hook', 'a.dll'))) throw new Error('EPERM'); return rename(a, b); };

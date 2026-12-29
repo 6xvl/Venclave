@@ -17,7 +17,7 @@ const ask = require('./ask');
 const { run } = require('../updating');
 const { manager } = require('../chats');
 
-const FIRST = 5000, EVERY = 30 * 60 * 1000;
+const FIRST = 5000, EVERY = 10 * 60 * 1000;
 let active = null;
 
 function changed() {
@@ -34,14 +34,17 @@ function act(what) {
   else module.exports[what]();
 }
 
+// A newer release takes the place of what is said about the last one.
+async function offer(st) { await release.offer(st, run().done); if (st.offer) run().done = null; }
+
 const JOBS = {
-  offer: { go: st => release.offer(st, run().done), failed() {} },
+  offer: { go: offer, failed() {} },
   check: {
     async go(st) {
       run().checked = Date.now();
       st.quiet = false;
       await release.look(st);
-      await release.offer(st, run().done);
+      await offer(st);
       changed();
       await plugins.look(st, run().stuck);
       st.state.checked = Date.now();
@@ -52,7 +55,7 @@ const JOBS = {
   // Without a question. Plugins are loaded anew then, which cuts off answers they carry, here and in another Claude.
   alone: {
     async go(st) {
-      await release.offer(st, run().done);
+      await offer(st);
       const app = manager(st.modules), may = async () => !(app && [...app.sessions.values()].some(chat => chat.isRunning)) && await st.place.alone();
       if (release.mayAlone(st) && await may()) await put(st, may);
     },
@@ -120,6 +123,9 @@ function versionOf({ state: s, offer, installed }) {
   return taken ? '' : (rules.newer(s.version, installed) ? s.version : installed).replace(/^v/, '');
 }
 
+// A release that came while the last update still waits for the next start: until then it can only be told.
+function newerOf({ state: s, unfinished }) { return unfinished && s.latest && rules.newer(s.latest.tag, s.version) ? s.latest.tag.replace(/^v/, '') : ''; }
+
 function needed() { if (!active) throw new Error('Updates is not running'); return active; }
 
 module.exports = definePlugin({
@@ -153,20 +159,20 @@ module.exports = definePlugin({
     await st.place.leave();
   },
   status() {
-    const st = needed(), { state: s, auto, quiet, failed, offer, unfinished } = st, { rev, later, done } = run(), notes = {}, parts = [], heldParts = [];
+    const st = needed(), { state: s, auto, quiet, failed, offer, unfinished } = st, { rev, later, done } = run(), notes = {}, parts = [], heldParts = [], newer = newerOf(st);
     for (const [u, why] of Object.entries({ ...s.releaseKept, ...s.listKept })) if (PARTS[u]) (why === 'held' ? heldParts : parts).push(PARTS[u]); else notes[u.split('/').pop()] = WHY[why];
     return {
       rev, auto, install: st.install, checked: s.checked, quiet, busy: st.busy === 'alone' ? 'update' : st.busy, failed, offer, done, unfinished, notes, parts, heldParts,
       version: versionOf(st), quietly: st.busy === 'alone' || !!st.soon,
       atStart: auto && st.install && !done && !failed && release.mayAlone(st),   // comes by itself, now or at the next start
-      later: !!offer && later === offer.version,
+      newer, later: !!(offer || newer) && later === (offer ? offer.version : newer),
       waiting: Object.values(s.waiting).map(({ name, description }) => ({ name, description })),
     };
   },
   check() { return begin(needed(), 'check'); },
   update() { return begin(needed(), 'update'); },
   // Not now: asked again when Claude is started the next time.
-  later() { const st = needed(); if (st.offer) run().later = st.offer.version; if (run().done) run().done.seen = true; st.failed = ''; changed(); },
+  later() { const st = needed(), what = st.offer ? st.offer.version : newerOf(st); if (what) run().later = what; if (run().done) run().done.seen = true; st.failed = ''; changed(); },
   page() { const { latest } = needed().state; return latest && github.page(latest.tag); },
   // The user turns a new plugin on: only now it comes to the others. The host starts it.
   async accept(name) {
