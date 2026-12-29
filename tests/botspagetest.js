@@ -39,7 +39,7 @@ class Port { postMessage() {} close() {} }
   const ask = async input => { const { port, token } = JSON.parse(fs.readFileSync(path.join(root, 'data/Bots/bridge.json'), 'utf8')); return (await fetch(`http://127.0.0.1:${port}/bots?input=${encodeURIComponent(JSON.stringify(input))}`, { method: 'POST', headers: { authorization: `Bearer ${token}` } })).text(); };
   const bot = () => plugin.commands.list()[0];
   try {
-    await plugin.start({ userDir: root, log: m => logs.push(m), modules: { chat: { exports: { claudeCodeSessionManager: { sessions: new Map([['desk', { title: 'Review desk', backend: { kind: 'local' } }]]) } } } }, electron: { app, MessageChannelMain: class { port1 = new Port(); port2 = new Port(); }, webContents: { getAllWebContents: () => [wc] }, shell: { openExternal: async u => opened.push(u) } },
+    await plugin.start({ userDir: root, log: m => logs.push(m), modules: { chat: { exports: { claudeCodeSessionManager: { sessions: new Map([['desk', { title: 'Review desk', cwd: __dirname, backend: { kind: 'local' } }]]) } } } }, electron: { app, MessageChannelMain: class { port1 = new Port(); port2 = new Port(); }, webContents: { getAllWebContents: () => [wc] }, shell: { openExternal: async u => opened.push(u) } },
       venclave: { setting: async () => false, notice: async n => notices.push(n) } });
     await until('the page script', () => ev('!!window.__VenclaveBots'));
     assert.equal(await ev(`!!document.querySelector('[data-ven-bots]')`), false, 'no face without a bot');
@@ -52,6 +52,15 @@ class Port { postMessage() {} close() {} }
     await until('the bot', async () => /Scout/.test(await text('.b-home h2') || ''));
     assert.deepEqual(bot().projects, ['me/garden']);
     await until('the first look', () => bot().last);
+    await until('look finished on page', async () => /Next look/.test(await text('.b-now')));
+    for (const label of ['May', 'Works in']) {
+      await click(`select[aria-label="${label}"]`);
+      await page.key('ArrowDown', 40); await page.key('Enter', 13);
+    }
+    await until('acting bot', () => bot().may === 'default' && bot().place === __dirname);
+    await click('select[aria-label="May"]');
+    await page.key('ArrowUp', 38); await page.key('Enter', 13);
+    await until('only read', () => !bot().may);
     await click('select[aria-label="Wakes"]');
     await page.key('ArrowDown', 40); await page.key('Enter', 13);
     await until('the waking chat', () => bot().wakes === 'desk');

@@ -1,9 +1,10 @@
+const { rank } = require('./access');
 const { redact } = require('./worker');
 const off = 'The Bots plugin is off.';
 const actions = ['list', 'on', 'off', 'look', 'run', 'add', 'change', 'show', 'accept', 'handover'];
 
 function summary(bot) {
-  return `${bot.name} (${bot.id}): ${bot.state}, every ${bot.minutes} min, ${bot.news} unseen; ${bot.projects.join(', ') || 'no projects'}.${bot.trouble ? ` ${bot.trouble}` : ''}`;
+  return `${bot.name} (${bot.id}): ${bot.waitingFor ? 'Waits for you' : bot.state}, every ${bot.minutes} min, ${bot.news} unseen; ${bot.projects.join(', ') || 'no projects'}. ${bot.may ? `May: ${bot.may}, place: ${bot.place}.` : 'Only read.'}${bot.trouble ? ` ${bot.trouble}` : ''}`;
 }
 
 function details(bot) {
@@ -14,31 +15,40 @@ function details(bot) {
 async function tool(api, onShow, input, timers = globalThis, mode) {
   if (!api) return off;
   const trusted = mode === 'bypassPermissions' || mode === 'auto';
-  const { do: action, bot, name, projects, watch, minutes, every, job, model, effort, who, code, mine, perDay, answers, wakes, followUp, folders } = input || {};
+  const { do: action, bot, name, projects, watch, minutes, every, job, model, effort, who, code, mine, perDay, answers, may, place, wakes, followUp, folders } = input || {};
   if (!actions.includes(action)) return 'Use list, on, off, look, run, add, change or show; remove bots on the Bots page.';
   try {
     if (action === 'show' && bot === undefined) { return await onShow() ? 'The Bots page is open.' : 'Open the Venclave panel from the sidebar and choose Bots.'; }
     const all = api.list();
     if (action === 'list' && bot === undefined) return all.map(summary).join('\n') || 'No bots yet.';
-    const fields = Object.fromEntries(Object.entries({ name, projects, watch, minutes, every, job, model, effort, who, code, mine, perDay, answers, wakes }).filter(([, value]) => value !== undefined));
+    const fields = Object.fromEntries(Object.entries({ name, projects, watch, minutes, every, job, model, effort, who, code, mine, perDay, answers, may, place, wakes }).filter(([, value]) => value !== undefined));
     if (['add', 'change'].includes(action) && wakes !== undefined) {
       if (typeof wakes !== 'string' || (wakes !== '' && !/^[A-Za-z0-9_-]{1,100}$/.test(wakes))) return 'Choose a chat id or leave it empty.';
       if (wakes && !api.chatTitle(wakes)) return 'Choose an open local chat.';
     }
+    const denied = 'This permission mode does not allow that.';
+    if (action === 'add' && rank(may) > rank(mode)) return denied;
     if (action === 'add') return `Added ${summary(api.add(fields, trusted))}`;
     const key = typeof bot === 'string' ? bot.trim().toLowerCase() : '';
     const match = all.find(b => b.id === key || b.name.toLowerCase() === key);
     if (!match) return 'Choose a bot by name or id from the list.';
+    const higher = b => rank(b.may) > rank(mode);
+    if (action === 'change') {
+      if (rank(may) > rank(mode)) return denied;
+      if (higher(match) && (folders !== undefined || Object.keys(fields).some(key => key !== 'may' && !(key === 'place' && may === '' && !place)))) return denied;
+    }
+    if (higher(match) && ['run', 'on', 'accept'].includes(action)) return denied;
     const current = () => api.list().find(b => b.id === match.id);
     if (action === 'list') return details(match);
     if (action === 'handover') {
       const key = typeof input.to === 'string' ? input.to.trim().toLowerCase() : '';
       const target = all.find(b => b.id === key || b.name.toLowerCase() === key);
+      if (target && higher(target)) return denied;
       return target ? api.handover(match.id, target.id, input) : 'Choose a receiving bot by name or id.';
     }
     if (action === 'change') return summary(api.change(match.id, fields, trusted));
     if (action === 'accept') return api.accept(match.id, api.proposal(match.id));
-    if (action === 'show') return match.state === 'working' ? 'The bot is still working.' : match.result || match.trouble || 'No result yet.';
+    if (action === 'show') return match.waitingFor ? 'Waits for you. Open its chat from the Bots page.' : match.state === 'working' ? 'The bot is still working.' : match.result || match.trouble || 'No result yet.';
     if (action === 'run') {
       if (folders !== undefined && (!Array.isArray(folders) || folders.length > 10 || folders.some(folder => typeof folder !== 'string'))) return 'Supply up to ten absolute folder paths.';
       return api.run(match.id, { job, model, effort, followUp, folders }, trusted);

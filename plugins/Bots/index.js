@@ -76,8 +76,8 @@ function plugin(exec = execFile, timers = globalThis) {
       };
       // Claude asks before it works in a new folder. The bots' own one is asked about once, for all of them.
       const trust = asker((folder, name) => new Promise((resolve, reject) => {
-        ctx.venclave.notice({ type: 'question', title: `Let ${name.slice(0, 40)} work in its own folder?`,
-          text: `Claude asks once for a new folder. This one has a small script in it that limits what the bot can read. Only this folder is trusted:\n${folder.slice(-240)}`, buttons: ['Trust folder'],
+        ctx.venclave.notice({ type: 'question', title: `Let ${name.slice(0, 40)} work in this folder?`,
+          text: `Claude asks once for a new folder. Only this folder is trusted:\n${folder}`, buttons: ['Trust folder'],
         }, answer => { ctx.log(`the question about ${name}'s folder: ${answer}`); resolve(answer === 'Trust folder'); })
           .catch(e => { ctx.log('could not ask about a folder: ' + e.message); reject(e); });
       }));
@@ -93,9 +93,9 @@ function plugin(exec = execFile, timers = globalThis) {
       });
       const state = active = { api, gateway, mine: [] };
       // What the page asks for. Every answer goes back to the window that asked.
-      const run = async ({ do: what, id, on, url, name, projects, watch, minutes, code, mine, perDay, answers, wakes, ids }) => {
+      const run = async ({ do: what, id, on, url, name, projects, watch, minutes, code, mine, perDay, answers, wakes, ids, may, place }) => {
         if (what === 'add') return api.add({ name, projects, watch, minutes, code, mine, perDay }).id;
-        if (what === 'change') return void api.change(id, { ...(answers && { answers }), ...(wakes !== undefined && { wakes }), ...(name && { name }), ...(projects && { projects }), ...(watch !== undefined && { watch }), ...(minutes && { minutes }), ...(code !== undefined && { code }), ...(mine !== undefined && { mine }), ...(perDay !== undefined && { perDay }) });
+        if (what === 'change') return void api.change(id, { ...(may !== undefined && { may }), ...(place !== undefined && { place }), ...(answers && { answers }), ...(wakes !== undefined && { wakes }), ...(name && { name }), ...(projects && { projects }), ...(watch !== undefined && { watch }), ...(minutes && { minutes }), ...(code !== undefined && { code }), ...(mine !== undefined && { mine }), ...(perDay !== undefined && { perDay }) });
         if (what === 'turn') return void api.turn(id, on === true);
         if (what === 'look') return void api.look(id);
         if (what === 'remove') return void api.remove(id);
@@ -118,7 +118,7 @@ function plugin(exec = execFile, timers = globalThis) {
         }
         if (!ctx.electron.app) return;   // a test without windows
         state.detach = attach(ctx.electron, ctx.modules || process.mainModule.require('module')._cache, dir);
-        const sounds = await ctx.venclave.setting('sounds'), now = () => JSON.stringify({ bots: api.list(), mine: state.mine, chats: api.chats(), sounds: sounds !== false });
+        const sounds = await ctx.venclave.setting('sounds'), now = () => JSON.stringify({ bots: api.list(), mine: state.mine, chats: api.chats(), places: api.places(), sounds: sounds !== false });
         if (active !== state) return;
         state.pages = onPages(ctx, PAGE.map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n'), '__VenclaveBots', async command => {
           let id, error;

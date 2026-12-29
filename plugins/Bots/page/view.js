@@ -30,6 +30,7 @@ const VenclaveBots = (() => {
   @media(max-width:760px){.b-page{grid-template-columns:1fr}} @media(prefers-reduced-motion:reduce){.b-switch i,.b-switch i:before{transition:none}} }`;   // inside an id, or the panel's rule for plain buttons wins
   const PATHS = { pr: 'M6 9v12M18 15V9a3 3 0 0 0-3-3h-4m0 0 3-3m-3 3 3 3M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm12 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', bad: 'M18 6 6 18M6 6l12 12', ok: 'M20 6 9 17l-5-5', issue: 'M12 8v4m0 4h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', plus: 'M5 12h14M12 5v14' };
   const KINDS = { 'New PR': ['pr', '', 'New pull request'], 'New issue': ['issue', '', 'New issue'], 'Failed run': ['bad', 'b-bad', 'A check failed'] };
+  let choosing;
   const faces = new Map(); let frame = 0, open = '', sure = '', making = false, picked = new Set(), typed = '', draft = '', wrong = '', whole = '';
 
   const h = (tag, cls, text, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; e.append(...kids); return e; };
@@ -39,8 +40,27 @@ const VenclaveBots = (() => {
   const clock = at => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const day = at => { const d = new Date(at), n = new Date(), y = new Date(n); y.setDate(n.getDate() - 1); return d.toDateString() === n.toDateString() ? 'Today' : d.toDateString() === y.toDateString() ? 'Yesterday' : d.toLocaleDateString([], { day: 'numeric', month: 'long' }); };
 
-  // What he does now, in one sentence.
+  function chatButton(b) {
+    return press('b-btn b-go', 'Open chat', event => {
+      const list = document.querySelector('[data-recents-list]');
+      const row = list?.querySelector('[data-row-key]') || list;
+      const key = row && Object.keys(row).find(k => k.startsWith('__reactFiber$'));
+      let ref;
+      for (let f = row?.[key]; f; f = f.return) {
+        const props = f.memoizedProps || {};
+        for (const list of Object.values(props)) {
+          if (Array.isArray(list)) ref ||= list.find(c => c?.ref?.id === b.waitingFor)?.ref;
+        }
+        if (ref && typeof props.onOpen === 'function') {
+          window.__ClaudePluginsV2?.close();
+          return props.onOpen(ref, null, event);
+        }
+      }
+      event.currentTarget.textContent = 'Open from Recents';
+    });
+  }
   function saying(b, now = Date.now()) {
+    if (b.waitingFor) return 'Waits for you';
     if (b.trouble) return b.trouble;
     if (!b.on) return 'Off. He looks only when you ask.';
     if (b.state === 'looking') return b.projects.length === 1 ? `Looking at ${short(b.projects[0])}` : `Looking at ${b.projects.length} projects`;
@@ -153,14 +173,34 @@ const VenclaveBots = (() => {
     };
     const often = h('select'); often.setAttribute('aria-label', 'How often'); for (const [m, t] of [[5, 'every 5 min'], [10, 'every 10 min'], [30, 'every 30 min'], [60, 'every hour'], [360, 'every 6 hours'], [1440, 'once a day']]) often.append(new Option(t, m, false, m === b.minutes)); if (![...often.options].some(o => o.selected && +o.value === b.minutes)) often.prepend(new Option(`every ${b.minutes} min`, b.minutes, true, true)); often.addEventListener('change', () => kit.send({ do: 'change', id: b.id, minutes: +often.value }));
     const size = h('select'); size.setAttribute('aria-label', 'How long the answers are'); for (const [v, t] of [['short', 'short'], ['detailed', 'a bit more']]) size.append(new Option(t, v, false, v === (b.answers || 'short'))); size.addEventListener('change', () => kit.send({ do: 'change', id: b.id, answers: size.value }));
+    const may = h('select'), place = h('select');
+    const selected = b.may || (choosing?.id === b.id && choosing.may) || '';
+    may.setAttribute('aria-label', 'May');
+    place.setAttribute('aria-label', 'Works in');
+    for (const [value, label] of [['', 'only read'], ['default', 'ask me'], ['acceptEdits', 'edit files'], ['auto', 'decide itself'], ['bypassPermissions', 'everything']]) {
+      may.append(new Option(label, value, false, value === selected));
+    }
+    const places = new Set(status.places || []);
+    if (b.place) places.add(b.place);
+    if (!b.place) place.append(new Option(places.size ? 'Choose a folder' : 'Open a local chat first', ''));
+    for (const folder of places) place.append(new Option(folder, folder, false, folder === b.place));
+    const works = h('div', 'b-often', '', h('span', '', 'Works in'), place);
+    function choose() {
+      choosing = may.value && !place.value ? { id: b.id, may: may.value } : null;
+      works.style.display = may.value ? '' : 'none';
+      if (!may.value || place.value) kit.send({ do: 'change', id: b.id, may: may.value, place: place.value });
+    }
+    works.style.display = selected ? '' : 'none';
+    may.addEventListener('change', choose);
+    place.addEventListener('change', choose);
     const wakes = h('select'); wakes.setAttribute('aria-label', 'Wakes');
     wakes.append(new Option('nobody', '', false, !b.wakes));
     const chats = status.chats || [];
     if (b.wakes && !chats.some(chat => chat.id === b.wakes)) wakes.append(new Option('Selected chat', b.wakes, false, true));
     for (const chat of chats) wakes.append(new Option(chat.title, chat.id, false, chat.id === b.wakes));
     wakes.addEventListener('change', () => kit.send({ do: 'change', id: b.id, wakes: wakes.value }));
-    const home = h('section', 'b-home', '', face(kit, b, 206, 'page', true), h('h2', '', b.name), h('p', 'b-now' + (b.trouble ? ' b-bad' : ''), saying(b)), h('div', 'b-acts', '', lookNow(kit, b, 'b-btn b-go'), toggle(kit, b)),
-      h('div', 'b-set', '', h('h3', '', 'Watches'), ...b.projects.map(p => watched(p, 'projects', b.projects, b.projects.length > 1 || watch.length > 0)), ...watch.map(p => watched(p, 'watch', watch, true)), add, h('p', 'b-oops', kit.error || ''), h('div', 'b-often', '', h('span', '', 'Looks'), often), h('div', 'b-often', '', h('span', '', 'Answers'), size), h('div', 'b-often', '', h('span', '', 'Wakes'), wakes)),
+    const home = h('section', 'b-home', '', face(kit, b, 206, 'page', true), h('h2', '', b.name), h('p', 'b-now' + (b.trouble ? ' b-bad' : ''), saying(b)), h('div', 'b-acts', '', b.waitingFor ? chatButton(b) : lookNow(kit, b, 'b-btn b-go'), toggle(kit, b)),
+      h('div', 'b-set', '', h('h3', '', 'Watches'), ...b.projects.map(p => watched(p, 'projects', b.projects, b.projects.length > 1 || watch.length > 0)), ...watch.map(p => watched(p, 'watch', watch, true)), add, h('p', 'b-oops', kit.error || ''), h('div', 'b-often', '', h('span', '', 'Looks'), often), h('div', 'b-often', '', h('span', '', 'Answers'), size), h('div', 'b-often', '', h('span', '', 'May'), may), works, h('div', 'b-often', '', h('span', '', 'Wakes'), wakes)),
       sure === b.id ? h('div', 'b-sure', '', h('span', '', `Remove ${b.name} and its finds?`), press('b-btn', 'Keep', () => { sure = ''; kit.redraw(); }), press('b-btn', 'Remove', () => { sure = ''; kit.send({ do: 'remove', id: b.id }); }, { 'data-control': 'remove ' + b.id })) : press('b-del', 'Remove this bot', () => { sure = b.id; kit.redraw(); }));
     const who = h('div', 'b-who', '', ...bots.map(x => { const t = press('b-tab' + (x.on ? '' : ' b-off'), '', () => { open = x.id; sure = ''; kit.redraw(); }, { 'aria-pressed': String(x === b), 'data-control': 'bot ' + x.id }); t.append(face(kit, x, 40, 'tab', false), x.name); if (x.news && x !== b) t.append(h('span', 'b-count', String(x.news))); return t; }),
       (() => { const t = press('b-tab b-new', '', () => { making = true; wrong = ''; kit.redraw(); }, { 'data-control': 'new' }); t.append(icon('plus'), 'New bot'); return t; })());
@@ -181,7 +221,7 @@ const VenclaveBots = (() => {
     if (!b) { const c = h('div', 'b-card', '', h('div', 'b-top', '', h('div', '', '', h('b', '', 'No bot yet'), h('p', 'b-now', 'Scout can watch your GitHub projects.'))), h('div', 'b-feet', '', press('b-btn b-go', 'Set up Scout', () => kit.send({ do: 'show' })))); return c; }
     const it = h('div', 'b-card', '', h('div', 'b-top', '', face(kit, b, 76, 'card', true), h('div', '', '', h('b', '', b.name), h('p', 'b-now' + (b.trouble ? ' b-bad' : ''), saying(b))), toggle(kit, b)),
       h('div', 'b-few', '', ...(b.found.length ? b.found.slice(0, 3).map(f => { const [sign, , words] = KINDS[f.kind] || ['issue', '', f.kind], r = press('', '', () => kit.send({ do: 'open', id: b.id, url: f.url }), { title: `${words} in ${f.repo}: ${f.title}` }); r.append(icon(sign, 15), h('span', '', f.title), h('time', '', (f.timeSource === 'look' ? 'Seen ' : '') + clock(f.time))); return r; }) : [h('div', 'b-none', 'Nothing new yet.')])),
-      h('div', 'b-feet', '', lookNow(kit, b, 'b-btn b-go'), press('b-btn', status.bots.length > 1 ? 'All bots' : 'Show all', () => kit.send({ do: 'show' }))));
+      h('div', 'b-feet', '', b.waitingFor ? chatButton(b) : lookNow(kit, b, 'b-btn b-go'), press('b-btn', status.bots.length > 1 ? 'All bots' : 'Show all', () => kit.send({ do: 'show' }))));
     run(kit); return it;
   }
   return { CSS, briefed, parts, page, card, mini, first, saying, shown: () => open };

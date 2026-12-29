@@ -1,3 +1,4 @@
+const { access, safe } = require('./access');
 const { windowAt } = require('./budget');
 const { states } = require('./state');
 const { append } = require('./outbox');
@@ -68,6 +69,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
     if (!Array.isArray(saved) || saved.length > 10) throw Error();
     for (const { id, on, kind, trusted, ...data } of saved) {
       const config = fields(data);
+      try { Object.assign(config, access(dir, data)); } catch {}
       if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(id) || id === 'bots' || typeof on !== 'boolean' || entries.has(id)) throw Error();
       if ([...entries.values()].some(e => e.bot.name.toLowerCase() === config.name.toLowerCase())) throw Error();
       entries.set(id, entry({ id, on, kind: Number.isInteger(kind) ? kind : entries.size, ...config, ...(trusted === true && { trusted }) }));
@@ -94,13 +96,16 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
     e.timer = undefined;
     e.next = 0;
   }
-  async function wake(e, why, options = {}) {
+  const grant = ({ may, place }) => may ? { may, place } : {};
+  async function wake(e, why, options = {}, rights = grant(e.bot)) {
     if (stopped || !entries.has(e.bot.id) || !(options.job ?? e.bot.job) || !why) return;
-    if (e.working) { e.queued ??= { why, options }; return; }
+    if (e.working) { e.queued ??= { why, options, grant: rights }; return; }
     if (e.writeBlocked || store.load(e.bot.id).inFlight) return;
     let available;
     try { available = allowance(e); } catch { e.workTrouble = 'The paid-start record could not be saved.'; revision++; return; }
     if (available.wait) { e.workTrouble = 'Daily job limit reached.'; revision++; return; }
+    const bot = { ...e.bot, memory: memoryFile(e.bot.id) };
+    if (rights.may !== bot.may || rights.place !== bot.place) delete bot.may;
     const ctl = new AbortController();
     e.working = ctl;
     e.result = e.workTrouble = e.proposals = undefined;
@@ -110,10 +115,12 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       const folders = options.followUp || !e.bot.code?.length ? options.folders : [
         ...(options.folders || []), ...await refresh(path.join(dir, `${e.bot.id}.code`), e.bot.code, ctl.signal),
       ];
-      const answer = await work({ charge() {
+      const answer = await work({ waiting(id) {
+        if (e.waitingFor !== id) { e.waitingFor = id; revision++; }
+      }, charge() {
         allowance(e, true, options.outbox);
         charged = true;
-      }, app: app(), trust, signal: ctl.signal, bot: { ...e.bot, memory: memoryFile(e.bot.id) }, why, ...options, folders });
+      }, app: app(), trust, signal: ctl.signal, bot, why, ...options, folders });
       if (ctl.signal.aborted) return;
       if (answer.busy) e.workTrouble = 'The chat is already busy.';
       else {
@@ -137,12 +144,12 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       if (!ctl.signal.aborted) e.workTrouble = e.writeBlocked ? SAVE_ERROR : 'The bot could not finish its work.';
     } finally {
       if (charged && options.outbox && !e.writeBlocked && store.load(e.bot.id).inFlight) e.workTrouble ||= 'A paid queue job may already have run. Dismiss its queued items before retrying.';
-      e.working = undefined;
+      e.working = e.waitingFor = undefined;
       const queued = e.queued;
       e.queued = undefined;
       revision++;
       if (!options.outbox) scheduleBatch(e);
-      if (queued && !ctl.signal.aborted) void wake(e, queued.why, queued.options);
+      if (queued) void wake(e, queued.why, queued.options, queued.grant);
     }
   }
   function stopWork(e) {
@@ -178,11 +185,21 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
     return chat;
   }
   const title = chat => String(chat.title || 'Untitled chat').replace(/[\p{Cc}\p{Cf}]/gu, ' ').slice(0, 150);
-  function chats() {
+  function recent() {
     const manager = app();
     return [...(manager?.sessions || [])].filter(([id]) => openChat(manager, id))
-      .sort(([, a], [, b]) => (Number(b.lastActivityAt) || 0) - (Number(a.lastActivityAt) || 0))
-      .slice(0, 20).map(([id, chat]) => ({ id, title: title(chat) }));
+      .sort(([, a], [, b]) => (Number(b.lastActivityAt) || 0) - (Number(a.lastActivityAt) || 0));
+  }
+  function places() {
+    const folders = new Set();
+    for (const [, chat] of recent()) {
+      if (!folders.has(chat.cwd) && safe(dir, chat.cwd)) folders.add(chat.cwd);
+      if (folders.size === 20) break;
+    }
+    return [...folders];
+  }
+  function chats() {
+    return recent().slice(0, 20).map(([id, chat]) => ({ id, title: title(chat) }));
   }
   async function wakeChat(e, batch) {
     const manager = app(), target = e.bot.wakes, ids = batch.map(row => row.id);
@@ -219,7 +236,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       const queued = e.queued;
       e.queued = undefined;
       revision++;
-      if (queued && !ctl.signal.aborted) void wake(e, queued.why, queued.options);
+      if (queued) void wake(e, queued.why, queued.options, queued.grant);
     }
   }
   // With no chat to wake and no job, nobody is there for what is queued: it stays on the page, and starts no paid work.
@@ -253,10 +270,10 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
         size += row.dossier.length + 2;
       }
       const done = await (!hand && e.bot.wakes ? wakeChat(e, batch) : wake(e, hand ? 'Read handover.md.' : 'New PR items need review. Read github.md.', {
-        outbox: batch.map(row => row.id), outside: hand ? first.outside : true, lineage: first.lineage,
+        outbox: batch.map(row => row.id), outside: !hand || first.outside !== false || !!first.dossier, lineage: first.lineage,
         job: hand ? e.bot.job || 'Continue the finished job described in handover.md.' : e.bot.job,
         ...(hand ? { handover: first.handover } : { dossier: batch.map(row => row.dossier).join('\n\n') }),
-      }));
+      }, first));
       if (stopped || !entries.has(e.bot.id)) return;
       scheduleBatch(e, done ? 0 : 120000);
     }, Math.max(wait, first.ready - now(), retry, 0));
@@ -350,7 +367,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       const saved = store.load(bot.id);
       const trouble = (saved.damaged && DAMAGED) || e.workTrouble || (saved.inFlight && !e.working ? 'A paid queue job may already have run. Dismiss its queued items before retrying.' : '') || stats.trouble;
       const state = e.working ? 'working' : e.pending && !e.ctl.signal.aborted ? 'looking' : !bot.on || stopped ? 'off' : trouble ? 'trouble' : 'waiting';
-      return structuredClone({ ...bot, ...stats, trouble, damaged: !!saved.damaged, pending: (saved.outbox || []).map(row => row.id), pendingJobs: saved.outbox?.length || 0, compacted: saved.compacted || 0, ...((bot.job || e.working || e.result) && { memory: memoryFile(bot.id), result: e.result }), quiet: day(now()) === day(stats.last) ? stats.quiet : 0, next, state });
+      return structuredClone({ ...stats, ...bot, ...(e.waitingFor && { waitingFor: e.waitingFor }), trouble, damaged: !!saved.damaged, pending: (saved.outbox || []).map(row => row.id), pendingJobs: saved.outbox?.length || 0, compacted: saved.compacted || 0, ...((bot.job || e.working || e.result) && { memory: memoryFile(bot.id), result: e.result }), quiet: day(now()) === day(stats.last) ? stats.quiet : 0, next, state });
     });
   }
   function unique(name, id) {
@@ -364,7 +381,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
   }
   for (const e of entries.values()) { schedule(e, true); scheduleWork(e); scheduleBatch(e); }
   return {
-    list, look, chats,
+    list, look, chats, places,
     chatTitle(id) { const chat = openChat(app(), id); return chat && title(chat); },
     run(id, { job, model, effort, followUp = false, folders = [] } = {}, trusted = false) {
       const e = find(id);
@@ -401,7 +418,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       const handover = [`From: ${source.bot.name}`, `To: ${target.bot.name}`, `First job: ${last.root}`, `Step: ${lineage.step}`,
         ...['Why', 'What was done', 'Proof', 'What is needed'].map((label, i) => `${label}: ${clean[i]}`)].join('\n\n');
       if ((state.outbox || []).length >= 99) return 'The receiving bot queue is full; no handover was queued.';
-      handovers.during(last.root, lineage.step, () => store.change(to, latest => ({ ...append(latest, [{ id: randomUUID(), ready: now(), handover, outside: last.outside, lineage }]),
+      handovers.during(last.root, lineage.step, () => store.change(to, latest => ({ ...append(latest, [{ id: randomUUID(), ready: now(), handover, ...grant(target.bot), outside: last.outside !== false, lineage }]),
         received: { ...latest.received, [key]: true } })));
       revision++;
       scheduleBatch(target);
@@ -443,7 +460,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
     rev: () => revision,
     add(input, trusted = false) {
       if (stopped || entries.size >= 10) throw Error('Use an active Bots plugin with fewer than 10 bots.');
-      const data = fields(input);
+      const data = { ...fields(input), ...access(dir, input) };
       if (data.wakes && !openChat(app(), data.wakes)) throw Error('Choose an open local chat.');
       unique(data.name);
       const base = data.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'bot';
@@ -464,7 +481,10 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       unique(data.name, id);
       if (input.wakes && !openChat(app(), input.wakes)) throw Error('Choose an open local chat.');
       if (input.wakes !== undefined) e.workTrouble = undefined;
-      update(e, { ...e.bot, ...data, ...(trusted && { trusted: true }) });
+      const { may, place, ...rest } = e.bot;
+      const rights = access(dir, { ...e.bot, ...input });
+      update(e, { ...rest, ...data, ...rights, ...(trusted && { trusted: true }) });
+      if (may !== rights.may || place !== rights.place) e.working?.abort();
       schedule(e, more);
       scheduleWork(e);
       if (e.batchTimer !== undefined) timers.clearTimeout(e.batchTimer);
