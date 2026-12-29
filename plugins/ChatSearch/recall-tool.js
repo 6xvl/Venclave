@@ -1,6 +1,5 @@
 const http = require('node:http');
-const { lookup, recallId } = require('../Providers/catalog');
-const { toolId } = require('../Providers/tool-catalog');
+const { lookup, recallId, toolId } = require('../_core/looked-up');
 const { createHmac, randomBytes, timingSafeEqual } = require('node:crypto');
 
 const unavailable = 'Recall is unavailable; read the file or run the command again.';

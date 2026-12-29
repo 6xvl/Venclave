@@ -7,6 +7,7 @@ const SHAPES = { messages: require('./shapes/messages'), responses: require('./s
 const { view, tokens } = require('./view');
 const catalog = require('./catalog');
 const toolCatalog = require('./tool-catalog');
+const { remember } = require('../_core/looked-up');
 const MOST = 128 * 1024 * 1024;
 const TYPES = { 400: 'invalid_request_error', 401: 'authentication_error', 403: 'permission_error', 404: 'not_found_error', 413: 'request_too_large', 429: 'rate_limit_error', 529: 'overloaded_error' };
 
@@ -288,7 +289,7 @@ async function handle(req, res, providers, secret, keyOf, limits, log, pool, gon
     if (chat && !agent) modes.set(chat, mode = { lean: done.lean, active: done.active });
     substitutes = toolCatalog.substitutions(done.hidden || [], done.tools?.map(t => t.name));
     recall = done.recall;
-    catalog.remember(chat, done.entries);
+    remember(chat, done.entries);
     headers ||= { ...(provider.key && { 'x-api-key': login }), ...(provider.headers && provider.headers()) };
     reply = await fetch(provider.url, {
       method: 'POST', signal: left.signal, ...(provider.own && { redirect: 'error' }),

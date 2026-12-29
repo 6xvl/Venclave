@@ -1,9 +1,9 @@
 const { recallName } = require('./catalog');
+const { toolId } = require('../_core/looked-up');
 const { short } = require('./shapes/parts');
 
 const core = new Set('Bash PowerShell Read Edit Write Glob Grep Agent AskUserQuestion Skill WebSearch TaskList TodoWrite'.split(' '));
 const idOf = name => `toolu_ven_tool_${name}`;
-const toolId = /^toolu_ven_tool_[\w-]{1,185}$/;
 
 // `previous` and `active` are names in the order they were asked for. What a tool looks like always comes from this request.
 function prepareTools(ask, previous = []) {
@@ -63,4 +63,4 @@ async function* rewriteEvents(events, names, recall) {
     yield event;
   }
 }
-module.exports = { prepareTools, substitutions, rewriteBlock, rewriteEvents, toolId };
+module.exports = { prepareTools, substitutions, rewriteBlock, rewriteEvents };

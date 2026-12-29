@@ -7,7 +7,6 @@ const headings = new Map([
   ['Available agent types:', 'Agent'],
 ]);
 const recallName = /^mcp__(?:plugin_)?recall__recall$/;
-const recallId = /^toolu_ven_catalog_[a-f0-9]{32}_\d+$/;
 // Only parse standalone, homogeneous catalogs. Rules, tool schemas, MCP instructions,
 // mixed reminders and unrecognized list formats are not catalog metadata.
 function compact(ask) {
@@ -45,14 +44,4 @@ function compact(ask) {
   return { ask: { ...ask, messages }, entries };
 }
 
-// Shared with the authenticated recall endpoint in the desktop process; the view worker
-// returns additions alongside the prepared request. Never look in another session.
-const sessions = globalThis[Symbol.for('venclave.Providers.catalog')] ||= new Map();
-function remember(session, entries) {
-  if (!entries.length) return;
-  let catalog = sessions.get(session);
-  if (!catalog) sessions.set(session, catalog = new Map());
-  for (const [id, line] of entries) catalog.set(id, line);
-}
-const lookup = (session, id) => sessions.get(session)?.get(id) ?? null;
-module.exports = { compact, remember, lookup, recallId, recallName };
+module.exports = { compact, recallName };
