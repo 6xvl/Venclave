@@ -1,4 +1,5 @@
 const http = require('node:http');
+const { lookup, recallId, toolId } = require('../_core/looked-up');
 const { createHmac, randomBytes, timingSafeEqual } = require('node:crypto');
 
 const unavailable = 'Recall is unavailable; read the file or run the command again.';
@@ -93,7 +94,7 @@ async function open(sessions, recall) {
     if (url.pathname !== '/recall' || !/^toolu_[\w-]{1,200}$/.test(id) || !valid(from) || !valid(part) || (count !== undefined && !valid(count))) return res.writeHead(400).end();
     try {
       const chats = scope(sessions(), session);
-      const value = chats.length ? await recall(chats, id) : undefined;
+      const value = !chats.length ? undefined : (recallId.test(id) || toolId.test(id)) ? lookup(session, id) : await recall(chats, id);
       res.end(JSON.stringify(output(value, from, count, part)));
     } catch { res.end(JSON.stringify(unavailable)); }
   };
