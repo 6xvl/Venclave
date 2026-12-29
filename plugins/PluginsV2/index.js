@@ -2,16 +2,13 @@ const fs = require('fs');
 const path = require('path');
 const { definePlugin } = require('../_api');
 
+const actions = require('../_core/plugin-actions');
+
 let active = null;
 const POLL_MS = 250;
 const UNINSTALL = `(function(){ try { if (window.__ClaudePluginsV2 && window.__ClaudePluginsV2.uninstall) window.__ClaudePluginsV2.uninstall(); } catch (e) {} })()`;
 
-function themesPlugin() {
-  const host = globalThis.__claudePlugins;
-  const entry = host && host.entries.get('Themes');
-  if (!entry || !entry.started) throw new Error('Themes is not running');
-  return entry.module;
-}
+const themesPlugin = () => actions.running(globalThis.__claudePlugins, 'Themes');
 function themesNow() { try { return themesPlugin().status(); } catch (e) { return { themes: [], fonts: [] }; } }
 
 // Null while it is off or starting.
@@ -20,12 +17,7 @@ function providersTab() {
   return entry && entry.started && typeof entry.module.tab === 'function' && entry.module.tab() || null;
 }
 
-function updatesPlugin() {
-  const host = globalThis.__claudePlugins;
-  const entry = host && host.entries.get('Updates');
-  if (!entry || !entry.started) throw new Error('Updates is not running');
-  return entry.module;
-}
+const updatesPlugin = () => actions.running(globalThis.__claudePlugins, 'Updates');
 
 function isClaudePage(wc) {
   try { return !wc.isDestroyed() && /^https:\/\/claude\.ai\//.test(wc.getURL()); } catch (e) { return false; }
@@ -119,7 +111,7 @@ module.exports = definePlugin({
         if (cmd.type === 'themes') ctx.electron.shell.openPath(themesPlugin().folder());
         if (cmd.type === 'theme-save') {   // and it is put on, in the mode it was made for
           const id = themesPlugin().save(cmd.id, cmd.theme);
-          await host.setSetting('Themes', cmd.mode === 'light' ? 'light' : 'dark', id);
+          await actions.theme(host, id, cmd.mode === 'light' ? 'light' : 'dark');
         }
         if (cmd.type === 'updates') {
           const updates = updatesPlugin();
@@ -132,7 +124,8 @@ module.exports = definePlugin({
           if (cmd.enabled && !host._catalog().has(cmd.name)) await updatesPlugin().accept(cmd.name);
           list = await host.setEnabled(cmd.name, !!cmd.enabled);
         } else if (cmd.type === 'setting') {
-          await host.setSetting(cmd.name, cmd.key, cmd.value);
+          if (cmd.name === 'Themes' && ['light', 'dark'].includes(cmd.key)) await actions.theme(host, cmd.value, cmd.key);
+          else await actions.setting(host, cmd.name, cmd.key, cmd.value);
           list = host.status();
         } else if (cmd.type === 'reload') {
           await host.reload(cmd.name);
@@ -180,11 +173,16 @@ module.exports = definePlugin({
     }, POLL_MS);
     if (st.timer.unref) st.timer.unref();
     active = st;
+    st.unwatch = actions.watch(() => {
+      const list = globalThis.__claudePlugins?.status();
+      for (const wc of st.wcs.keys()) if (isClaudePage(wc)) sendRender(wc, list);
+    });
   },
   stop(ctx) {
     if (!active) return;
     const st = active;
     active = null;
+    st.unwatch();
     const { app, webContents } = ctx.electron;
     if (st.timer) clearInterval(st.timer);
     if (st.onWcCreated) app.removeListener('web-contents-created', st.onWcCreated);

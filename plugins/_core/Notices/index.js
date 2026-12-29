@@ -58,6 +58,12 @@ module.exports = definePlugin({
     queue.watch(soon);
     soon();
   },
+  ask(text, slot, answered) {
+    if (!active || ![...active.pages.keys()].some(isPage)) return false;
+    queue.show({ type: 'question', title: 'Venclave change requested by chat', text, buttons: ['Allow', 'Not now'] }, { slot, answered });
+    return true;
+  },
+  dismiss: queue.drop,
   stop() {
     const st = active;
     active = null;

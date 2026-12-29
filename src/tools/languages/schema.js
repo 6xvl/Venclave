@@ -12,7 +12,7 @@ const TYPES = {
   switch: { fields: [], empty: () => false, wrong: (s, v) => typeof v === 'boolean' ? '' : 'must be true or false' },
   text: { fields: [], empty: () => '', wrong: (s, v) => typeof v !== 'string' ? 'must be text' : v.length > 100000 ? 'is too long' : '' },
   textarea: { fields: [], empty: () => '', wrong: (s, v) => typeof v !== 'string' ? 'must be text' : v.length > 100000 ? 'is too long' : '' },
-  color: { fields: [], empty: () => '#d97757', wrong: (s, v) => /^#[0-9a-f]{6}$/i.test(v) ? '' : 'must be a colour like #d97757' },
+  color: { fields: [], empty: () => '#d97757', wrong: (s, v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? '' : 'must be a colour like #d97757' },
   number: {
     fields: ['min', 'max', 'step'],
     empty: s => s.min === undefined ? 0 : s.min,
@@ -30,7 +30,8 @@ function setting(key, s) {
   if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(key)) throw new Error(`${what} needs a name of letters, digits and _`);
   if (!plain(s) || !own(TYPES, s.type)) throw new Error(`${what} needs a type: ${Object.keys(TYPES).join(', ')}`);
   const type = TYPES[s.type];
-  only(what, s, ['type', 'label', 'default', ...type.fields]);
+  only(what, s, ['type', 'label', 'default', 'paid', 'public', ...type.fields]);
+  for (const k of ['paid', 'public']) if (s[k] !== undefined && typeof s[k] !== 'boolean') throw new Error(`${what}: ${k} must be true or false`);
   if (s.label !== undefined && typeof s.label !== 'string') throw new Error(`${what}: label must be text`);
   for (const k of ['min', 'max', 'step']) if (s[k] !== undefined && typeof s[k] !== 'number') throw new Error(`${what}: ${k} must be a number`);
   if (s.type === 'choice' && !(Array.isArray(s.options) && s.options.length && s.options.every(o => typeof o === 'string'))) throw new Error(`${what}: options must be a list of texts`);
@@ -86,11 +87,14 @@ class Settings {
     const s = this.spec(key), saved = this.read();
     return own(saved, key) && !TYPES[s.type].wrong(s, saved[key]) ? saved[key] : s.default;
   }
-  set(key, value) {
-    const s = this.spec(key), wrong = TYPES[s.type].wrong(s, value);
-    if (wrong) throw new Error(`${s.label} ${wrong}`);
+  set(key, value) { this.setMany({ [key]: value }); }
+  setMany(values) {
     const saved = this.read();
-    if (value === s.default) delete saved[key]; else saved[key] = value;
+    for (const [key, value] of Object.entries(values)) {
+      const s = this.spec(key), wrong = TYPES[s.type].wrong(s, value);
+      if (wrong) throw new Error(`${s.label} ${wrong}`);
+      if (value === s.default) delete saved[key]; else saved[key] = value;
+    }
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     fs.writeFileSync(this.file + '.tmp', JSON.stringify(saved, null, 2));
     fs.renameSync(this.file + '.tmp', this.file);
@@ -98,4 +102,6 @@ class Settings {
   list() { return this.specs.map(s => ({ ...s, value: this.get(s.key) })); }
 }
 
-module.exports = { describe, Settings };
+const accepts = (s, value) => own(TYPES, s.type) && !TYPES[s.type].wrong(s, value);
+
+module.exports = { describe, Settings, accepts };
