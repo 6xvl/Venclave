@@ -73,6 +73,14 @@ async function main() {
     await handlers[live ? 'prompt.context' : 'session.start']($, {}, x => x);
     return async (op, args) => (await handlers['tool.run']($, { tool: name, do: op, ...args }, () => assert.fail('tool not handled'))).result;
   }
+  {   // Refused at once, then asked again by two hooks together: the tool is there, and registered once.
+    const { register } = await import(pathToFileURL(path.join(folder, 'hooks/control.ts')).href + '?again'), handlers = {};
+    let tries = 0; const $ = { tool: { register() { if (!tries++) throw Error('not yet'); return { tool: name }; } } };
+    register((event, match, fn) => { handlers[event] = fn || match; });
+    await handlers['session.start']($, {}, x => x); assert.equal(tries, 1);
+    await Promise.all([handlers['prompt.context']($, {}, x => x), handlers['prompt.context']($, {}, x => x)]); assert.equal(tries, 2);
+    await handlers['prompt.context']($, {}, x => x); assert.equal(tries, 2);
+  }
   const call = await engine(false), other = await engine(true), queue = require(path.join(dir, '_core/Notices/queue'));
   const shown = () => queue.visible().find(n => n.title === 'Venclave change requested by chat');
   async function question(pending, text, button) {
