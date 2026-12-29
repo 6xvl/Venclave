@@ -1,9 +1,9 @@
 import type { Register } from 'claude-code'
 
-async function bridge($, route: string, input) {
+async function bridge($, route: string, input, mode: string) {
   const { port, token } = JSON.parse(await $.fs.read(`${$.plugin.root}/bridge.json`))
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^[a-f0-9]{64}$/.test(token)) return
-  const response = await $.http.fetch(`http://127.0.0.1:${port}/${route}?input=${encodeURIComponent(JSON.stringify(input))}`, {
+  const response = await $.http.fetch(`http://127.0.0.1:${port}/${route}?input=${encodeURIComponent(JSON.stringify(input))}&mode=${encodeURIComponent(mode)}`, {
     method: 'POST', headers: { authorization: `Bearer ${token}` }, timeoutMs: 21000, redirect: 'manual',
   })
   if (response.ok) return response.text
@@ -28,8 +28,13 @@ export const register: Register = on => {
   on('tool.run', { tool: ['mcp__plugin_bots__bots', 'mcp__bots__bots'] }, async ($, e, next) => {
     if (!tool || e.tool !== tool) return next(e)
     try {
+      let mode = 'default'
+      try {
+        const value = (await $.state.get({ plugin: 'engine', key: 'mode' })).value
+        if (typeof value === 'string') mode = value
+      } catch {}
       const answer = await bridge($, 'bots', { folders: e.folders, to: e.to, why: e.why, done: e.done, proof: e.proof, needed: e.needed, do: e.do, bot: e.bot, name: e.name, projects: e.projects, minutes: e.minutes,
-        every: e.every, job: e.job, model: e.model, effort: e.effort, who: e.who, code: e.code, mine: e.mine, perDay: e.perDay, answers: e.answers, wakes: e.wakes, followUp: e.followUp })
+        every: e.every, job: e.job, model: e.model, effort: e.effort, who: e.who, code: e.code, mine: e.mine, perDay: e.perDay, answers: e.answers, wakes: e.wakes, followUp: e.followUp }, mode)
       if (answer !== undefined) return { result: answer }
     } catch {}
     return { result: 'The Bots plugin is off.' }

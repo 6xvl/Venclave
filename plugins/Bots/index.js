@@ -89,12 +89,7 @@ function plugin(exec = execFile, timers = globalThis) {
         let input;
         try { input = JSON.parse(url.searchParams.get('input')); }
         catch { return res.end('Supply a Bots command.'); }
-        const approve = async (id, text, done) => {
-          await ctx.venclave.notice({ type: 'question', title: `Approve bot action: ${id}`, text, buttons: ['Approve'] }, answer => {
-            if (active === state && answer === 'Approve') { try { done(); } catch {} }
-          });
-        };
-        res.end(await tool(active === state ? api : null, onShow, input, globalThis, approve));
+        res.end(await tool(active === state ? api : null, onShow, input, globalThis, url.searchParams.get('mode')));
       });
       const state = active = { api, gateway, mine: [] };
       // What the page asks for. Every answer goes back to the window that asked.

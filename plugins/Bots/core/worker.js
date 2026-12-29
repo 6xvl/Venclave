@@ -158,10 +158,12 @@ async function work({ app, signal, outside, dossier, handover, charge = () => {}
       try {
         id = await start().catch(async err => {
           if (signal?.aborted || !untrusted(err)) throw err;
-          const stopped = new Promise(resolve => signal?.addEventListener('abort', () => resolve(false), { once: true }));
-          if (!await Promise.race([trust(cwd, bot.name), stopped]) || signal?.aborted) throw err;
-          if (!rules.matches()) throw Error();   // what was asked about is still what is there
-          await app.saveWorkspaceTrust(cwd);   // only after the person's yes to this folder
+          if (bot.trusted !== true || !rules.alone()) {
+            const stopped = new Promise(resolve => signal?.addEventListener('abort', () => resolve(false), { once: true }));
+            if (!await Promise.race([trust(cwd, bot.name), stopped])) throw err;
+          }
+          if (signal?.aborted || !rules.matches()) throw err;
+          await app.saveWorkspaceTrust(cwd);
           return start();
         });
       } catch (err) {

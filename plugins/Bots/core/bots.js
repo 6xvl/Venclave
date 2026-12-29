@@ -64,11 +64,11 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
   try {
     const saved = JSON.parse(text);
     if (!Array.isArray(saved) || saved.length > 10) throw Error();
-    for (const { id, on, kind, ...data } of saved) {
+    for (const { id, on, kind, trusted, ...data } of saved) {
       const config = fields(data);
       if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(id) || id === 'bots' || typeof on !== 'boolean' || entries.has(id)) throw Error();
       if ([...entries.values()].some(e => e.bot.name.toLowerCase() === config.name.toLowerCase())) throw Error();
-      entries.set(id, entry({ id, on, kind: Number.isInteger(kind) ? kind : entries.size, ...config }));
+      entries.set(id, entry({ id, on, kind: Number.isInteger(kind) ? kind : entries.size, ...config, ...(trusted === true && { trusted }) }));
     }
   } catch {
     entries.clear();
@@ -364,7 +364,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
   return {
     list, look, chats,
     chatTitle(id) { const chat = openChat(app(), id); return chat && title(chat); },
-    run(id, { job, model, effort, followUp = false, folders = [] } = {}) {
+    run(id, { job, model, effort, followUp = false, folders = [] } = {}, trusted = false) {
       const e = find(id);
       if (!e.bot.on) return 'Turn the bot on first.';
       if (e.writeBlocked) return SAVE_ERROR;
@@ -374,6 +374,8 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       if ([model, effort].some(value => value !== undefined && typeof value !== 'string')) return 'Use text for model and effort.';
       if (!Array.isArray(folders) || folders.length > 10 || folders.some(folder => typeof folder !== 'string')) return 'Supply up to ten absolute folder paths.';
       if (typeof followUp !== 'boolean') return 'Use true or false for followUp.';
+      try { if (allowance(e).wait) return 'The daily job limit is reached; no paid job was started.'; } catch { return SAVE_ERROR; }
+      if (trusted && !e.bot.trusted) update(e, { ...e.bot, trusted: true });
       const busy = !!e.working;
       void wake(e, 'A caller asked you to do this job now.', { job: job.trim(), model, effort, followUp, folders });
       if (busy) return 'The bot is already working; at most one job waits.';
@@ -437,7 +439,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       return 'Memory proposals saved.';
     },
     rev: () => revision,
-    add(input) {
+    add(input, trusted = false) {
       if (stopped || entries.size >= 10) throw Error('Use an active Bots plugin with fewer than 10 bots.');
       const data = fields({ ...input, wakes: undefined });
       unique(data.name);
@@ -446,7 +448,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       while (id === 'bots' || entries.has(id) || configs().some(b => b.name.toLowerCase() === id) || fs.existsSync(stateFile(id)) || fs.existsSync(memoryFile(id)) || fs.existsSync(chatFile(id)) || fs.existsSync(path.join(dir, `${id}.log.jsonl`))) id = `${base}-${++i}`;
       let kind = 0;   // its colour, which it keeps when another bot goes
       while (configs().some(b => b.kind === kind)) kind++;
-      const bot = { id, ...data, on: true, kind };
+      const bot = { id, ...data, on: true, kind, ...(trusted && { trusted: true }) };
       persist([...configs(), bot]);
       const e = entry(bot);
       entries.set(id, e);
@@ -454,12 +456,12 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       scheduleWork(e);
       return list().find(b => b.id === id);
     },
-    change(id, input) {
+    change(id, input, trusted = false) {
       const e = find(id), data = fields({ ...e.bot, ...input }), more = data.projects.some(p => !e.bot.projects.includes(p));
       unique(data.name, id);
       if (input.wakes && !openChat(app(), input.wakes)) throw Error('Choose an open local chat.');
       if (input.wakes !== undefined) e.workTrouble = undefined;
-      update(e, { ...e.bot, ...data });
+      update(e, { ...e.bot, ...data, ...(trusted && { trusted: true }) });
       schedule(e, more);
       scheduleWork(e);
       if (e.batchTimer !== undefined) timers.clearTimeout(e.batchTimer);

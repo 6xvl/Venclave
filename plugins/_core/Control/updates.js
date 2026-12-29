@@ -23,7 +23,7 @@ function next(s) {
   return 'No action is needed.';
 }
 
-module.exports = async (host, op, confirm, live, root) => {
+module.exports = async (host, op, live, root) => {
   let updater;
   try { updater = running(host, 'Updates'); }
   catch {
@@ -35,13 +35,12 @@ module.exports = async (host, op, confirm, live, root) => {
   if (op === 'version') return { installed: version(s.version), newestKnown: version(s.latest || s.newer || s.offer?.version || s.done?.version), next: next(s) };
   if (s.busy) return 'The Venclave updater is busy; try again when it finishes.';
   await updater.check();
+  if (!live() || running(host, 'Updates') !== updater) return 'The updater changed; check again before installing.';
   s = status();
+  if (s.busy) return 'The Venclave updater is busy; try again when it finishes.';
   if (!s.quiet && !s.unfinished && s.offer?.files) {
     const offered = version(s.offer.version);
     if (!offered) return 'Check the Venclave panel for the offered update.';
-    const decision = await confirm(`Install Venclave ${offered}${s.offer.installer ? ' plugin and runtime files (not the installer)' : ''}?`);
-    if (decision !== 'Allow') return `No change: ${decision}.`;
-    if (!live() || running(host, 'Updates') !== updater || status().offer?.version !== offered || status().busy || !status().offer?.files) return 'The offered update changed; check again before installing.';
     await updater.update();
     s = status();
   }

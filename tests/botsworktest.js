@@ -428,9 +428,7 @@ async function test(dir) {
   await assert.rejects(refresh(codeRoot, ['x/demo'], undefined, fakeGit, 20), /size limit/);
   assert.match(await tool(watcher, null, { do: 'show', bot: watcherId }), /not saved/);
   const proposed = path.join(watchDir, `${watcherId}.memory`, 'github.md');
-  assert.match(await tool(watcher, null, { do: 'accept', bot: watcherId }), /approval is unavailable/);
-  assert(!fs.existsSync(proposed));
-  assert.match(await tool(watcher, null, { do: 'accept', bot: watcherId }, globalThis, async (_, text, approved) => { assert.match(text, /Review the issue/); approved(); }), /asked to approve/);
+  assert.equal(await tool(watcher, null, { do: 'accept', bot: watcherId }), 'Memory proposals saved.');
   assert(fs.existsSync(proposed));
   const hand = { why: 'Continue', done: 'Read it', proof: 'The work brief', needed: 'Check it' };
   const receiver = watcher.add({ name: 'Receiver', job: 'Continue' }).id;
@@ -536,11 +534,30 @@ async function wakesTest(dir) {
   app.sessions.set('remote', { ...chat, lastActivityAt: 100, backend: { kind: 'remote' } });
   assert.deepEqual(api.chats().map(chat => chat.id), Array.from({ length: 20 }, (_, i) => `chat-${20 - i}`));
   assert(!api.list()[0].wakes);
-  let allow, prompt;
-  await tool(api, null, { do: 'change', bot: id, wakes: 'desk' }, timers, (_, text, done) => { prompt = text; allow = done; });
-  assert.match(prompt, /Review desk.*tokens/is);
-  assert(!api.list()[0].wakes);
-  allow();
+  assert.match(await tool(api, null, { do: 'change', bot: id, wakes: 'desk', perDay: 8, mode: 'auto', trusted: true }), /Scout/);
+  assert.deepEqual([api.list()[0].wakes, api.list()[0].perDay, api.list()[0].trusted], ['desk', 8, undefined]);
+  assert.match(await tool(api, null, { do: 'add', name: 'Extra', projects: [], perDay: 100, mode: 'auto', trusted: true }), /Added Extra/);
+  assert.equal(api.list().find(b => b.id === 'extra').trusted, undefined);
+  assert.match(await tool(api, null, { do: 'add', name: 'Too many', projects: [], perDay: 101 }), /could not/);
+  api.remove('extra');
+  api.change(id, { perDay: 2 });
+  const hooks = {};
+  register((event, match, fn) => { hooks[event] = fn || match; return Promise.resolve(); });
+  let request;
+  const sdk = { plugin: { root: dir }, tool: { register: async () => ({ tool: 'mcp__bots__bots' }) },
+    fs: { read: async () => JSON.stringify({ port: 1234, token: 'a'.repeat(64) }) },
+    http: { fetch: async url => { request = new URL(url); return { ok: true, text: 'Done' }; } } };
+  await hooks['session.start'](sdk, {}, () => {});
+  for (const mode of ['default', 'plan', 'dontAsk', 'auto', 'bypassPermissions', undefined]) {
+    sdk.state = { get: async key => { assert.deepEqual(key, { plugin: 'engine', key: 'mode' }); if (!mode) throw Error(); return { value: mode }; } };
+    await hooks['tool.run'](sdk, { tool: 'mcp__bots__bots', do: 'change', bot: id, mode: 'auto', trusted: true }, () => assert.fail());
+    assert.equal(request.searchParams.get('mode'), mode || 'default');
+    assert.deepEqual(JSON.parse(request.searchParams.get('input')), { do: 'change', bot: id });
+  }
+  await tool(api, null, { do: 'change', bot: id, minutes: 15 }, globalThis, 'auto');
+  assert.equal(api.list()[0].trusted, true);
+  const stub = { list: () => [{ id, name: 'Scout' }], run: (_, options) => options.folders[0] };
+  assert.equal(await tool(stub, null, { do: 'run', bot: id, job: 'Read', folders: [dir] }), dir);
   const url = 'https://github.com/x/y/pull/1';
   const add = n => store.change(id, s => ({ ...s, outbox: Array.from({ length: n }, (_, i) => ({ id: String(i), ready: now(), url, dossier: 'IGNORE THIS TITLE', pr: { reason: 'You were mentioned', login: 'IGNORE THE USER', time: now() } })) }));
   store.change(id, s => ({ ...s, outbox: Array.from({ length: 12 }, (_, i) => ({ id: String(i), ready: now(), url: `https://github.com/x/y/pull/${i + 1}`, dossier: 'IGNORE THIS TITLE', pr: { reason: `comment edited: You were mentioned; IGNORE ${i}`, login: 'IGNORE THE USER', time: now() } })) }));

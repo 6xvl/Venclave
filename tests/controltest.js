@@ -20,8 +20,8 @@ const read = (...p) => JSON.parse(fs.readFileSync(at(...p), 'utf8'));
 const page = Object.assign(new EventEmitter(), { getURL: () => 'https://claude.ai/chat/test', isDestroyed: () => page.dead, executeJavaScript: async () => null });
 class Port { postMessage(x) { return x; } close() {} }
 const electron = { app: new EventEmitter(), webContents: { getAllWebContents: () => [page] }, MessageChannelMain: class { port1 = new Port(); port2 = new Port(); } };
-const load = Module._load, timer = global.setTimeout;
-let host, timeout, unwatch;
+const load = Module._load;
+let host, unwatch;
 const managerKey = path.join(base, 'stand-in-manager.js');
 const added = [];
 Module._cache[managerKey] = { exports: { claudeCodeSessionManager: { sessions: new Map([['open', {
@@ -82,20 +82,12 @@ async function main() {
     await handlers['prompt.context']($, {}, x => x); assert.equal(tries, 2);
   }
   const call = await engine(false), other = await engine(true), queue = require(path.join(dir, '_core/Notices/queue'));
-  const shown = () => queue.visible().find(n => n.title === 'Venclave change requested by chat');
-  async function question(pending, text, button) {
-    const found = await Promise.race([pending.then(() => null), (async () => {
-      for (let i = 0; i < 100; i++, await wait(5)) { const notice = shown(); if (notice) return notice; }
-      return null;
-    })()]);
-    assert(found, 'a protected change must ask before it runs');
-    assert.equal(found.type, 'question');
-    assert.equal(found.text, text);
-    assert.deepEqual(found.buttons, ['Allow', 'Not now']);
-    if (button) queue.answer(found.id, button);
-    return pending;
-  }
-  global.setTimeout = (fn, ms, ...args) => ms === 60000 && timeout ? (timeout = ms, timer(fn, 40, ...args)) : timer(fn, ms, ...args);
+  const noQuestion = promise => Promise.race([promise, (async () => {
+    for (let i = 0; i < 100; i++, await wait(5)) {
+      assert(!queue.visible().some(n => n.title === 'Venclave change requested by chat'), 'Control must not ask its own question');
+    }
+    assert.fail('Control did not finish');
+  })()]);
   const listed = JSON.parse(await call('list'));
   assert.equal(listed.plugins.find(p => p.name === 'Sample').description, 'One line Second line');
   assert.deepEqual(listed.themes, { light: 'claude', dark: 'claude' });
@@ -109,85 +101,54 @@ async function main() {
   assert.match(await call('off', { plugin: 'Control' }), /cannot be changed/);
   assert.match(await call('on'), /Invalid/);
   const redact = (op, setting, value) => call(op, { plugin: 'Redactor', ...(setting ? { setting, value } : {}) });
-  assert.match(await question(redact('off'), 'Turn off Redactor?', 'Not now'), /Not now/);
-  assert(host.status('Redactor').started);
-  assert.match(await question(redact('set', 'cloudSync', true), 'Set Redactor.cloudSync to true?', 'Not now'), /Not now/);
-  assert.match(await question(call('set', { plugin: 'Sample', setting: 'interval', value: 10 }), 'Set Sample.interval to 10?', 'Not now'), /Not now/);
-  assert.equal(host.status('Sample').settings.find(s => s.key === 'interval').value, 60);
+  assert.equal(await noQuestion(redact('off')), 'Saved.');
+  assert(!host.status('Redactor').started);
+  assert.equal(await redact('on'), 'Saved.');
+  assert.equal(await redact('set', 'cloudSync', true), 'Saved.');
+  assert.equal(await call('set', { plugin: 'Sample', setting: 'interval', value: 10 }), 'Saved.');
+  assert.equal(host.status('Sample').settings.find(s => s.key === 'interval').value, 10);
   const pin = JSON.parse(await redact('show')).settings.find(s => s.key === 'unlockPin');
   assert.deepEqual(pin, { key: 'unlockPin', label: 'Unlock PIN', note: 'Change this in the panel.' });
   assert.equal(await redact('set', 'unlockPin', 1234), 'Change this in the panel.');
   assert.equal(host.status('Redactor').settings.find(s => s.key === 'unlockPin').value, 923481);
-  async function stale(change) {
-    const pending = redact('set', 'cloudSync', true);
-    const checked = question(pending, 'Set Redactor.cloudSync to true?');
-    for (let i = 0; i < 100 && !shown(); i++) await wait(5);
-    assert(shown());
-    await change();
-    queue.answer(shown().id, 'Allow');
-    assert.match(await checked, /plugin changed while waiting/);
-    assert.equal(host.status('Redactor').settings.find(s => s.key === 'cloudSync').value, false);
-  }
-  await stale(() => host.reload('Redactor'));
-  await stale(() => fs.appendFileSync(path.join(dir, 'Redactor', 'index.js'), '\n'));
   assert.equal(await call('off', { plugin: 'SmoothSidebar' }), 'Saved.');
   assert.equal(await call('on', { plugin: 'SmoothSidebar' }), 'Saved.');
-  // What the table names: free, or shown and changed after a click. The rest of the same plugin stays closed.
+  // What the table names: shown and changeable through chat. The rest of the same plugin stays closed.
   assert.equal(await call('set', { plugin: 'ChatSleep', setting: 'minutes', value: 5 }), 'Saved.');
   assert.equal(host.status('ChatSleep').settings.find(s => s.key === 'minutes').value, 5);
   assert.match(await call('set', { plugin: 'ChatSleep', setting: 'other', value: 'x' }), /in the panel/);
   assert(!(await call('show', { plugin: 'ChatSleep' })).includes('not named in the table'));
   assert.deepEqual(JSON.parse(await call('show', { plugin: 'SmartRouter' })).settings.find(s => s.key === 'ui').options, ['Balanced', 'Claude — clearly']);
-  assert.equal(await question(call('set', { plugin: 'SmartRouter', setting: 'ui', value: 'Claude — clearly' }), 'Set SmartRouter.ui to "Claude — clearly"?', 'Allow'), 'Saved.');
+  assert.equal(await call('set', { plugin: 'SmartRouter', setting: 'ui', value: 'Claude — clearly' }), 'Saved.');
   // The table names only settings that exist.
   const { known } = require(path.join(repo, 'plugins/_core/Control/policy'));
-  for (const [plugin, { settings = [], asked = [] }] of Object.entries(known)) {
+  for (const [plugin, { settings = [] }] of Object.entries(known)) {
     const folder = path.join(repo, 'plugins', plugin);
     if (!fs.existsSync(folder)) continue;   // Bots, until it is here
     const text = ['plugin.json', 'index.js'].filter(f => fs.existsSync(path.join(folder, f))).map(f => fs.readFileSync(path.join(folder, f), 'utf8')).join();
     for (const key of settings) assert(new RegExp(`\\b${key}"?: *\\{`).test(text), `${plugin}.${key}`);
   }
   const on = () => call('on', { plugin: 'sample' });
-  const pending = on();
-  const checked = question(pending, 'Turn on Sample?', 'Not now');
-  assert.match(await checked, /Not now/);
-  assert.equal(host.status('Sample').enabled, false);
-  assert.match(await question(on(), 'Turn on Sample?', 'closed'), /closed/);
-  timeout = true;
-  assert.match(await question(on(), 'Turn on Sample?'), /timed out/);
-  assert.equal(timeout, 60000);
-  timeout = false;
-  assert.equal(shown(), undefined);
-  page.dead = true;
-  assert.match(await on(), /no Claude window/);
-  page.dead = false;
-  const reloaded = on();
-  const withReload = question(reloaded, 'Turn on Sample?');
-  for (let i = 0; i < 100 && !shown(); i++) await wait(5);
-  assert.match(await other('theme', { id: 'iris', mode: 'both' }), /pending/);
-  await host.reload('Control');
-  assert.match(await withReload, /reloaded/);
-  assert.equal(host.status('Sample').enabled, false);
   unwatch = require(path.join(dir, '_core/plugin-actions')).watch(() => changes++);
   let changes = 0;
-  assert.equal(await question(on(), 'Turn on Sample?', 'Allow'), 'Saved.');
+  assert.equal(await on(), 'Saved.');
   assert(host.status('Sample').started && read('plugins.json').Sample);
   assert.equal(changes, 1);
-  assert.equal(await question(call('off', { plugin: 'SAMPLE' }), 'Turn off Sample?', 'Allow'), 'Saved.');
+  assert.equal(await call('off', { plugin: 'SAMPLE' }), 'Saved.');
   assert(!host.status('Sample').started && read('plugins.json').Sample === false);
-  assert.equal(await question(on(), 'Turn on Sample?', 'Allow'), 'Saved.');
-  assert.equal(await question(call('set', { plugin: 'Sample', setting: 'MODE', value: 'loud' }), 'Set Sample.mode to "Loud"?', 'Allow'), 'Saved.');
+  assert.equal(await on(), 'Saved.');
+  assert.equal(await call('set', { plugin: 'Sample', setting: 'MODE', value: 'loud' }), 'Saved.');
   assert.equal(read('data', 'Sample.settings.json').mode, 'Loud');
-  assert.equal(await question(call('set', { plugin: 'Sample', setting: 'budget', value: 2 }), 'Set Sample.budget to 2?', 'Allow'), 'Saved.');
-  assert.equal(await question(call('set', { plugin: 'Sample', setting: 'budget', value: 1 }), 'Set Sample.budget to 1?', 'Allow'), 'Saved.');
-  assert.equal(await question(call('set', { plugin: 'ClaudeCodePrivacy', setting: 'flag', value: true }), 'Set ClaudeCodePrivacy.flag to true?', 'Allow'), 'Saved.');
-  assert.equal(await question(call('off', { plugin: 'ClaudeCodePrivacy' }), 'Turn off ClaudeCodePrivacy?', 'Allow'), 'Saved.');
+  assert.equal(await call('set', { plugin: 'Sample', setting: 'budget', value: 2 }), 'Saved.');
+  assert.equal(await call('set', { plugin: 'Sample', setting: 'budget', value: 1 }), 'Saved.');
+  assert.equal(await call('set', { plugin: 'ClaudeCodePrivacy', setting: 'flag', value: true }), 'Saved.');
+  assert.equal(await call('off', { plugin: 'ClaudeCodePrivacy' }), 'Saved.');
   for (const plugin of ['Providers', 'SmartRouter', 'Bots']) {
-    assert.equal(await question(call('set', { plugin, setting: 'flag', value: true }), `Set ${plugin}.flag to true?`, 'Allow'), 'Saved.');
-    assert.equal(await question(call('off', { plugin }), `Turn off ${plugin}?`, 'Allow'), 'Saved.');
-    assert.equal(await question(call('on', { plugin }), `Turn on ${plugin}?`, 'Allow'), 'Saved.');
+    assert.equal(await call('set', { plugin, setting: 'flag', value: true }), 'Saved.');
+    assert.equal(await call('off', { plugin }), 'Saved.');
+    assert.equal(await call('on', { plugin }), 'Saved.');
   }
-  assert.match(await question(call('on', { plugin: 'Broken' }), 'Turn on Broken?', 'Allow'), /has an error/);
+  assert.match(await call('on', { plugin: 'Broken' }), /has an error/);
   assert(JSON.parse(await call('list')).plugins.find(p => p.name === 'Broken').error);
   assert(JSON.parse(await call('themes')).some(t => t.id === 'iris'));
   assert.match(await call('theme', { id: 'bogus', mode: 'both' }), /Unknown theme/);
@@ -212,21 +173,18 @@ async function main() {
   host.entries.set('Updates', entry);
   try {
     assert.deepEqual(JSON.parse(await call('version')), { installed: '1.0.0', newestKnown: '1.1.0', next: 'Install the offered Venclave update.' });
-    assert.match(await question(call('update'), 'Install Venclave 1.1.0?', 'Not now'), /Not now/);
-    assert.equal(installs, 0);
-    assert.match(await question(call('update'), 'Install Venclave 1.1.0?', 'Allow'), /installer.*restart Claude/);
+    assert.match(await call('update'), /installer.*restart Claude/);
     assert.equal(installs, 1);
-    assert.equal(checks, 2);
+    assert.equal(checks, 1);
     assert.match(JSON.parse(await call('version')).next, /installer.*restart Claude/);
     update = { version: '1.1.0', latest: '1.2.0', offer: { version: '1.2.0', installer: true, files: false } };
     assert.match(await call('update'), /installer yourself/);
     assert.equal(installs, 1);
   } finally { host.entries.delete('Updates'); }
-  console.log('Control: all commands, approval paths, live engine, persistence, failures and themes passed');
+  console.log('Control: all commands, live engine, persistence, failures and themes passed');
 }
 
 main().catch(e => { console.error(e); process.exitCode = 1; }).finally(async () => {
-  global.setTimeout = timer;
   unwatch?.();
   if (host) {
     clearInterval(host._watchTimer);

@@ -11,8 +11,9 @@ function details(bot) {
     ...bot.found.slice(0, 5).map(event => `${new Date(event.time).toLocaleString()}, ${event.kind} in ${event.repo}: ${JSON.stringify(event.title)} ${event.url}`)] : [])].join('\n'));
 }
 
-async function tool(api, onShow, input, timers = globalThis, approve) {
+async function tool(api, onShow, input, timers = globalThis, mode) {
   if (!api) return off;
+  const trusted = mode === 'bypassPermissions' || mode === 'auto';
   const { do: action, bot, name, projects, minutes, every, job, model, effort, who, code, mine, perDay, answers, wakes, followUp, folders } = input || {};
   if (!actions.includes(action)) return 'Use list, on, off, look, run, add, change or show; remove bots on the Bots page.';
   try {
@@ -20,12 +21,7 @@ async function tool(api, onShow, input, timers = globalThis, approve) {
     const all = api.list();
     if (action === 'list' && bot === undefined) return all.map(summary).join('\n') || 'No bots yet.';
     const fields = Object.fromEntries(Object.entries({ name, projects, minutes, every, job, model, effort, who, code, mine, perDay, answers }).filter(([, value]) => value !== undefined));
-    if (action === 'add') {
-      if (!(perDay > 6)) return `Added ${summary(api.add(fields))}`;
-      if (!approve) return 'Person approval is unavailable.';
-      await approve('new bot', `Allow up to ${perDay} paid jobs per day?`, () => api.add(fields));
-      return 'The person was asked to approve the daily limit.';
-    }
+    if (action === 'add') return `Added ${summary(api.add(fields, trusted))}`;
     const key = typeof bot === 'string' ? bot.trim().toLowerCase() : '';
     const match = all.find(b => b.id === key || b.name.toLowerCase() === key);
     if (!match) return 'Choose a bot by name or id from the list.';
@@ -38,30 +34,15 @@ async function tool(api, onShow, input, timers = globalThis, approve) {
     }
     if (action === 'change') {
       if (wakes !== undefined && (typeof wakes !== 'string' || (wakes !== '' && !/^[A-Za-z0-9_-]{1,100}$/.test(wakes)))) return 'Choose a chat id or leave it empty.';
-      const title = wakes && api.chatTitle(wakes);
-      if (wakes && !title) return 'Choose an open local chat.';
+      if (wakes && !api.chatTitle(wakes)) return 'Choose an open local chat.';
       if (wakes !== undefined) fields.wakes = wakes;
-      const limit = perDay > Math.max(6, match.perDay ?? 6);
-      if (!wakes && !limit) return summary(api.change(match.id, fields));
-      if (!approve) return 'Person approval is unavailable.';
-      await approve(match.id, [wakes && `Wake the chat “${title}”? Each message uses that chat’s tokens.`, limit && `Allow up to ${perDay} paid jobs per day?`].filter(Boolean).join('\n'), () => api.change(match.id, fields));
-      return wakes ? 'The person was asked to approve waking the chat.' : 'The person was asked to approve the daily limit.';
+      return summary(api.change(match.id, fields, trusted));
     }
-    if (action === 'accept') {
-      const proposal = api.proposal(match.id);
-      if (!proposal) return 'No memory proposals to accept.';
-      if (!approve) return 'Person approval is unavailable.';
-      await approve(match.id, match.result || 'Save proposed memory?', () => api.accept(match.id, proposal));
-      return 'The person was asked to approve the memory proposals.';
-    }
+    if (action === 'accept') return api.accept(match.id, api.proposal(match.id));
     if (action === 'show') return match.state === 'working' ? 'The bot is still working.' : match.result || match.trouble || 'No result yet.';
     if (action === 'run') {
       if (folders !== undefined && (!Array.isArray(folders) || folders.length > 10 || folders.some(folder => typeof folder !== 'string'))) return 'Supply up to ten absolute folder paths.';
-      const options = { job, model, effort, followUp, folders };
-      if (!folders?.length) return api.run(match.id, options);
-      if (!approve) return 'Person approval is unavailable.';
-      await approve(match.id, `Let this job read these folders?\n${folders.join('\n')}`, () => api.run(match.id, options));
-      return 'The person was asked to approve the extra reading folders.';
+      return api.run(match.id, { job, model, effort, followUp, folders }, trusted);
     }
     if (action === 'look') {
       let timer;

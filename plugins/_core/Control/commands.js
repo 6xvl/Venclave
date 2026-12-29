@@ -1,4 +1,3 @@
-const fs = require('node:fs');
 const actions = require('../plugin-actions');
 const policy = require('./policy');
 const updates = require('./updates');
@@ -8,18 +7,7 @@ const lower = s => s.toLowerCase();
 const line = s => String(s ?? '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 160);
 const panelOnly = 'Change this in the panel.';
 
-function identity(host, plugin) {
-  const entry = host.entries.get(plugin.name);
-  const file = host._catalog().get(plugin.name)?.file;
-  if (!file) {
-    if (!plugin.waiting) throw new Error('Plugin disappeared');
-    return [entry, host.entries.get('Updates')];
-  }
-  const { dev, ino, size, mtimeNs, ctimeNs } = fs.statSync(file, { bigint: true });
-  return [entry, file, dev, ino, size, mtimeNs, ctimeNs];
-}
-
-function commands(host, confirm, live, root) {
+function commands(host, live, root) {
   let busy = false;
   const themes = () => actions.running(host, 'Themes').status().themes.filter(t => !t.error);
   const current = () => {
@@ -38,7 +26,7 @@ function commands(host, confirm, live, root) {
     if (busy) return 'Another Venclave change is pending. Try again when it finishes.';
     busy = true;
     try {
-      if (op === 'version' || op === 'update') return await updates(host, op, confirm, live, root);
+      if (op === 'version' || op === 'update') return await updates(host, op, live, root);
       if (op === 'themes') return themes().map(t => ({ id: t.id, name: line(t.name) }));
       if (op === 'theme') {
         const mode = lower(input.mode);
@@ -50,7 +38,6 @@ function commands(host, confirm, live, root) {
       }
       const plugins = catalog();
       if (op === 'list') return { plugins: plugins.map(p => ({ name: line(p.name), on: p.enabled, description: line(p.description), error: p.error ? 'See the plugin card for its error.' : null })), themes: current() };
-      const find = () => catalog().find(p => lower(p.name) === lower(input.plugin));
       const p = plugins.find(p => lower(p.name) === lower(input.plugin));
       if (!p) return 'There is no plugin with that name; use list.';
       if (op === 'show') return { plugin: line(p.name), settings: p.settings.map(s => {
@@ -68,14 +55,6 @@ function commands(host, confirm, live, root) {
         if (s.type === 'choice' && typeof value === 'string') value = s.options.includes(value) ? value : s.options.find(o => lower(o) === lower(value));
         if (!host.acceptsSetting(s, value)) return 'Invalid value for that setting. Use show to check the allowed values.';
         if (s.value === value) return 'Already set to that value.';
-      }
-      if (policy.ask(host, p, op, s)) {
-        const before = identity(host, p);
-        const decision = await confirm(s ? `Set ${p.name}.${s.key} to ${JSON.stringify(value)}?` : `Turn ${op} ${p.name}?`);
-        if (decision !== 'Allow') return `No change: ${decision}.`;
-        if (!live()) return 'No change: Control reloaded.';
-        const now = find();
-        if (JSON.stringify(now) !== JSON.stringify(p) || identity(host, now).some((part, i) => part !== before[i])) return 'No change: plugin changed while waiting. Try again.';
       }
       const list = s ? await actions.setting(host, p.name, s.key, value) : await actions.enabled(host, p.name, op === 'on');
       const result = list.find(x => x.name === p.name);
