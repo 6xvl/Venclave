@@ -227,7 +227,7 @@ const plugin = definePlugin({
     // What there is to pick, from what is known now.
     const list = () => {
       const now = Date.now(), those = usable();
-      names = [...new Map(those.map(([, p]) => [p.name, { name: p.name, local: !p.key && !!p.list }])).values()];
+      names = [...new Map(those.map(([id, p]) => [p.name, { name: p.name, logo: logoFor(p.provider, id, p.name)?.uri, local: !p.key && !!p.list }])).values()];
       all = those.flatMap(([id, p]) => offered(p).map(([model, name]) => ({ id: model, name, version: (p.versions || {})[model] || '', note: (p.notes || {})[model] || '', provider: p.name, of: id, room: roomOf(id, model), ...(p.own && { own: true }) })));
       known.remember(Object.fromEntries(those), Object.fromEntries(those.filter(([, p]) => !p.own).flatMap(([id, p]) => Object.keys(p.models).map(model => [model, id]))));
       for (const [id, p] of Object.entries(providers)) if (p.provider === 'claude' && states.get(id)?.state === 'ready') {

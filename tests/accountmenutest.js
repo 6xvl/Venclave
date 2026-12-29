@@ -11,14 +11,14 @@ button{color:inherit;font:inherit;left:54px;top:330px;padding:8px 16px}#main{lef
   const page = await require('./edge')(html,{width:640,height:510,offline:true,shots});
   const {ev,nap,shot} = page;
   try {
-    const button = await ev(`(()=>{${read('_core/motion')}\n${read('Providers/menu')}\n${read('Providers/page').split('if (window.__VenclaveProviders)')[0]}
+    const button = await ev(`(()=>{${read('_core/icons')}\n${read('_core/motion')}\n${read('Providers/menu')}\n${read('Providers/page').split('if (window.__VenclaveProviders)')[0]}
       window.TOP=[]; window.native=['opus-5-6','fable-5-2','opus-4-6','haiku-4-5-20251001','old'].map((v,i)=>({id:'claude-'+v,name:['Opus 5.6','Fable 5.2','Opus 4.6',null,'Old'][i]||'claude-'+v,section:i===4?'deprecated':i<2?'main':'overflow'}));
       window.MODELS=native.map(m=>({id:'claude-2:'+m.id,native:m.id,name:m.id,provider:'Claude 2',own:true})).reverse();
       window.arranged=arranged; list=arranged(native); var b=document.querySelector('button'); b.textContent=list.find(m=>m.id===MODELS.at(-1).id).short_name;
       modelMenu([{name:'Anthropic'},{name:'Claude 2'}]).watch({models:()=>list});return b.textContent;})()`);
     assert.equal(button,'Opus 5.6 · Claude 2');
     await ev(`document.querySelector('[data-provider="Claude 2"]').click()`); await nap(450);
-    assert.equal(await ev(`document.querySelector('.ven-title').textContent`),'Claude 2');
+    assert.equal(await ev(`document.querySelector('.ven-title>span:nth-child(2)').textContent`),'Claude 2');
     assert.deepEqual(await ev(`Array.from(document.querySelectorAll('.ven-chip:not(.ven-glide)'),e=>e.ariaLabel)`),['Opus 5.6','Opus 4.6','Fable 5.2','Haiku 4.5']);
     assert.equal(await ev(`document.querySelector('.ven-chip[aria-checked=true]').venModel.id`),'claude-2:claude-opus-5-6');
     await shot('open'); await ev(`document.querySelectorAll('[role=menu]').forEach(e=>e.remove())`); await shot('closed',{x:24,y:304,width:330,height:88,scale:1});

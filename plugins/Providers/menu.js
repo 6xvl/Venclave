@@ -15,23 +15,26 @@ function modelMenu(providers) {
     '.ven-models .ven-more{position:absolute;left:0;right:0;top:0;opacity:0;pointer-events:none}',
     '.ven-list [role="menuitem"]{cursor:default}',
     '.ven-list [data-off]{opacity:.45}',
-    '.ven-now{font-size:.86em;opacity:.65;margin-inline-start:12px;white-space:nowrap}',
+    '.ven-now{font-size:12px;margin-inline-start:auto;white-space:nowrap}',
+    '.ven-mark{flex:none;width:20px;height:20px;display:grid;place-items:center;background:var(--tone);color:' + inkOn('var(--tone)') + ';border-radius:6px;font:600 12px system-ui}',
+    '.ven-mark i{width:14px;height:14px;background:currentColor;mask:var(--symbol) center/contain no-repeat}',
+    '.ven-list [data-provider]{gap:8px}.ven-list [data-linked]{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tone) 38%,transparent)}',
     '.ven-has-panel{max-width:none!important}.ven-has-panel [role="group"]{display:none!important}',
-    '.ven-panel{position:relative;padding:6px 6px 4px;display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:10px;row-gap:2px}',
-    '.ven-family{padding:0 4px 0 6px;font-weight:500;white-space:nowrap}',
-    '.ven-chips{display:flex}',
-    '.ven-chip{box-sizing:border-box;min-width:38px;height:28px;padding:0 9px;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:6px;'
-      + 'font-variant-numeric:tabular-nums;white-space:nowrap;cursor:default;opacity:.7;transition:opacity .09s}',
-    '.ven-chip[data-highlighted],.ven-chip[aria-checked="true"]{opacity:1}',
-    '.ven-chip[aria-checked="true"]{color:var(--cds-fill-accent);font-weight:600}',
-    '.ven-chip[data-account][aria-checked="true"]:after{content:"✓"}',
-    '.ven-chip.ven-glide{background:color-mix(in srgb,currentColor 14%,transparent)}',
-    '.ven-wide{grid-column:1/-1}.ven-wide .ven-chip{justify-content:flex-start;width:100%}',
-    '.ven-tag{font-size:11px;line-height:16px;padding:0 6px;border-radius:6px;font-weight:500;color:var(--cds-fill-accent);background:color-mix(in srgb,var(--cds-fill-accent) 16%,transparent)}',
-    '.ven-title{grid-column:1/-1;display:flex;justify-content:space-between;gap:16px;padding:2px 6px 6px;font-size:12px;line-height:16px;white-space:nowrap;opacity:.65}',
-    // Always two lines high and never wider than the menu, so nothing moves when the text changes.
-    '.ven-reads{order:4;box-sizing:border-box;width:0;min-width:100%;height:40px;padding:4px 8px;font-size:12px;line-height:16px;opacity:.65}',
-    '.ven-reads[data-warn]{opacity:1;font-weight:500}',
+    '.ven-panel{box-sizing:content-box;position:relative;padding:8px;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 12px;min-width:276px;border-radius:12px;background:linear-gradient(to var(--away,right),color-mix(in srgb,var(--tone) 9%,transparent),transparent 76%)}',
+    '.ven-family{padding-left:4px;font-weight:500;white-space:nowrap}',
+    '.ven-chips{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(48px,auto);justify-content:start;gap:4px}',
+    '.ven-chip{box-sizing:border-box;height:32px;padding:0 4px;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:4px;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:default}',
+    '.ven-chip:first-child{font-weight:600}',
+    '.ven-chip[aria-checked="true"]{font-weight:600;background:color-mix(in srgb,var(--cds-fill-accent) 14%,transparent);box-shadow:inset 0 0 0 1px var(--cds-fill-accent)}',
+    '.ven-chip[aria-checked="true"]:after{content:"✓";font-size:12px}',
+    '.ven-chip.ven-glide{background:color-mix(in srgb,currentColor 9%,transparent)}',
+    '.ven-wide{grid-column:1/-1}.ven-wide .ven-chip{justify-content:flex-start;padding:0 8px;width:100%}',
+    '.ven-tag{font-size:11px;line-height:16px;padding:0 4px;border-radius:4px;font-weight:500;background:color-mix(in srgb,var(--cds-fill-accent) 12%,transparent)}',
+    '.ven-title{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:0 4px 8px;font-size:12px;line-height:20px;white-space:nowrap;font-weight:600}',
+    '.ven-title span:not(.ven-mark){overflow:hidden;text-overflow:ellipsis;max-width:156px}.ven-note{margin-left:auto;font-weight:400}',
+    '.ven-reads{margin-left:auto;white-space:nowrap;font:400 12px/20px system-ui}.ven-title .ven-reads{width:0;flex:1;text-align:right}',
+    '.ven-reads[data-warn]{font-weight:600;text-decoration:underline dotted var(--cds-fill-accent);text-underline-offset:3px}',
+    '.ven-hidden{display:none!important}.ven-models [data-model-id]{white-space:nowrap}',
   ].join('\n');
   document.head.appendChild(sheet);
 
@@ -69,20 +72,41 @@ function modelMenu(providers) {
     // get another one while the menu is open. A new chat has nothing to read, and no line.
     var pane = button.closest('[data-session-id]'), chat = null, asked = null, marked = null;
     var here = function () { var id = button.isConnected && pane && pane.getAttribute('data-session-id'); return id && id !== 'new' ? id : null; };
-    var reads = el('ven-reads');
+    var reads = el('ven-reads'), restore = function () {};
+    reads.setAttribute('aria-hidden', 'true');
+    function describe(target, line, chip) {
+      var old = target.getAttribute('aria-description');
+      target.setAttribute('aria-description', line.text);
+      var host = chip ? panel.querySelector('.ven-title') : target;
+      var hide = chip ? host.querySelector('.ven-note') : Array.from(host.children).find(function (c) { return /^[1-9]$/.test(c.textContent.trim()); });
+      if (hide) hide.classList.add('ven-hidden');
+      restore = function () {
+        restore = function () {};
+        reads.remove();
+        if (hide) hide.classList.remove('ven-hidden');
+        if (old === null) target.removeAttribute('aria-description'); else target.setAttribute('aria-description', old);
+      };
+      reads.toggleAttribute('data-warn', line.warn);
+      reads.textContent = line.text;
+      host.appendChild(reads);
+      if (!chip || reads.scrollWidth > reads.clientWidth) reads.textContent = line.warn ? 'too big' : 'reads ' + line.text.split(' ')[line.text.startsWith('Reads up') ? 3 : 2];
+    }
     var say = function (m) {
+      restore();
       // Closed, though still on its way out, when it can open again. Or undone, and only a late answer comes by.
       if (button.getAttribute('aria-expanded') !== 'true' || !menu.classList.contains('ven-models')) return;
       marked = m;
       var id = here(), used = using(), other = id !== asked;
-      if (other) { asked = id; chat = null; if (id) scroller.appendChild(reads); else reads.remove(); }
+      if (other) { asked = id; chat = null; }
       if (!id) return;
       if (other) api.chat(id, function (c) { if (asked === id) chat = c; say(marked); });
-      var claude = !!m && providerOf(m) === 'Anthropic', inUse = !!m && !!used && used.id === m.id;
-      if (claude && !inUse && !api.rooms[m.id]) api.want([m.id]);
-      var line = m && switchLine(chat, { id: m.id, room: claude ? api.rooms[m.id] : m.venRoom, claude: claude, inUse: inUse }, Date.now());
-      reads.textContent = line ? line.text : '';
-      reads.toggleAttribute('data-warn', !!line && line.warn);
+      var claude = !!m && (m.venNative || providerOf(m) === 'Anthropic'), inUse = !!m && !!used && used.id === m.id;
+      if (claude && !inUse && !api.rooms[m.venNative || m.id]) api.want([m.venNative || m.id]);
+      var line = m && switchLine(chat, { id: m.id, room: claude ? api.rooms[m.venNative || m.id] : m.venRoom, claude: claude, inUse: inUse }, Date.now());
+      if (line) {
+        var chip = chipOn(), target = chip && chip.venModel === m ? chip : scroller.querySelector('[data-model-id][data-highlighted]');
+        if (target) describe(target, line, target === chip);
+      }
       if (other) api.want(of('Anthropic').map(function (m) { return m.id; }));   // after the marked one, which goes first
     };
     var mark = function () {
@@ -102,7 +126,10 @@ function modelMenu(providers) {
     function fill(p) {
       var name = document.createElement('span'), note = document.createElement('span'), title = el('ven-title'), first = null;
       var tell = function (m) { if (m.venNative) { name.textContent = p; return; } name.textContent = p === 'Local' ? 'On this PC' : m.name; note.textContent = m.venNote || (m.id === (picked && picked.id) ? 'in use' : ''); };
-      title.append(name, note);
+      var row = rows[at];
+      panel.style.setProperty('--tone', row.style.getPropertyValue('--tone'));
+      note.className = 'ven-note';
+      title.append(row.firstElementChild.cloneNode(true), name, note);
       panel.replaceChildren(title);
       var models = of(p);
       if (models.some(function (m) { return m.venNative; })) {
@@ -120,8 +147,9 @@ function modelMenu(providers) {
           chip.setAttribute('aria-checked', String(!!picked && picked.id === v.model.id));
           if (v.model.venTag) chip.appendChild(el('ven-tag', v.model.venTag));
           chip.venModel = v.model;
-          chip.venTell = function () { light(chip); tell(v.model); };
-          chip.addEventListener('pointerenter', chip.venTell);
+          chip.venTell = function () { tell(v.model); light(chip); };
+          chip.addEventListener('pointerenter', function () { if (!inPanel) chip.venTell(); });
+          chip.addEventListener('pointermove', function () { if (inPanel) { inPanel = false; chip.venTell(); } });
           chip.addEventListener('click', function (e) { e.stopPropagation(); pick(v.model); });
           if (!first || (picked && picked.id === v.model.id)) first = v.model;
           chips.appendChild(chip);
@@ -129,17 +157,25 @@ function modelMenu(providers) {
         panel.appendChild(chips);
       });
       if (first) tell(first);
+      panel.style.width = '';
+      panel.style.width = panel.clientWidth - 16 + 'px';
       mark();
     }
     function light(chip) { panel.querySelectorAll('.ven-chip[data-highlighted]:not(.ven-glide)').forEach(function (c) { c.removeAttribute('data-highlighted'); }); if (chip) { chip.setAttribute('data-highlighted', ''); say(chip.venModel); } else mark(); }
 
+    function anchor(popup) {
+      var edge = Motion.anchor(popup, rows[at], menu);
+      panel.style.setProperty('--away', edge === 'left' ? 'right' : 'left');
+      rows.forEach(function (r, i) { r.toggleAttribute('data-linked', at === i); });
+      return edge;
+    }
     var show = function (n) {
       inPanel = false;
       rows.forEach(function (r, i) { r.toggleAttribute('data-highlighted', i === n); });
       if (n < 0 || n === at) { at = n; return; }
       at = n;
       var popup = popupOf(more);
-      if (popup && panel) Motion.change(popup, function () { fill(rows[n].dataset.provider); Motion.anchor(popup, rows[n], menu); });
+      if (popup && panel) Motion.change(popup, function () { fill(rows[n].dataset.provider); anchor(popup); });
     };
     var enter = function (n) { show(n); if (more.getAttribute('aria-expanded') !== 'true') more.click(); };
 
@@ -161,12 +197,12 @@ function modelMenu(providers) {
         rows.forEach(function (r) { r.removeAttribute('data-highlighted'); });
         if (!inside.classList.contains('ven-glides')) glides.push(Motion.glide(inside, '[role^="menuitem"]'));
       }
-      Motion.popup(popup, Motion.anchor(popup, trigger === more ? rows[at] : trigger, menu));
+      Motion.popup(popup, trigger === more ? anchor(popup) : Motion.anchor(popup, trigger, menu));
     };
     var state = new MutationObserver(function (all) {
       all.forEach(function (c) {
         if (c.target.getAttribute('aria-expanded') === 'true') opened(c.target, 30);
-        else if (c.target === more) { panel = null; inPanel = false; mark(); }
+        else if (c.target === more) { rows.forEach(function (r) { r.removeAttribute('data-linked'); }); panel = null; inPanel = false; mark(); }
       });
     });
     if (more.getAttribute('aria-expanded') === 'true') requestAnimationFrame(function () { opened(more, 30); });
@@ -183,7 +219,16 @@ function modelMenu(providers) {
       name.textContent = p;
       now.className = 'ven-now';
       now.textContent = !any ? 'not running' : picked && picked.section !== 'main' && providerOf(picked) === p ? picked.venLabel || picked.name.replace(p + ' ', '') : '';
-      row.append(name, now);
+      var markIcon = document.createElement('span'), symbol = document.createElement('i');
+      markIcon.className = 'ven-mark'; markIcon.setAttribute('aria-hidden', 'true');
+      row.style.setProperty('--tone', provider.logo ? 'color-mix(in oklab,var(--cds-fill-accent) 30%,' + (provider.logo.includes('deepseek') || p === 'DeepSeek' ? 'royalblue' : 'teal') + ')' : 'var(--cds-fill-accent)');
+      function paint(url) { symbol.style.setProperty('--symbol', url); markIcon.replaceChildren(symbol); }
+      if (provider.logo) paint('url("' + provider.logo + '")');
+      else {
+        markIcon.textContent = provider.local ? '⌂' : p.charAt(0);
+        if (p === 'Anthropic' || of(p).some(function (m) { return m.venNative; })) claudeLogo().then(function (d) { if (d) paint(logoOf(d)); });
+      }
+      row.append(markIcon, name, now);
       if (any) {
         row.setAttribute('aria-haspopup', 'menu');
         if (more.lastElementChild) row.appendChild(more.lastElementChild.cloneNode(true));
@@ -242,7 +287,7 @@ function modelMenu(providers) {
     scroller.addEventListener('pointerover', other);
     open.push({ menu: menu, undo: function () {
       window.removeEventListener('keydown', keys, true); more.removeEventListener('focus', focus); scroller.removeEventListener('pointerover', other);
-      state.disconnect(); marks.disconnect(); reads.remove(); unaim(); glides.forEach(function (g) { g.leave(); });
+      state.disconnect(); marks.disconnect(); restore(); unaim(); glides.forEach(function (g) { g.leave(); });
       menu.classList.remove('ven-models'); more.classList.remove('ven-more'); list.remove();
       if (panel) { panel.closest('.ven-has-panel').classList.remove('ven-has-panel'); panel.remove(); }
     } });
