@@ -122,9 +122,9 @@ async function pulls(repos, mine, before, get, look = Date.now()) {
       const reasons = [], causes = [], records = [...discussion.map(x => ['comment', x]), ...inline.map(x => ['inline', x]), ...reviews.map(x => ['review', x])];
       const conflict = first.mergeable === false;
       const state = after[key] = { own, sha, closed, closedAt: closed ? closedAt : undefined, conflict: conflict || (first.mergeable == null && old?.conflict), seen: {}, bots: [...(old?.bots || [])] };
-      const item = (reason, details, wake, at) => {
+      const item = (reason, details, wake, at, login) => {
         if (!old && baseline && !wake) return;
-        if (wake) reasons.push({ reason, at });
+        if (wake) reasons.push({ reason, at, login });
         else skipped.push(note('Skipped', reason, details, at));
       };
       const decisive = new Map();
@@ -142,7 +142,7 @@ async function pulls(repos, mine, before, get, look = Date.now()) {
         if (bot && !repeated) state.bots = [...state.bots.slice(-49), fingerprint];
         const [wake, reason] = classify(row, { login, own, reviewers: people, repeated });
         if (wake) causes.push(`${when(at)} ${type} ${text(row.id, 24)} - ${text(loginOf(row), 50)} / ${text(row.author_association || 'unknown', 30)}: ${text(row.body, 700)}`);
-        item(edited ? `${type === 'inline' ? 'comment' : type} edited: ${reason}` : reason, `#${number} ${loginOf(row)}: ${text(row.body, 120)}`, wake, at);
+        item(edited ? `${type === 'inline' ? 'comment' : type} edited: ${reason}` : reason, `#${number} ${loginOf(row)}: ${text(row.body, 120)}`, wake, at, loginOf(row));
       }
       state.checks = {};
       const reported = [...(checks.check_runs || []).map(c => ({ key: `check:${c.app?.slug}:${c.name}`, name: c.name, at: date(c.completed_at, c.started_at), state: c.status === 'completed' ? c.conclusion : 'pending' })),
@@ -179,6 +179,8 @@ async function pulls(repos, mine, before, get, look = Date.now()) {
       ].join('\n');
       const times = reasons.map(r => r.at).filter(Number.isFinite);
       const event = { ...note('PR needs attention', [...new Set(reasons.map(r => r.reason))].join('; '), lifecycle, times.length ? Math.max(...times) : undefined), dossier };
+      event.pr = { reason: event.reason, login: reasons.find(r => r.login)?.login || loginOf(first), time: event.time };
+      if (!/^[A-Za-z0-9-]{1,39}(?:\[bot\])?$/.test(event.pr.login)) delete event.pr.login;
       if (!causes.length) events.push(event);
       for (let i = 0; i < causes.length; i += 100) events.push({ ...event, dossier: `${dossier}\n\n## Records that triggered this job\n${causes.slice(i, i + 100).join('\n')}` });
     } catch (err) {
@@ -196,4 +198,8 @@ async function pulls(repos, mine, before, get, look = Date.now()) {
   return { after: { ...before, pulls: baseline && retryNew && !Object.keys(after).length ? undefined : after, pullSince }, events, skipped, errors };
 }
 
-module.exports = { pulls, classify };
+// Why a pull request can need the person, in our own words. Only these go into a chat that may have every tool.
+const REASONS = new Set(['You were mentioned', 'Reviewer requested changes', 'Maintainer or reviewer asked a question', 'A check failed on the newest commit', 'Merge conflict', 'PR merged', 'PR closed']);
+const ours = reason => String(reason).split('; ').filter(part => REASONS.has(part.replace(/^(?:comment|review) edited: /, ''))).join('; ');
+
+module.exports = { pulls, classify, ours };

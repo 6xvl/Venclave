@@ -98,9 +98,9 @@ function plugin(exec = execFile, timers = globalThis) {
       });
       const state = active = { api, gateway, mine: [] };
       // What the page asks for. Every answer goes back to the window that asked.
-      const run = async ({ do: what, id, on, url, name, projects, minutes, code, mine, perDay, answers, ids }) => {
+      const run = async ({ do: what, id, on, url, name, projects, minutes, code, mine, perDay, answers, wakes, ids }) => {
         if (what === 'add') return api.add({ name, projects, minutes, code, mine, perDay }).id;
-        if (what === 'change') return void api.change(id, { ...(answers && { answers }), ...(name && { name }), ...(projects && { projects }), ...(minutes && { minutes }), ...(code !== undefined && { code }), ...(mine !== undefined && { mine }), ...(perDay !== undefined && { perDay }) });
+        if (what === 'change') return void api.change(id, { ...(answers && { answers }), ...(wakes !== undefined && { wakes }), ...(name && { name }), ...(projects && { projects }), ...(minutes && { minutes }), ...(code !== undefined && { code }), ...(mine !== undefined && { mine }), ...(perDay !== undefined && { perDay }) });
         if (what === 'turn') return void api.turn(id, on === true);
         if (what === 'look') return void api.look(id);
         if (what === 'remove') return void api.remove(id);
@@ -108,6 +108,7 @@ function plugin(exec = execFile, timers = globalThis) {
         if (what === 'restart') return void api.restart(id);
         if (what === 'seen') return void api.seen(id);
         if (what === 'open') return void open(url);
+        if (what === 'chats') return;
         if (what === 'mine') state.mine = (await get('user/repos?affiliation=owner&sort=pushed&per_page=6', state.over.signal, { name: 'Bots' })).filter(r => !r.archived).map(r => r.full_name);
       };
       state.over = new AbortController();
@@ -122,7 +123,7 @@ function plugin(exec = execFile, timers = globalThis) {
         }
         if (!ctx.electron.app) return;   // a test without windows
         state.detach = attach(ctx.electron, ctx.modules || process.mainModule.require('module')._cache, dir);
-        const sounds = await ctx.venclave.setting('sounds'), now = () => JSON.stringify({ bots: api.list(), mine: state.mine, sounds: sounds !== false });
+        const sounds = await ctx.venclave.setting('sounds'), now = () => JSON.stringify({ bots: api.list(), mine: state.mine, chats: api.chats(), sounds: sounds !== false });
         if (active !== state) return;
         state.pages = onPages(ctx, PAGE.map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n'), '__VenclaveBots', async command => {
           let id, error;

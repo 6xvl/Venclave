@@ -13,7 +13,7 @@ function details(bot) {
 
 async function tool(api, onShow, input, timers = globalThis, approve) {
   if (!api) return off;
-  const { do: action, bot, name, projects, minutes, every, job, model, effort, who, code, mine, perDay, answers, followUp, folders } = input || {};
+  const { do: action, bot, name, projects, minutes, every, job, model, effort, who, code, mine, perDay, answers, wakes, followUp, folders } = input || {};
   if (!actions.includes(action)) return 'Use list, on, off, look, run, add, change or show; remove bots on the Bots page.';
   try {
     if (action === 'show' && bot === undefined) { return await onShow() ? 'The Bots page is open.' : 'Open the Venclave panel from the sidebar and choose Bots.'; }
@@ -37,10 +37,15 @@ async function tool(api, onShow, input, timers = globalThis, approve) {
       return target ? api.handover(match.id, target.id, input) : 'Choose a receiving bot by name or id.';
     }
     if (action === 'change') {
-      if (!(perDay > Math.max(6, match.perDay ?? 6))) return summary(api.change(match.id, fields));
+      if (wakes !== undefined && (typeof wakes !== 'string' || (wakes !== '' && !/^[A-Za-z0-9_-]{1,100}$/.test(wakes)))) return 'Choose a chat id or leave it empty.';
+      const title = wakes && api.chatTitle(wakes);
+      if (wakes && !title) return 'Choose an open local chat.';
+      if (wakes !== undefined) fields.wakes = wakes;
+      const limit = perDay > Math.max(6, match.perDay ?? 6);
+      if (!wakes && !limit) return summary(api.change(match.id, fields));
       if (!approve) return 'Person approval is unavailable.';
-      await approve(match.id, `Allow up to ${perDay} paid jobs per day?`, () => api.change(match.id, fields));
-      return 'The person was asked to approve the daily limit.';
+      await approve(match.id, [wakes && `Wake the chat “${title}”? Each message uses that chat’s tokens.`, limit && `Allow up to ${perDay} paid jobs per day?`].filter(Boolean).join('\n'), () => api.change(match.id, fields));
+      return wakes ? 'The person was asked to approve waking the chat.' : 'The person was asked to approve the daily limit.';
     }
     if (action === 'accept') {
       const proposal = api.proposal(match.id);

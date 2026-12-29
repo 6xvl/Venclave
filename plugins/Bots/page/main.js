@@ -86,7 +86,7 @@ const key = e => { if (card && e.key === 'Escape') { e.stopPropagation(); close(
 addEventListener('pointerdown', pressed, true); addEventListener('pointerup', released, true); addEventListener('pointercancel', released, true); addEventListener('pointerdown', away, true); addEventListener('keydown', key, true);
 const minute = setInterval(() => { if (!document.hidden && !busy(card) && !busy(document.getElementById('venclave'))) draw(); }, 30000);
 
-pages.set('bots', { title: 'Bots', draw: () => { const it = VenclaveBots.page(kit, status); look(status.bots.find(b => b.id === VenclaveBots.shown())); return it; }, opened: () => { if (!status.mine.length) tell({ do: 'mine' }); } });
+pages.set('bots', { title: 'Bots', draw: () => { const it = VenclaveBots.page(kit, status); look(status.bots.find(b => b.id === VenclaveBots.shown())); return it; }, opened: () => { tell({ do: status.mine.length ? 'chats' : 'mine' }); } });
 host()?.page('bots');
 
 window.__VenclaveBots = {

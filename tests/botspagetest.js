@@ -28,7 +28,7 @@ class Port { postMessage() {} close() {} }
     return { kill() {} };
   };
   const plugin = makePlugin(exec);
-  const page = await edge(html, { width: 1000, height: 860, shots: process.env.BOTS_SHOTS }), { ev, nap, click } = page;
+  const page = await edge(html, { width: 1000, height: 860, offline: true, shots: process.env.BOTS_SHOTS }), { ev, nap, click } = page;
   const wc = Object.assign(new EventEmitter(), { isDestroyed: () => false, getURL: () => 'https://claude.ai/', isFocused: () => true, executeJavaScript: code => ev(code) });
   const app = new EventEmitter();
   const text = q => ev(`document.querySelector(${JSON.stringify(q)})?.innerText.replace(/\\s+/g,' ').trim()`);
@@ -39,7 +39,7 @@ class Port { postMessage() {} close() {} }
   const ask = async input => { const { port, token } = JSON.parse(fs.readFileSync(path.join(root, 'data/Bots/bridge.json'), 'utf8')); return (await fetch(`http://127.0.0.1:${port}/bots?input=${encodeURIComponent(JSON.stringify(input))}`, { method: 'POST', headers: { authorization: `Bearer ${token}` } })).text(); };
   const bot = () => plugin.commands.list()[0];
   try {
-    await plugin.start({ userDir: root, log: m => logs.push(m), modules: {}, electron: { app, MessageChannelMain: class { port1 = new Port(); port2 = new Port(); }, webContents: { getAllWebContents: () => [wc] }, shell: { openExternal: async u => opened.push(u) } },
+    await plugin.start({ userDir: root, log: m => logs.push(m), modules: { chat: { exports: { claudeCodeSessionManager: { sessions: new Map([['desk', { title: 'Review desk', backend: { kind: 'local' } }]]) } } } }, electron: { app, MessageChannelMain: class { port1 = new Port(); port2 = new Port(); }, webContents: { getAllWebContents: () => [wc] }, shell: { openExternal: async u => opened.push(u) } },
       venclave: { setting: async () => false, notice: async n => notices.push(n) } });
     await until('the page script', () => ev('!!window.__VenclaveBots'));
     assert.equal(await ev(`!!document.querySelector('[data-ven-bots]')`), false, 'no face without a bot');
@@ -51,8 +51,13 @@ class Port { postMessage() {} close() {} }
     await press('garden'); await press('Start watching');
     await until('the bot', async () => /Scout/.test(await text('.b-home h2') || ''));
     assert.deepEqual(bot().projects, ['me/garden']);
-
     await until('the first look', () => bot().last);
+    await click('select[aria-label="Wakes"]');
+    await page.key('ArrowDown', 40); await page.key('Enter', 13);
+    await until('the waking chat', () => bot().wakes === 'desk');
+    await ev(`__VenclaveBots.take(${JSON.stringify({ bots: [bot()], chats: [{ id: 'desk', title: 'A chat with a very long title '.repeat(5) }], mine: [], sounds: false })})`); await ev(`document.querySelector('select[aria-label="Wakes"]').scrollIntoView({ block: 'center' })`);
+    assert(await ev(`(() => { const s = document.querySelector('select[aria-label="Wakes"]').getBoundingClientRect(), c = document.querySelector('.b-home').getBoundingClientRect(); return s.left > c.left + 60 && s.right < c.right; })()`), 'a long title stays inside'); await shot('8-wakes');
+
     issues = [{ number: 7, title: 'The gate squeaks', html_url: 'https://github.com/me/garden/issues/7', created_at: new Date(Date.now() + 1000).toISOString(), updated_at: new Date().toISOString() }];
     await press('Look now');
     await until('the find', async () => /gate squeaks/.test(await text('.b-page')));

@@ -21,7 +21,7 @@ const shape = fields => value => map(value) && Object.entries(fields).every(([ke
 const has = (...keys) => value => keys.every(key => value[key] !== undefined);
 const both = (a, b) => value => a(value) && b(value);
 const job = { root: text, step: count, history: value => map(value) && Object.values(value).every(list(text)) };
-const row = both(shape({ id: text, ready: Number.isFinite, dossier: text, handover: text, url: text, count, lineage: both(shape(job), has('root', 'step')) }), has('id', 'ready'));
+const row = both(shape({ id: text, ready: Number.isFinite, dossier: text, pr: both(shape({ reason: text, login: text, time: value => Number.isFinite(value) && Math.abs(value) <= 8640000000000000 }), has('reason', 'time')), handover: text, url: text, count, lineage: both(shape(job), has('root', 'step')) }), has('id', 'ready'));
 const fits = shape({
   budget: both(shape({ time: Number.isFinite, starts: list(Number.isFinite) }), has('time', 'starts')),
   outbox: list(value => row(value) && !!(value.handover || value.dossier)),

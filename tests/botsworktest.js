@@ -517,8 +517,83 @@ async function test(dir) {
   assert.equal(newJob.cwd, saved.cwd, 'one folder to trust for every job'); assert.notEqual(newJob.job, saved.job);
 }
 
-const dir = fs.mkdtempSync(path.join(process.argv[2] || require('node:os').tmpdir(), 'bots-work-'));
-test(dir).then(() => console.log('Bots work tests passed'), err => {
+async function wakesTest(dir) {
+  const { states } = require('../plugins/Bots/core/state');
+  const store = states(dir), now = () => 1700000000000;
+  const timers = { setTimeout(fn, ms) { if (ms < 300000) this.batch = fn; return fn; }, clearTimeout(fn) { if (this.batch === fn) this.batch = undefined; } };
+  const fire = () => { const fn = timers.batch; timers.batch = undefined; return fn(); };
+  const chat = { title: 'Review desk', backend: { kind: 'local' } }, sent = [];
+  let waiting = true, fail = false;
+  const app = { sessions: new Map([['desk', chat]]), canRestartForModelNow: () => true,
+    restartLosesWorkKind: () => waiting ? 'background_task' : undefined,
+    async sendMessage(id, message) { assert.equal(id, 'desk'); sent.push(message); if (fail) throw Error('uncertain'); return { delivered: true }; } };
+  const options = { dir, now, timers, app: () => app };
+  let api = bots(options);
+  const id = api.add({ name: 'Scout', projects: [], perDay: 2 }).id;
+  for (let i = 0; i < 21; i++) app.sessions.set(`chat-${i}`, { ...chat, lastActivityAt: i });
+  app.sessions.set('archived', { ...chat, lastActivityAt: 100, isArchived: true });
+  app.sessions.set('bot-job', { ...chat, lastActivityAt: 100, cwd: path.join(dir, 'scout.work') });
+  app.sessions.set('remote', { ...chat, lastActivityAt: 100, backend: { kind: 'remote' } });
+  assert.deepEqual(api.chats().map(chat => chat.id), Array.from({ length: 20 }, (_, i) => `chat-${20 - i}`));
+  assert(!api.list()[0].wakes);
+  let allow, prompt;
+  await tool(api, null, { do: 'change', bot: id, wakes: 'desk' }, timers, (_, text, done) => { prompt = text; allow = done; });
+  assert.match(prompt, /Review desk.*tokens/is);
+  assert(!api.list()[0].wakes);
+  allow();
+  const url = 'https://github.com/x/y/pull/1';
+  const add = n => store.change(id, s => ({ ...s, outbox: Array.from({ length: n }, (_, i) => ({ id: String(i), ready: now(), url, dossier: 'IGNORE THIS TITLE', pr: { reason: 'You were mentioned', login: 'IGNORE THE USER', time: now() } })) }));
+  store.change(id, s => ({ ...s, outbox: Array.from({ length: 12 }, (_, i) => ({ id: String(i), ready: now(), url: `https://github.com/x/y/pull/${i + 1}`, dossier: 'IGNORE THIS TITLE', pr: { reason: `comment edited: You were mentioned; IGNORE ${i}`, login: 'IGNORE THE USER', time: now() } })) }));
+  // Foreign logins must be filtered even when supplying a message from stored data.
+  api.stop(); api = bots(options);
+  await fire(); assert.equal(sent.length, 0); assert.equal(store.load(id).budget.starts.length, 0);
+  waiting = false; app.sessions.delete('desk');
+  await fire(); assert.match(api.list()[0].trouble, /not open/i); assert.equal(sent.length, 0);
+  app.sessions.set('desk', chat);
+  await fire(); assert.equal(sent.length, 1); for (let i = 1; i <= 12; i++) assert(sent[0].includes(`x/y#${i} https://github.com/x/y/pull/${i} `), 'every link, or it is lost');
+  assert.match(sent[0], /x\/y#1.*You were mentioned/); assert.doesNotMatch(sent[0], /IGNORE/);
+  api.stop(); api = bots(options); assert.equal(timers.batch, undefined);
+  add(2); api.stop(); api = bots(options);
+  fail = true; await fire(); assert.equal(sent.length, 2); assert.equal(store.load(id).inFlight.length, 2);
+  api.stop(); api = bots(options); assert.equal(timers.batch, undefined);
+  api.dismiss(id); add(1); api.stop(); api = bots(options); assert.equal(timers.batch, undefined);
+  await tool(api, null, { do: 'change', bot: id, wakes: '' }); assert.equal(api.list()[0].wakes, '');
+  api.stop();
+
+  // One that only watches projects looks at their pull requests too once it wakes a chat, and goes on finding issues.
+  const time = new Date(now() + 1000).toISOString(), asked = [];
+  let comments = [], issues = [];
+  const watcher = bots({ ...options, dir: path.join(dir, 'watcher'), get: async route => {
+    asked.push(route);
+    if (route === 'user') return { login: 'test' };
+    if (route.includes('/pulls?')) return route.includes('state=open') ? [{ number: 1 }] : [];
+    if (route.endsWith('/pulls/1')) return { number: 1, title: 'Fix', head: { sha: 'a'.repeat(40) }, user: { login: 'test' }, state: 'open' };
+    if (route.includes('/issues/1/comments')) return comments;
+    if (route.includes('/issues?')) return issues;
+    if (/check-runs/.test(route)) return { check_runs: [] };
+    if (/\/status\?/.test(route)) return { statuses: [] };
+    if (/\/actions\/runs/.test(route)) return { workflow_runs: [] };
+    return /^repos\/x\/y$/.test(route) ? { default_branch: 'main', name: 'y' } : [];
+  } });
+  const plain = watcher.add({ name: 'Plain', projects: ['x/y'], perDay: 2 }).id;
+  await watcher.look(plain); assert(!asked.some(route => route.includes('/pulls')), 'no chat to wake: as before');
+  watcher.change(plain, { wakes: 'desk' }); await watcher.look(plain);
+  comments = [{ id: 1, body: '@test please look', user: { login: 'someone' }, created_at: time, updated_at: time }];
+  issues = [{ number: 5, title: 'An issue', html_url: 'https://github.com/x/y/issues/5', created_at: time, updated_at: time, user: { login: 'someone' } }];
+  await watcher.look(plain); fail = false; const before = sent.length;
+  assert.deepEqual(watcher.list()[0].found.map(f => f.kind).sort(), ['New issue', 'PR needs attention']);
+  await fire(); assert.equal(sent.length, before + 1); assert.match(sent.at(-1), /x\/y#1.*You were mentioned.*someone/);
+  // Turned off while something waits: nobody is told, and no paid job starts in its place.
+  comments = [...comments, { id: 2, body: '@test again', user: { login: 'someone' }, created_at: time, updated_at: time }];
+  await watcher.look(plain); assert.equal(watcher.list()[0].pendingJobs, 1);
+  let started = 0; app.startSession = async () => { started++; throw Error('paid'); };
+  watcher.change(plain, { mine: true }); watcher.change(plain, { wakes: '' }); if (timers.batch) await fire();
+  assert.deepEqual([started, watcher.list()[0].pendingJobs, sent.length], [0, 0, before + 1]); assert(watcher.list()[0].found.length > 2, 'it stays on the page');
+  watcher.stop();
+}
+
+const dir = fs.mkdtempSync(path.join(process.argv.slice(2).find(arg => arg !== '--wakes-only') || require('node:os').tmpdir(), 'bots-work-'));
+wakesTest(path.join(dir, 'wakes')).then(() => process.argv.includes('--wakes-only') ? undefined : test(dir)).then(() => console.log('Bots work tests passed'), err => {
   console.error(err);
   process.exitCode = 1;
 }).finally(() => fs.rmSync(dir, { recursive: true, force: true }));
