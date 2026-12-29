@@ -202,7 +202,7 @@
     document.head.appendChild(style);
   }
 
-  function shownName(p) { return p.name === SELF ? TITLE : p.name; }
+  function shownName(p) { return p.name === SELF ? TITLE : p.title || p.name; }
 
   function stateText(p) {
     if (p.error || p.warning) return p.error || p.warning;
@@ -217,7 +217,7 @@
     var c = el('div', 'v-card');
     c.setAttribute('data-plugin', p.name);
     if (p.blocked) {
-      c.appendChild(el('div', 'v-name', p.name));
+      c.appendChild(el('div', 'v-name', name));
       c.appendChild(el('div', 'v-state v-bad', p.error));
       var restore = el('button', 'v-small', p.error === 'Changed on this PC' ? 'Restore' : 'Move to backup');
       restore.onclick = function () { restore.disabled = true; queue.push({ type: 'restore', name: p.name }); };
@@ -344,7 +344,7 @@
   function withNew() {
     var names = plugins.map(function (p) { return p.name.toLowerCase(); });
     return plugins.concat((updates ? updates.waiting : []).filter(function (w) { return names.indexOf(w.name.toLowerCase()) < 0; })
-      .map(function (w) { return { name: w.name, description: w.description, enabled: false, settings: [], isNew: true }; }));
+      .map(function (w) { return { name: w.name, title: w.title, description: w.description, enabled: false, settings: [], isNew: true }; }));
   }
 
   function when(at) {

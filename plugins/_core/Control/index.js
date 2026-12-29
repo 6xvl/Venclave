@@ -1,9 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
 const { definePlugin } = require('../../_api');
 const { bridge, attach } = require('../bridge');
-const { running } = require('../plugin-actions');
 const commands = require('./commands');
 
 let active;
@@ -14,24 +12,7 @@ module.exports = definePlugin({
     const host = globalThis.__claudePlugins;
     const folder = path.join(ctx.userDir, 'data', 'Control');
     const state = active = {};
-    const run = commands(host, text => new Promise(resolve => {
-      let notices, timer;
-      const deadline = Date.now() + 60000;
-      const slot = `control-${randomUUID()}`;
-      const done = answer => {
-        clearTimeout(timer);
-        state.cancel = null;
-        try { notices?.dismiss(slot); } catch {}
-        resolve(answer === 'Allow' && Date.now() >= deadline ? 'confirmation timed out' : answer);
-      };
-      state.cancel = () => done('Control reloaded');
-      timer = setTimeout(() => done('confirmation timed out'), 60000);
-      try {
-        notices = running(host, 'Notices');
-        if (notices.ask(text, slot, done)) return;
-      } catch {}
-      done('no Claude window available for confirmation');
-    }), () => active === state);
+    const run = commands(host, () => active === state, ctx.userDir);
     const server = state.server = bridge(async (url, res) => {
       if (url.pathname !== '/run' || active !== state) { res.writeHead(503).end(); return; }
       const text = url.searchParams.get('input');
@@ -54,7 +35,6 @@ module.exports = definePlugin({
   stop() {
     const state = active;
     active = null;
-    state?.cancel?.();
     state?.detach?.();
     state?.server.stop();
   },

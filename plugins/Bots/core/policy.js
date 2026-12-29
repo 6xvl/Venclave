@@ -63,6 +63,12 @@ function policy(cwd, job, memory, folders) {
           });
       } catch { return false; }
     },
+    // Nothing lies beside our settings and the job folders: Claude would read a .mcp.json or CLAUDE.md there too.
+    alone() {
+      try {
+        return fs.readdirSync(root, { withFileTypes: true }).every(it => it.isDirectory() && (it.name === '.claude' || /^job-[A-Za-z0-9]{6}$/.test(it.name)));
+      } catch { return false; }
+    },
   };
 }
 

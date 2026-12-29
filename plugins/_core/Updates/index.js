@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const { definePlugin } = require('../../_api');
+const { title } = require('../titles');
 const rules = require('./rules');
 const swap = require('./swap');
 const github = require('./github');
@@ -164,7 +165,7 @@ module.exports = definePlugin({
       version: versionOf(st), latest: s.latest?.tag.replace(/^v/, '') || '', quietly: st.busy === 'alone' || !!st.soon,
       atStart: auto && st.install && !done && !failed && release.mayAlone(st),   // comes by itself, now or at the next start
       newer, later: !!(offer || newer) && later === (offer ? offer.version : newer),
-      waiting: Object.values(s.waiting).map(({ name, description }) => ({ name, description })),
+      waiting: Object.values(s.waiting).map(({ name, description }) => ({ name, title: title(name), description })),
     };
   },
   check() { return begin(needed(), 'check'); },

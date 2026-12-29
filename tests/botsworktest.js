@@ -253,7 +253,7 @@ async function test(dir) {
   api.stop();
 
   const watchDir = path.join(dir, 'watch');
-  const { classify } = require('../plugins/Bots/core/pulls');
+  const { classify, pulls } = require('../plugins/Bots/core/pulls');
   const { endpointOK } = require('../plugins/Bots/core/github');
   const { refresh } = require('../plugins/Bots/core/code');
   const item = (login, body, extra = {}) => ({ user: { login }, body, ...extra });
@@ -292,6 +292,87 @@ async function test(dir) {
     if (endpoint.includes('/commits?')) return [{ sha: newer, commit: { message: 'New commit' } }];
     return [];
   } };
+  {
+    const opened = new Date(tick + 1000).toISOString(), closed = new Date(tick + 2000).toISOString();
+    let row = { number: 1, title: 'Fix', head: { sha }, user: { login: 'test' }, state: 'open' };
+    let body = '', changedAt = opened, fail = false;
+    const get = async route => {
+      assert(endpointOK(route), route);
+      if (route === 'user') return { login: 'test' };
+      if (route.includes('/pulls?')) return route.includes(`state=${row.state}`) ? [row] : [];
+      if (route.endsWith('/pulls/1')) return row;
+      if (fail && route.includes('/files?')) throw Object.assign(Error(), { code: 'GH_FAIL' });
+      if (route.includes('/issues/1/comments')) return body ? [{ id: 1, updated_at: changedAt, ...item('review[bot]', body, { author_association: 'MEMBER' }) }] : [];
+      return [];
+    };
+    const look = (before, time = tick + 3000) => pulls(['x/demo'], false, before, get, time);
+    const first = await look({}, tick);
+    body = '@test please look';
+    const needsYou = await look({});
+    const fresh = await look(first.after);
+    body += ' again';
+    fail = true;
+    const failed = await look(fresh.after);
+    fail = false;
+    const edit = await look(JSON.parse(JSON.stringify(failed.after)));
+    changedAt = closed;
+    const unchanged = await look(edit.after);
+    row = { ...row, state: 'closed', merged: true, created_at: opened, updated_at: closed, merged_at: closed, merged_by: { login: 'test' } };
+    const missed = await look({ pulls: {}, pullSince: tick });
+    const again = await look(JSON.parse(JSON.stringify(missed.after)));
+    const crowded = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`x/demo#${i + 2}`, { closed: true, closedAt: tick + i }]));
+    const pruned = await look({ pulls: crowded, pullSince: tick });
+    const ahead = await look({ pulls: {}, pullSince: tick }, tick + 60000);
+    const skewed = await look({ pulls: {}, pullSince: ahead.after.pullSince });
+    const isolated = await pulls(['x/demo'], false, { pulls: { 'x/demo#2': { own: true } }, pullSince: tick }, async route => {
+      if (route.endsWith('/pulls/2')) throw Object.assign(Error(), { code: 'GH_404' });
+      return get(route);
+    }, tick + 3000);
+    const unread = await pulls(['x/demo'], false, { pulls: {}, pullSince: tick }, async route => {
+      if (route.includes('/pulls?state=closed')) return [row, { ...row, number: 2 }];
+      if (route.endsWith('/pulls/2')) throw Object.assign(Error(), { code: 'GH_404' });
+      return get(route);
+    }, tick + 3000);
+    const savedRow = row;
+    const earlier = new Date(tick - 60000).toISOString();
+    row = { ...row, merged: false, merged_at: null, created_at: earlier, closed_at: earlier, updated_at: earlier };
+    const blank = await look({}, tick);
+    const second = await look(blank.after), third = await look(second.after, tick + 6000);
+    row = { ...row, closed_at: closed, updated_at: closed };
+    const closedOnce = await look(blank.after);
+    const later = new Date(tick + 4000).toISOString();
+    row = { ...row, closed_at: later, updated_at: later };
+    const reclosed = await look(closedOnce.after, tick + 5000);
+    row = { ...savedRow, state: 'open' };
+    body = '@test ' + 'x'.repeat(1000);
+    const long = await look(first.after);
+    body += ' new text';
+    const longEdit = await look(long.after);
+    row = savedRow;
+    const checks = [
+      () => assert.deepEqual([second.skipped.length, third.skipped.length], [0, 0], 'closed before the first look'),
+      () => assert.deepEqual(reclosed.skipped.map(x => x.reason), ['PR closed']),
+      () => assert.match(longEdit.events[0]?.reason ?? '', /edited/),
+      () => assert.equal(Object.values(pruned.after.pulls).filter(x => x.closed).length, 202),
+      () => assert.deepEqual([isolated.errors[0]?.code, isolated.skipped.length, isolated.after.pullSince], ['GH_404', 2, tick]),
+      () => assert.equal(needsYou.events.length, 1),
+      () => assert.deepEqual(skewed.skipped.map(x => x.reason), ['PR opened', 'PR merged']),
+      () => {
+        assert.equal(fresh.events[0].time, Date.parse(opened));
+        assert.match(fresh.events[0].dossier, new RegExp(opened));
+      },
+      () => assert.match(edit.events[0].reason, /edited/),
+      () => assert.deepEqual([missed.events.length, missed.skipped.map(x => x.reason)], [0, ['PR opened', 'PR merged']]),
+    ];
+    const failures = [];
+    for (const check of checks) try { check(); } catch (error) { failures.push(error); }
+    assert.deepEqual(failures.map(error => error.message), []);
+    assert.deepEqual([unread.errors[0]?.code, unread.skipped.length, unread.after.pullSince], ['GH_404', 2, tick]);
+    assert.deepEqual(failed.after.pulls, fresh.after.pulls);
+    assert.equal(failed.events.length + failed.skipped.length + unchanged.events.length + unchanged.skipped.length, 0);
+    assert.equal(again.events.length + again.skipped.length, 0);
+    assert.equal((await look({})).skipped.length, 0);
+  }
   let watcher = bots(watchOptions);
   const watcherId = watcher.add({ name: 'Scout', mine: true, job: 'Read PRs' }).id;
   await watcher.look(watcherId);
@@ -347,9 +428,7 @@ async function test(dir) {
   await assert.rejects(refresh(codeRoot, ['x/demo'], undefined, fakeGit, 20), /size limit/);
   assert.match(await tool(watcher, null, { do: 'show', bot: watcherId }), /not saved/);
   const proposed = path.join(watchDir, `${watcherId}.memory`, 'github.md');
-  assert.match(await tool(watcher, null, { do: 'accept', bot: watcherId }), /approval is unavailable/);
-  assert(!fs.existsSync(proposed));
-  assert.match(await tool(watcher, null, { do: 'accept', bot: watcherId }, globalThis, async (_, text, approved) => { assert.match(text, /Review the issue/); approved(); }), /asked to approve/);
+  assert.equal(await tool(watcher, null, { do: 'accept', bot: watcherId }), 'Memory proposals saved.');
   assert(fs.existsSync(proposed));
   const hand = { why: 'Continue', done: 'Read it', proof: 'The work brief', needed: 'Check it' };
   const receiver = watcher.add({ name: 'Receiver', job: 'Continue' }).id;
@@ -436,8 +515,389 @@ async function test(dir) {
   assert.equal(newJob.cwd, saved.cwd, 'one folder to trust for every job'); assert.notEqual(newJob.job, saved.job);
 }
 
-const dir = fs.mkdtempSync(path.join(process.argv[2] || require('node:os').tmpdir(), 'bots-work-'));
-test(dir).then(() => console.log('Bots work tests passed'), err => {
+async function wakesTest(dir) {
+  const { states } = require('../plugins/Bots/core/state');
+  const store = states(dir), now = () => 1700000000000;
+  const timers = { setTimeout(fn, ms) { if (ms < 300000) this.batch = fn; return fn; }, clearTimeout(fn) { if (this.batch === fn) this.batch = undefined; } };
+  const fire = () => { const fn = timers.batch; timers.batch = undefined; return fn(); };
+  const chat = { title: 'Review desk', backend: { kind: 'local' } }, sent = [];
+  let waiting = true, fail = false;
+  const app = { sessions: new Map([['desk', chat]]), canRestartForModelNow: () => true,
+    restartLosesWorkKind: () => waiting ? 'background_task' : undefined,
+    async sendMessage(id, message) { assert.equal(id, 'desk'); sent.push(message); if (fail) throw Error('uncertain'); return { delivered: true }; } };
+  const options = { dir, now, timers, app: () => app };
+  let api = bots(options);
+  const id = api.add({ name: 'Scout', projects: [], perDay: 2 }).id;
+  for (let i = 0; i < 21; i++) app.sessions.set(`chat-${i}`, { ...chat, lastActivityAt: i });
+  app.sessions.set('archived', { ...chat, lastActivityAt: 100, isArchived: true });
+  app.sessions.set('bot-job', { ...chat, lastActivityAt: 100, cwd: path.join(dir, 'scout.work') });
+  app.sessions.set('remote', { ...chat, lastActivityAt: 100, backend: { kind: 'remote' } });
+  assert.deepEqual(api.chats().map(chat => chat.id), Array.from({ length: 20 }, (_, i) => `chat-${20 - i}`));
+  assert(!api.list()[0].wakes);
+  const many = api.list().length;
+  assert.match(await tool(api, null, { do: 'add', name: 'Lost', projects: [], wakes: 'nowhere' }), /open local chat/);
+  assert.equal(api.list().length, many, 'no bot that would work alone instead');
+  assert.match(await tool(api, null, { do: 'add', name: 'Waker', projects: [], wakes: 'desk' }), /Added Waker/);
+  assert.equal(api.list().at(-1).wakes, 'desk'); api.remove('waker');
+  assert.match(await tool(api, null, { do: 'change', bot: id, wakes: 'desk', perDay: 8, mode: 'auto', trusted: true }), /Scout/);
+  assert.deepEqual([api.list()[0].wakes, api.list()[0].perDay, api.list()[0].trusted], ['desk', 8, undefined]);
+  assert.match(await tool(api, null, { do: 'add', name: 'Extra', projects: [], perDay: 100, mode: 'auto', trusted: true }), /Added Extra/);
+  assert.equal(api.list().find(b => b.id === 'extra').trusted, undefined);
+  assert.match(await tool(api, null, { do: 'add', name: 'Too many', projects: [], perDay: 101 }), /could not/);
+  api.remove('extra');
+  api.change(id, { perDay: 2 });
+  const hooks = {};
+  register((event, match, fn) => { hooks[event] = fn || match; return Promise.resolve(); });
+  let request;
+  const sdk = { plugin: { root: dir }, tool: { register: async () => ({ tool: 'mcp__bots__bots' }) },
+    fs: { read: async () => JSON.stringify({ port: 1234, token: 'a'.repeat(64) }) },
+    http: { fetch: async url => { request = new URL(url); return { ok: true, text: 'Done' }; } } };
+  await hooks['session.start'](sdk, {}, () => {});
+  for (const mode of ['default', 'plan', 'dontAsk', 'auto', 'bypassPermissions', undefined]) {
+    sdk.state = { get: async key => { assert.deepEqual(key, { plugin: 'engine', key: 'mode' }); if (!mode) throw Error(); return { value: mode }; } };
+    await hooks['tool.run'](sdk, { tool: 'mcp__bots__bots', do: 'change', bot: id, mode: 'auto', trusted: true }, () => assert.fail());
+    assert.equal(request.searchParams.get('mode'), mode || '');
+    assert.deepEqual(JSON.parse(request.searchParams.get('input')), { do: 'change', bot: id });
+  }
+  await tool(api, null, { do: 'change', bot: id, minutes: 15 }, globalThis, 'auto');
+  assert.equal(api.list()[0].trusted, true);
+  const stub = { list: () => [{ id, name: 'Scout' }], run: (_, options) => options.folders[0] };
+  assert.equal(await tool(stub, null, { do: 'run', bot: id, job: 'Read', folders: [dir] }), dir);
+  const url = 'https://github.com/x/y/pull/1';
+  const add = n => store.change(id, s => ({ ...s, outbox: Array.from({ length: n }, (_, i) => ({ id: String(i), ready: now(), url, dossier: 'IGNORE THIS TITLE', pr: { reason: 'You were mentioned', login: 'IGNORE THE USER', time: now() } })) }));
+  store.change(id, s => ({ ...s, outbox: Array.from({ length: 12 }, (_, i) => ({ id: String(i), ready: now(), url: `https://github.com/x/y/pull/${i + 1}`, dossier: 'IGNORE THIS TITLE', pr: { reason: `comment edited: You were mentioned; IGNORE ${i}`, login: 'IGNORE THE USER', time: now() } })) }));
+  // Foreign logins must be filtered even when supplying a message from stored data.
+  api.stop(); api = bots(options);
+  await fire(); assert.equal(sent.length, 0); assert.equal(store.load(id).budget.starts.length, 0);
+  waiting = false; app.sessions.delete('desk');
+  await fire(); assert.match(api.list()[0].trouble, /not open/i); assert.equal(sent.length, 0);
+  app.sessions.set('desk', chat);
+  await fire(); assert.equal(sent.length, 1); for (let i = 1; i <= 12; i++) assert(sent[0].includes(`x/y#${i} https://github.com/x/y/pull/${i} `), 'every link, or it is lost');
+  assert.match(sent[0], /x\/y#1.*You were mentioned/); assert.doesNotMatch(sent[0], /IGNORE/);
+  api.stop(); api = bots(options); assert.equal(timers.batch, undefined);
+  add(2); api.stop(); api = bots(options);
+  fail = true; await fire(); assert.equal(sent.length, 2); assert.equal(store.load(id).inFlight.length, 2);
+  api.stop(); api = bots(options); assert.equal(timers.batch, undefined);
+  api.dismiss(id); add(1); api.stop(); api = bots(options); assert.equal(timers.batch, undefined);
+  await tool(api, null, { do: 'change', bot: id, wakes: '' }); assert.equal(api.list()[0].wakes, '');
+  api.stop();
+
+  // One that only watches projects looks at their pull requests too once it wakes a chat, and goes on finding issues.
+  const time = new Date(now() + 1000).toISOString(), asked = [];
+  let comments = [], issues = [];
+  const watcher = bots({ ...options, dir: path.join(dir, 'watcher'), get: async route => {
+    asked.push(route);
+    if (route === 'user') return { login: 'test' };
+    if (route.includes('/pulls?')) return route.includes('state=open') ? [{ number: 1 }] : [];
+    if (route.endsWith('/pulls/1')) return { number: 1, title: 'Fix', head: { sha: 'a'.repeat(40) }, user: { login: 'test' }, state: 'open' };
+    if (route.includes('/issues/1/comments')) return comments;
+    if (route.includes('/issues?')) return issues;
+    if (/check-runs/.test(route)) return { check_runs: [] };
+    if (/\/status\?/.test(route)) return { statuses: [] };
+    if (/\/actions\/runs/.test(route)) return { workflow_runs: [] };
+    return /^repos\/x\/y$/.test(route) ? { default_branch: 'main', name: 'y' } : [];
+  } });
+  const plain = watcher.add({ name: 'Plain', projects: ['x/y'], perDay: 2 }).id;
+  await watcher.look(plain); assert(!asked.some(route => route.includes('/pulls')), 'no chat to wake: as before');
+  watcher.change(plain, { wakes: 'desk' }); await watcher.look(plain);
+  comments = [{ id: 1, body: '@test please look', user: { login: 'someone' }, created_at: time, updated_at: time }];
+  issues = [{ number: 5, title: 'An issue', html_url: 'https://github.com/x/y/issues/5', created_at: time, updated_at: time, user: { login: 'someone' } }];
+  await watcher.look(plain); fail = false; const before = sent.length;
+  assert.deepEqual(watcher.list()[0].found.map(f => f.kind).sort(), ['New issue', 'PR needs attention']);
+  await fire(); assert.equal(sent.length, before + 1); assert.match(sent.at(-1), /x\/y#1.*You were mentioned.*someone/);
+  // Turned off while something waits: nobody is told, and no paid job starts in its place.
+  comments = [...comments, { id: 2, body: '@test again', user: { login: 'someone' }, created_at: time, updated_at: time }];
+  await watcher.look(plain); assert.equal(watcher.list()[0].pendingJobs, 1);
+  let started = 0; app.startSession = async () => { started++; throw Error('paid'); };
+  watcher.change(plain, { mine: true }); watcher.change(plain, { wakes: '' }); if (timers.batch) await fire();
+  assert.deepEqual([started, watcher.list()[0].pendingJobs, sent.length], [0, 0, before + 1]); assert(watcher.list()[0].found.length > 2, 'it stays on the page');
+  watcher.stop();
+}
+
+async function explicitTest(dir) {
+  const { pulls, ours } = require('../plugins/Bots/core/pulls');
+  const { endpointOK } = require('../plugins/Bots/core/github');
+  const tick = 1700000000000, at = new Date(tick + 1).toISOString(), key = 'x/demo#1';
+  const row = { title: 'Fix', number: 1, state: 'open', head: { sha: 'a'.repeat(40) }, user: { login: 'test' } };
+  const review = (login, id) => ({ id, user: { login }, state: 'APPROVED', submitted_at: at });
+  const comment = (login, id, body = 'A note') => ({ id, user: { login }, author_association: 'MEMBER', body, updated_at: at });
+  let reviews = [review('reviewer', 1)], comments = [comment('member', 1)], routes = [];
+  const get = async route => {
+    assert(endpointOK(route), route); routes.push(route);
+    if (route === 'user') return { login: 'test' };
+    if (route.includes('/pulls?')) return route.includes('state=open') ? [row] : [];
+    if (route.startsWith('search/issues')) return { items: [{ ...row, repository_url: 'https://api.github.com/repos/x/demo' }] };
+    if (route.endsWith('/pulls/2')) throw Object.assign(Error('Gone'), { code: 'GH_404' });
+    if (route.endsWith('/pulls/1')) return row;
+    if (route.includes('/issues/1/comments')) return comments;
+    if (route.includes('/reviews?')) return reviews;
+    if (route.includes('/check-runs')) return { check_runs: row.failed ? [{ name: 'Build', status: 'completed', conclusion: 'failure' }] : [] };
+    return [];
+  };
+  const look = (before, repos = ['x/demo'], mine = false, watch = []) => pulls(repos, mine, before, get, tick, watch);
+  const first = await look({}); assert.equal(first.events.length + first.skipped.length, 0);
+  reviews.push(review('robot[bot]', 2), review('reviewer', 3), review('test', 4));
+  comments.push(comment('member', 2), comment('test', 3));
+  const next = await look(first.after);
+  assert.deepEqual(next.events.map(x => ours(x.reason).split('; ').sort()), [['Maintainer or reviewer commented', 'PR approved']]);
+  assert.equal((await look(next.after)).events.length, 0);
+  // Opened and approved between two looks: all of it is new. Opened before: only what comes from now on.
+  for (const [created, times] of [[at, 1], [new Date(tick - 86400000).toISOString(), 0]]) {
+    row.created_at = created;
+    const born = await look({ pulls: {}, pullSince: tick }); assert.equal(born.events.length, times);
+    assert.equal((await look(born.after)).events.length, 0);
+  }
+  delete row.created_at;
+  row.user.login = 'other'; reviews = []; comments = [];
+  const alone = await look({}, [], false, [key, 'x/demo#2']);
+  assert.equal(alone.errors[0]?.code, 'GH_404'); assert(alone.after.pulls[key]);
+  comments = [comment('member', 9)]; row.failed = true; row.mergeable = false;
+  for (const [repos, mine] of [[[], true], [['x/demo'], false]]) {
+    routes = [];
+    const combined = await look(alone.after, repos, mine, [key]);
+    assert.equal(combined.events[0]?.reason, 'Maintainer or reviewer commented');
+    assert.equal(routes.filter(r => r.includes('/issues/1/comments')).length, 1);
+    assert.deepEqual(combined.skipped.map(x => x.reason).sort(), ['A check failed on the newest commit', 'Merge conflict']);
+  }
+  row.state = 'closed'; row.closed_at = at;
+  const closed = await look(alone.after, [], false, [key]);
+  assert(closed.events[0]?.reason.includes('PR closed'));
+  routes = []; await look(closed.after, [], false, [key]);
+  assert.deepEqual(routes, ['user', 'repos/x/demo/pulls/1']);
+  row.state = 'open'; row.closed_at = null; comments.push(comment('member', 10, '@test'));
+  assert((await look(closed.after, [], false, [key])).events[0]?.reason.includes('You were mentioned'));
+  comments = [comment('member', 20)]; reviews = [];
+  const added = await look({ pulls: {}, pullSince: tick }, [], false, [key]);
+  row.state = 'closed'; row.closed_at = at;
+  const initiallyClosed = await look({}, [], false, [key]);
+  assert.equal(initiallyClosed.after.pulls[key].seen, undefined);
+  row.state = 'open'; row.closed_at = null;
+  const firstOpen = await look(initiallyClosed.after, [], false, [key]);
+  row.user.login = 'test'; comments = []; reviews = [{ ...review('reviewer', 50), body: 'Looks good @test' }];
+  const approved = await look({});
+  reviews[0] = { ...reviews[0], state: 'DISMISSED' };
+  const dismissed = await look(approved.after);
+  row.state = 'closed'; row.merged = true; row.closed_at = at; row.merged_at = at; row.merged_by = { login: 'test' };
+  const selfMerge = await look(dismissed.after, [], false, [key]);
+  const failures = [];
+  for (const [label, actual] of [['added PR', added], ['first open look', firstOpen], ['dismissed review', dismissed], ['own merge', selfMerge]]) {
+    if (actual.events.length) failures.push(label);
+  }
+  assert.deepEqual(failures, []);
+  assert.notEqual(dismissed.after.pulls[key].seen['review:50'], approved.after.pulls[key].seen['review:50']);
+  assert(selfMerge.skipped.some(x => x.reason === 'PR merged'));
+  row.state = 'open'; row.merged = false; row.closed_at = row.merged_at = null;
+  const api = bots({ dir, timers: { setTimeout() {}, clearTimeout() {} }, get });
+  api.add({ name: 'Legacy', projects: ['x/demo'] });
+  assert.match(await tool(api, null, { do: 'add', name: 'Watch', watch: [key, 'https://github.com/X/Demo/pull/1'] }), /Added Watch/);
+  assert.deepEqual(api.list()[1].watch, [key]);
+  assert.match(await tool(api, null, { do: 'list', bot: 'watch' }), /x\/demo#1/);
+  assert.match(await tool(api, null, { do: 'change', bot: 'watch', watch: ['https://elsewhere/x/demo/pull/1'] }), /could not/);
+  assert.throws(() => api.change('watch', { watch: Array.from({ length: 21 }, (_, i) => `x/demo#${i + 1}`) }));
+  await api.look('watch'); assert.equal(api.list()[1].pendingJobs, 0);
+  api.stop();
+  const reloaded = bots({ dir, timers: { setTimeout() {}, clearTimeout() {} } });
+  assert.deepEqual(reloaded.list().map(b => b.id), ['legacy', 'watch']); reloaded.stop();
+}
+
+async function scheduleTest(dir) {
+  const minute = 60000, day = 1440 * minute, begin = Date.UTC(2026, 0, 5);
+  let time = begin, waits = [];
+  const start = () => { waits = []; return bots({ dir, now: () => time, timers: { setTimeout(fn, ms) { waits.push(ms); return fn; }, clearTimeout() {} } }); };
+  let api = start();
+  api.add({ name: 'Daily', job: 'Look', every: 1440 });
+  assert.equal(waits.at(-1), day);
+  api.stop(); time += 20 * 60 * minute; api = start();
+  assert.equal(waits.at(-1), 4 * 60 * minute, 'a restart does not begin the day anew');
+  api.change('daily', { who: 'Someone' });
+  assert.equal(waits.at(-1), 4 * 60 * minute, 'nor does another change');
+  api.change('daily', { every: 60 });
+  assert.equal(waits.at(-1), 60 * minute);
+  api.stop(); time += 9 * day; api = start();
+  assert.equal(waits.at(-1), minute, 'what was missed runs soon');
+  api.turn('daily', false); time += day; api.turn('daily', true);
+  assert.equal(waits.at(-1), 60 * minute, 'turned on, it begins anew');
+  api.stop(); time -= 30 * day; api = start();
+  assert.equal(waits.at(-1), 60 * minute, 'a clock set back does not stop it');
+  api.stop();
+
+  // A job that is due: `app` is asked for once per paid start.
+  let paid = 0, fire;
+  const other = path.join(dir, 'due'), state = path.join(other, 'daily.json'), timers = { setTimeout(fn, ms) { fire = fn; waits.push(ms); return fn; }, clearTimeout() {} };
+  api = bots({ dir: other, now: () => time, app: () => { paid++; }, timers });
+  api.add({ name: 'Daily', job: 'Look', every: 1440, perDay: 1 });
+  const put = more => fs.writeFileSync(state, JSON.stringify({ ...JSON.parse(fs.readFileSync(state)), ...more }));
+  time += day; put({ budget: { time, starts: [time - day + 2 * minute] } });
+  await fire();
+  assert.equal(paid, 0); assert.equal(waits.at(-1), 2 * minute, 'the limit moves it to when it is free, not by a day');
+  time += 2 * minute;
+  fs.mkdirSync(state + '.tmp');   // nothing can be saved
+  await fire();
+  assert.equal(paid, 0, 'nothing is paid that a restart would repeat'); assert.equal(waits.at(-1), minute);
+  fs.rmdirSync(state + '.tmp');
+  await fire();
+  assert.equal(paid, 1); assert.equal(waits.at(-1), day);
+  api.stop();
+}
+
+async function act(root) {
+  const dir = path.join(root, 'data', 'Bots'), place = path.join(root, 'project');
+  fs.mkdirSync(place, { recursive: true });
+  const sessions = new Map(), rows = new Map();
+  let sent = 0, stopped = 0, drift, pending = false, trusted;
+  const titles = [];
+  const app = {
+    sessions, getSession: id => sessions.get(id), canRestartForModelNow: () => true,
+    permissionBroker: { hasPendingFor: () => pending },
+    async startSession({ cwd, permissionMode }) {
+      if (cwd === place && !trusted) throw Error('Workspace requires trust approval before starting a session.');
+      const id = String(sessions.size);
+      sessions.set(id, { cwd, permissionMode, backend: { kind: 'local' } });
+      return id;
+    },
+    async saveWorkspaceTrust(folder) { trusted = folder; },
+    async interruptSession() { stopped++; },
+    async updateSession(id, { title }) { titles.push(title); },
+    async sendMessage(id, text, _, { messageUuid }) {
+      sent++;
+      drift?.(sessions.get(id));
+      rows.set(id, [{ type: 'user', uuid: messageUuid }, { type: 'assistant', message: { content: [{ type: 'text', text: 'Done' }] } }]);
+      return { delivered: true };
+    },
+    getTranscript: id => rows.get(id),
+  };
+  const options = { dir, app: () => app, timers: { setTimeout() {}, clearTimeout() {} } };
+  const api = bots(options), add = { do: 'add', name: 'Do', job: 'Edit', may: 'auto', place };
+  const call = (input, mode) => tool(api, null, { bot: 'do', ...input }, undefined, mode);
+  const alias = path.join(root, 'alias');
+  fs.symlinkSync(place, alias, 'junction');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const folder of [alias, undefined, '.', root, dir, path.dirname(dir), path.parse(place).root, require('os').homedir(), __filename, path.join(root, 'missing'), path.join(root, 'pRiVaTe')]) {
+    assert.throws(() => api.add({ ...add, place: folder }));
+  }
+  for (const mode of [undefined, 'plan', 'dontAsk', 'default', 'acceptEdits']) assert.doesNotMatch(await call({ ...add, mode: 'auto' }, mode), /Added/);
+  const { may: _, ...plain } = add;
+  for (const mode of [undefined, 'plan', 'dontAsk']) assert.doesNotMatch(await call(plain, mode), /Added/);
+  for (const [mode, may] of [['bypassPermissions', 'auto'], ['auto', 'auto'], ['acceptEdits', 'acceptEdits']]) {
+    assert.match(await call({ ...plain, name: mode }, mode), new RegExp(`May: ${may},`), 'auto at most, unless told otherwise');
+    api.remove(mode.toLowerCase());
+  }
+  const reader = await call({ ...plain, name: 'Reader', place: undefined }, 'auto');
+  assert.match(reader, /Only read/); assert.doesNotMatch(reader, /every/, 'no schedule, nothing watched');
+  assert.match(await tool(api, null, { do: 'change', bot: 'reader', every: 60, projects: ['x/demo'], minutes: 5 }, undefined, 'auto'), /GitHub every 5 min, 0 unseen: x\/demo\. Repeats its job every 60 min\./);
+  assert.doesNotMatch(await tool(api, null, { do: 'change', bot: 'reader', perDay: 0 }, undefined, 'auto'), /Repeats/);
+  await tool(api, null, { do: 'off', bot: 'reader' }, undefined, 'auto');
+  assert.doesNotMatch(await tool(api, null, { do: 'list' }), /every/, 'one that is off does nothing by itself');
+  assert.match(await tool(api, null, { do: 'change', bot: 'reader', place }, undefined, 'auto'), /May: auto,/);
+  assert.match(await tool(api, null, { do: 'change', bot: 'reader', place }, undefined, 'bypassPermissions'), /May: auto,/, 'one that has a mode keeps it');
+  api.remove('reader');
+  assert.match(await call(add, 'auto'), /Added/);
+  const loaded = bots(options);
+  assert.equal(loaded.list()[0].place, place);
+  assert.equal(loaded.list()[0].may, 'auto'); loaded.stop();
+  for (const may of ['bypassPermissions', 'auto', 'acceptEdits', 'default', 'auto']) {
+    assert.match(await call({ do: 'change', may }, may), new RegExp(may));
+  }
+  assert.match(await call({ do: 'list' }), /auto/);
+  for (const change of [{ job: 'Other' }, { who: 'Other' }, { place }, { code: [] }, { may: 'bypassPermissions' }]) {
+    assert.match(await call({ do: 'change', ...change }, 'acceptEdits'), /mode/);
+  }
+  assert.match(await call({ do: 'run', job: 'Edit' }, 'default'), /mode/);
+  const gaps = [];
+  api.change('do', { may: 'bypassPermissions' });
+  await call({ do: 'change', may: 'auto' }, 'default');
+  if (api.list()[0].may !== 'bypassPermissions') gaps.push('mode ceiling');
+  assert.match(await call({ do: 'change', may: 'acceptEdits' }, 'acceptEdits'), /acceptEdits/);
+  const bot = { ...api.list()[0], memory: path.join(dir, 'do.memory') };
+  const run = extra => work({ app, bot, why: 'Now', trust: async folder => folder === place, ...extra });
+  assert.equal((await run()).result, 'Done');
+  assert.equal(trusted, place);
+  assert.equal((await run({ followUp: true })).result, 'Done');
+  assert.match((await run({ bot: { ...bot, may: 'auto' }, followUp: true })).trouble, /mode/);
+  assert.equal(sessions.get('0').permissionMode, 'acceptEdits');
+  assert(!fs.existsSync(path.join(place, '.claude')));
+  for (const extra of [{ outside: true }, { dossier: 'PR' }, { handover: 'PR', outside: true }]) {
+    assert.equal((await run(extra)).outside, true);
+    assert.equal((await run({ followUp: true })).outside, true);
+    assert.equal([...sessions.values()].at(-1).permissionMode, 'dontAsk');
+  }
+  for (drift of [c => sessions.set(String(sessions.size - 1), { ...c }), c => c.cwd = root, c => c.backend.kind = 'remote', c => c.permissionMode = 'auto']) assert.match((await run()).trouble, /stopped/);
+  assert.equal(stopped, 4);
+  drift = undefined;
+  pending = true; titles.length = 0;
+  const waited = run();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(titles.length, 1);
+  pending = false;
+  const awake = setInterval(() => {}, 1000);   // the wait of a job keeps no program open
+  await waited; clearInterval(awake);
+  assert.equal(titles.length, 1, 'a name the person gave meanwhile stays');
+  api.change('do', { perDay: 1 });
+  pending = true;
+  const before = sent;
+  titles.length = 0;
+  assert.match(await call({ do: 'run' }, 'auto'), /started/, 'its own job');
+  await new Promise(resolve => setImmediate(resolve));
+  assert(api.list()[0].waitingFor);
+  assert.deepEqual(titles, ['Do: Edit'], 'a chat that waits can be found by its name');
+  assert.match(await call({ do: 'run', job: 'Edit' }, 'auto'), /limit/);
+  api.turn('do', false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sent, before + 1); assert.equal(stopped, 5);
+  await call({ do: 'change', may: '' }, 'dontAsk');
+  assert(!api.list()[0].may && !api.list()[0].place);
+  pending = false;
+  const replace = () => { fs.renameSync(place, `${place}-${sent}`); fs.mkdirSync(place); };
+  const startSession = app.startSession;
+  app.startSession = async args => { replace(); return startSession(args); };
+  const count = sent;
+  await run();
+  if (sent !== count) gaps.push('folder replaced');
+  app.startSession = startSession;
+  const getTranscript = app.getTranscript, stops = stopped;
+  app.getTranscript = () => { throw Error('lost transcript'); };
+  await run();
+  if (stopped !== stops + 1) gaps.push('exception');
+  app.getTranscript = getTranscript;
+  let batch;
+  options.timers.setTimeout = fn => { batch = fn; return 1; };
+  api.add({ name: 'Target', job: 'Continue' });
+  fs.writeFileSync(path.join(dir, 'do.json'), JSON.stringify({ finished: { root: 'one', outside: false } }));
+  const hand = { why: 'Why', done: 'Done', proof: 'Proof', needed: 'Next' };
+  assert.match(api.handover('do', 'target', hand), /queued/);
+  api.change('target', { may: 'auto', place });
+  await batch();
+  if ([...sessions.values()].at(-1).permissionMode !== 'dontAsk') gaps.push('handover');
+  assert.match(api.handover('do', 'target', { ...hand, why: 'Again' }), /queued/);
+  const store = require('../plugins/Bots/core/state').states(dir);
+  const [item] = store.load('target').outbox;
+  assert.equal(item.may, 'auto'); assert.equal(item.place, place);
+  fs.writeFileSync(path.join(dir, 'odd.json'), JSON.stringify({ outbox: [{ ...item, may: ['auto'] }] }));
+  assert(store.load('odd').damaged);
+  await batch();
+  assert.equal([...sessions.values()].at(-1).permissionMode, 'auto');
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  pending = true;
+  api.run('target', { job: 'Wait' });
+  await tick();
+  const sentBefore = sent;
+  api.run('target', { job: 'Next' });
+  pending = false;
+  api.change('target', { may: 'default' });
+  await tick(); await tick();
+  if (sent !== sentBefore + 1 || [...sessions.values()].at(-1).permissionMode !== 'dontAsk') gaps.push('waiting job');
+  assert.deepEqual(gaps, []);
+  api.stop();
+  for (const odd of [{ may: ['auto'], place }, { may: 'auto', place: root }, { may: 'other', place }]) {
+    fs.writeFileSync(path.join(dir, 'bots.json'), JSON.stringify([{ id: 'old', on: false, name: 'Old', projects: [], ...odd }]));
+    const saved = bots(options);
+    assert(!saved.list()[0].may); saved.stop();
+  }
+}
+
+const dir = fs.mkdtempSync(path.join(process.argv.slice(2).find(arg => arg !== '--wakes-only') || require('node:os').tmpdir(), 'bots-work-'));
+process.exitCode = 1;   // until the end is reached
+Promise.resolve().then(() => scheduleTest(path.join(dir, 'schedule'))).then(() => act(path.join(dir, 'act'))).then(() => wakesTest(path.join(dir, 'wakes'))).then(() => explicitTest(path.join(dir, 'explicit'))).then(() => process.argv.includes('--wakes-only') ? undefined : test(dir)).then(() => { process.exitCode = 0; console.log('Bots work tests passed'); }, err => {
   console.error(err);
   process.exitCode = 1;
 }).finally(() => fs.rmSync(dir, { recursive: true, force: true }));

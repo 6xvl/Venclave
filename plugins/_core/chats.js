@@ -76,4 +76,4 @@ function give(find, folder, { log = () => {}, every = 2000 } = {}) {
   return () => { off = true; timers.forEach(clearTimeout); offs.forEach(f => f()); };
 }
 
-module.exports = { manager, reload, give };
+module.exports = { manager, busy, reload, give };

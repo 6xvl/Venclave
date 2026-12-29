@@ -3,6 +3,7 @@ const path = require('path');
 const { definePlugin } = require('../_api');
 
 const actions = require('../_core/plugin-actions');
+const { title } = require('../_core/titles');
 
 let active = null;
 const POLL_MS = 250;
@@ -43,7 +44,7 @@ module.exports = definePlugin({
 
     const sendRender = (wc, list, err, answered) => {
       if (active !== st || wc.isDestroyed()) return;
-      const payload = JSON.stringify({ versions, plugins: list || [], ...themesNow(), error: err || globalThis.__claudePlugins?.message || null, answered: answered || null });
+      const payload = JSON.stringify({ versions, plugins: (list || []).map(p => ({ ...p, title: title(p.name) })), ...themesNow(), error: err || globalThis.__claudePlugins?.message || null, answered: answered || null });
       const js = `(function(){ try { if (window.__ClaudePluginsV2 && window.__ClaudePluginsV2.render) window.__ClaudePluginsV2.render(${payload}); } catch (e) {} })()`;
       try { const p = wc.executeJavaScript(js, true); if (p && p.catch) p.catch(() => {}); } catch (e) {}
     };
