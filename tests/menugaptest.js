@@ -18,9 +18,9 @@ const html = `<!doctype html><style>body{background:#232321;color:#faf9f5;font:1
     await page.send("Emulation.setDeviceMetricsOverride",{width:720,height:540,deviceScaleFactor:1,mobile:false});
     await ev(`(()=>{${['_core/icons','_core/motion','Providers/switchline','Providers/menu'].map(read).join('\n')}
       window.__VenclaveIcons={'claude logo':Promise.resolve(Array.from({length:12},(_,i)=>{const p=(a,r)=>[50+r*Math.cos(a),50+r*Math.sin(a)];return 'M50 50L'+p(i*.524,48)+'L'+p(i*.524+.17,47)+'L'+p(i*.524+.33,17)+'Z'}).join(''))};
-      window.times=[];new PerformanceObserver(l=>times.push(...l.getEntries().map(e=>e.duration))).observe({type:'longtask'});
+      window.times=[];window.picked=[];window.brought=[];new PerformanceObserver(l=>times.push(...l.getEntries().map(e=>e.duration))).observe({type:'longtask'});
       main.onpointerover=e=>main.querySelectorAll('[data-model-id]').forEach(r=>r.toggleAttribute('data-highlighted',r.contains(e.target)));
-      window.start=performance.now();modelMenu(${JSON.stringify(providers)}).watch({models:()=>${JSON.stringify(all)},chat:(id,f)=>f({size:320000,answered:{m1:Date.now()}}),rooms:{m0:500000,m1:500000,m2:150000,m3:500000,m4:500000,m5:500000,m6:500000,m7:500000,m8:500000,m9:500000},want(){}});window.ms=performance.now()-start;})()`);
+      window.start=performance.now();modelMenu(${JSON.stringify(providers)}).watch({models:()=>${JSON.stringify(all)},chat:(id,f)=>f({size:320000,answered:{m1:Date.now()}}),pick:(...a)=>picked.push(a),bring:id=>{brought.push(id);return true},rooms:{m0:500000,m1:500000,m2:150000,m3:500000,m4:500000,m5:500000,m6:500000,m7:500000,m8:500000,m9:500000},want(){}});window.ms=performance.now()-start;})()`);
     await nap(350);
     if(before) await picture('before');
     assert.equal(await ev(`main.querySelector('.cds-menu-scroller').offsetHeight-main.querySelector('[aria-haspopup]').offsetTop-main.querySelector('[aria-haspopup]').offsetHeight`),0);
@@ -39,10 +39,24 @@ const html = `<!doctype html><style>body{background:#232321;color:#faf9f5;font:1
       if(p==='Codex') await picture('after-codex');
     }
     await over('.ven-chip[aria-label="Opus 5.5"]'); await picture('after-dark');await ev(`document.body.className='light'`);await picture('after-light');
+    // Claude's open menu has no row for these, as with more models than it has room for: the app gets the choice itself.
+    await ev(`document.querySelector('.ven-chip[aria-label="Opus 5.5"]').click()`);
+    assert.deepEqual(await ev('[picked,brought]'),[[['x','claude-2:m3']],[]]);
+    // A chat that is not there yet has nobody to tell, so Claude's own row is asked for.
+    await ev(`document.querySelector('[data-session-id]').dataset.sessionId='new'`);await nap(40);
+    await ev(`document.querySelector('.ven-chip[aria-label="Opus 5.5"]').click()`);
+    assert.deepEqual(await ev('[picked.length,brought]'),[1,['claude-2:m3']]);
+    await ev(`document.querySelector('[data-session-id]').dataset.sessionId='x'`);await nap(40);
     // Closed in the middle of a warning: Claude's row is as it was.
     await over('[data-model-id=m2]');await nap(40);assert.equal(await ev(`document.querySelector('.ven-reads').textContent`),'too big');
     await ev(`document.querySelector('button').setAttribute('aria-expanded','false')`);await nap(60);
     assert.deepEqual(await ev(`(()=>{const r=main.querySelector('[data-model-id=m2]');return [!!document.querySelector('.ven-reads'),r.hasAttribute('aria-description'),r.querySelector('kbd').className];})()`),[false,false,'']);
+    // Two chats side by side: the first one's menu closes before it was there, and the second one's opens. It is the second one's.
+    await ev(`(()=>{picked.length=0;main.classList.remove('ven-models');main.querySelectorAll('.ven-list').forEach(e=>e.remove());main.removeAttribute('data-open');
+      const a=document.querySelector('button'),pane=a.closest('[data-session-id]').cloneNode(true);pane.dataset.sessionId='second';document.body.append(pane);const b=pane.querySelector('button');
+      a.setAttribute('aria-expanded','true');requestAnimationFrame(()=>requestAnimationFrame(()=>{a.setAttribute('aria-expanded','false');b.setAttribute('aria-expanded','true');queueMicrotask(()=>main.setAttribute('data-open',''));}));})()`);
+    await nap(300);await ev(`document.querySelector('[data-provider="Claude 2"]').click()`);await nap(460);await ev(`document.querySelector('.ven-chip[aria-label="Opus 5.5"]').click()`);
+    assert.deepEqual(await ev('picked'),[['second','claude-2:m3']]);
     console.log(await ev('({ms,times})'));
   } finally { await page.close(); }
 })();

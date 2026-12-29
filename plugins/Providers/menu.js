@@ -115,8 +115,16 @@ function modelMenu(providers) {
     };
     var marks = new MutationObserver(mark);
 
-    // Claude's row for a model is in the menu itself or in its submenu. One that had to wait outside comes in first.
+    // An open chat's switch to one of ours goes to the app itself: Claude's open menu can be without a row for it.
+    // Else Claude's row for the model is pressed, in the menu itself or in its submenu. One that had to wait outside comes in first.
     function pick(m) {
+      var id = here();
+      if (id && m.venProvider) {
+        if (button.getAttribute('aria-expanded') !== 'true') return;
+        button.click();
+        if (m.id !== (using() || {}).id) api.pick(id, m.id);
+        return;
+      }
       var press = function () { var r = document.querySelector('[role^="menuitem"][data-model-id="' + CSS.escape(m.id) + '"]'); if (r) r.click(); return !!r; };
       if (press() || !api.bring(m.id)) return;
       var end = Date.now() + 2000, wait = function () { if (menu.isConnected && !press() && Date.now() < end) requestAnimationFrame(wait); };
@@ -296,14 +304,15 @@ function modelMenu(providers) {
   function tidy(all) { open = open.filter(function (o) { if (!all && o.menu.isConnected) return true; o.undo(); return false; }); }
 
   return {
-    // `api.models()` is what the menu is made of, `api.bring(id)` gets one in that had to wait outside, `api.chat(id, then)`
+    // `api.models()` is what the menu is made of, `api.bring(id)` gets one in that had to wait outside, `api.pick(chat, id)` switches an open chat, `api.chat(id, then)`
     // hears what is known of a chat's size, and again when there is a new one in `api.rooms`, which `api.want(ids)` asks for.
     // The button says when the menu opens. The menu itself follows within a few frames.
     watch: function (api) {
       var find = function (button, tries) {
+        if (!button.isConnected || button.getAttribute('aria-expanded') !== 'true') return;   // the menu that is open now is another button's
         var menu = document.querySelector(MENU + '[data-open]');   // only one can be open
         if (menu) dress(menu, api, button);
-        else if (tries && button.getAttribute('aria-expanded') === 'true') requestAnimationFrame(function () { find(button, tries - 1); });
+        else if (tries) requestAnimationFrame(function () { find(button, tries - 1); });
       };
       var seen = new MutationObserver(function (changes) {
         changes.forEach(function (c) { if (c.target.matches('button[data-cds="ModelSelector"]')) { tidy(); if (c.target.getAttribute('aria-expanded') === 'true') find(c.target, 30); } });

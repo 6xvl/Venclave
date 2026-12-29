@@ -114,7 +114,7 @@ function begin(tries) {
   if (!client) { if (tries) timer = setTimeout(begin, 500, tries - 1); return; }
   apply(true);
   menu = modelMenu(PROVIDERS);
-  leave = [menu.watch({ models: function () { return list; }, bring: bring, chat: askChat, rooms: rooms, want: function (ids) { ask({ models: ids }); } }), client.getQueryCache().subscribe(function (e) { if (!writing && e.type === 'updated' && e.query.queryKey[0] === KEY) apply(true); })];
+  leave = [menu.watch({ models: function () { return list; }, bring: bring, pick: function (id, model) { ask({ pick: model, chat: id }); }, chat: askChat, rooms: rooms, want: function (ids) { ask({ models: ids }); } }), client.getQueryCache().subscribe(function (e) { if (!writing && e.type === 'updated' && e.query.queryKey[0] === KEY) apply(true); })];
 }
 
 if (window.__VenclaveProviders) window.__VenclaveProviders.leave();

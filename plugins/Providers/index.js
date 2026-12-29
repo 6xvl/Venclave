@@ -357,7 +357,13 @@ const plugin = definePlugin({
       const rooms = claudeRooms(app, (model, room) => menu.room(model, room), kept);
       turn.undo.push(rooms.stop);
       const want = models => rooms.want(models.filter(m => /^\w[\w.:[\]-]*$/.test(m) && !providerOf(m)));
-      const menu = pages(ctx, turn, () => JSON.stringify([all, names, mostUsed(app).slice(0, 10), callable(who()), senders(usable()), safe()]), askProvider, chatSize, want);
+      const pick = async (id, model) => {
+        try {
+          if (!app.sessions.has(id)) throw new Error('Other providers work only in chats on this PC.');
+          if (all.some(m => m.id === model && !m.gone)) await app.sessionModelSettings.setModel(id, model);
+        } catch (e) { ctx.venclave.notice({ type: 'problem', title: 'The model was not switched', text: e.message }); }
+      };
+      const menu = pages(ctx, turn, () => JSON.stringify([all, names, mostUsed(app).slice(0, 10), callable(who()), senders(usable()), safe()]), askProvider, chatSize, want, pick);
       // A local server can start or stop, and the most used models change. The pages hear of it only when something did.
       const show = () => {
         list();
@@ -390,7 +396,7 @@ const plugin = definePlugin({
   },
 });
 
-function pages(ctx, turn, shown, ask, chatSize, want) {
+function pages(ctx, turn, shown, ask, chatSize, want, pick) {
   const code = ['../_core/motion.js', '../_core/icons.js', '../_core/speech.js', 'switchline.js', 'menu.js', 'pings.js', 'pingpanel.js', 'slashmenu.js', 'page.js', 'voice.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
   let now = shown();
   const script = () => `(function(all){var MODELS=all[0],PROVIDERS=[{name:'Anthropic'}].concat(all[1]),TOP=all[2],AGENTS=all[3],SENDERS=all[4],SAFE=all[5];\n${code}\n})(${now});0`;
@@ -433,6 +439,7 @@ function pages(ctx, turn, shown, ask, chatSize, want) {
       if (question === undefined) return;
       if (question === null || signal.aborted) continue;
       if (question.models) { want(question.models); continue; }
+      if (question.pick) { pick(question.chat, question.pick); continue; }
       const id = question.chat;
       const chat = await chatSize(id).catch(() => null);
       if (!signal.aborted) await run(wc, `window.__VenclaveProviders?.load(${JSON.stringify(id)}, ${JSON.stringify(chat)});0`);

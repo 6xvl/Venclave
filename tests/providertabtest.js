@@ -39,9 +39,12 @@ const logs = [], opened = [], sent = [];
   // The window of the app: what the plugins run in it goes to the page, and what it gives back is kept to look for keys.
   const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/x', on() {}, once() {}, removeListener() {}, executeJavaScript: async code => { const back = await ev(code); if (!code.includes('.poll()')) sent.push(code); return back; } };
   const base = { app: { getPath: () => work, on() {}, removeListener() {} }, shell: { openExternal: u => opened.push(u), openPath() {} }, MessageChannelMain: class { port1 = new Port(); port2 = new Port(); } };
-  const ctx = { venclave: { setting: async () => '' }, userDir: work, pluginDir: path.join(__dirname, '../plugins/Providers'), log: t => logs.push(t), modules: { a: { exports: { claudeCodeSessionManager: app } }, b: { exports: { generateTitle() {}, generateTitleAndBranch() {} } } }, electron: { ...base, webContents: { getAllWebContents: () => [] } } };
+  // The page's model menu, as the plugin hears it: `picks` answers the question it is waiting with.
+  let picks = null;
+  const chatPage = { ...wc, executeJavaScript: code => code === 'window.__VenclaveProviders?.next()' ? new Promise(r => { picks = r; }) : Promise.resolve(null) };
+  const told = [], ctx = { venclave: { setting: async () => '', notice: n => told.push(n) }, userDir: work, pluginDir: path.join(__dirname, '../plugins/Providers'), log: t => logs.push(t), modules: { a: { exports: { claudeCodeSessionManager: app } }, b: { exports: { generateTitle() {}, generateTitleAndBranch() {} } } }, electron: { ...base, webContents: { getAllWebContents: () => [chatPage] } } };
   const entry = { module: providers, started: false }, card = () => ({ name: 'Providers', enabled: entry.started, started: entry.started, settings: [] });
-  globalThis.__claudePlugins = { entries: new Map([['Providers', entry]]), status: () => [card()], _catalog: () => new Map([['Providers', 1]]), async setEnabled(_, on) { if (on) { await providers.start(ctx); entry.started = true; } return [card()]; } };
+  globalThis.__claudePlugins = { dir: path.join(__dirname, '../plugins'), entries: new Map([['Providers', entry]]), status: () => [card()], _catalog: () => new Map([['Providers', 1]]), async setEnabled(_, on) { if (on) { await providers.start(ctx); entry.started = true; } return [card()]; } };
   panel.start({ pluginDir: path.join(__dirname, '../plugins/PluginsV2'), electron: { ...base, webContents: { getAllWebContents: () => [wc] } } });
 
   const C = name => `#venclave [data-control=${JSON.stringify(name)}]`, text = sel => ev(`(document.querySelector(${JSON.stringify(sel)})||{}).textContent||''`), whole = () => text('#venclave .v-list');
@@ -123,6 +126,13 @@ const logs = [], opened = [], sent = [];
     if (!(await whole()).includes('All providers')) await click(C('open groq'));
     await click(C('remove')); await says('3 chats use Groq fast'); await until(() => ev(`document.activeElement.getAttribute('data-control')==='keep'`), 'Cancel has the focus');
     await ev(`document.querySelector('.v-ask').scrollIntoView();0`); await both('remove'); await click(C('keep')); await until(async () => !(await whole()).includes('3 chats use'), 'cancelled');
+    // What is picked in the model menu of an open chat reaches the app; a refusal is said, and an unknown model goes nowhere.
+    const switched = [], settings = app.sessionModelSettings, was = settings.setModel;
+    settings.setModel = async (...a) => { switched.push(a); if (a[0] === 'x') throw new Error('This chat is still working.'); };
+    for (const [pick, chat] of [['groq:llama-5-70b', 'a'], ['made-up', 'a'], ['groq:llama-5-70b', 'x'], ['groq:llama-5-70b', 'far']]) { await until(async () => picks, 'it listens'); const answer = picks; picks = null; answer({ pick, chat }); }
+    await until(() => told.length === 2, 'both refusals are said');
+    assert.deepEqual(switched, [['a', 'groq:llama-5-70b'], ['x', 'groq:llama-5-70b']]); assert.deepEqual(told.map(n => n.text).sort(), ['Other providers work only in chats on this PC.', 'This chat is still working.']);
+    settings.setModel = was;
     await click(C('remove')); await click(C('remove now')); await says('Groq fast is removed.'); assert(!fs.existsSync(path.join(data, 'ProviderKeys/groq.key')) && !(await ev(`!!document.querySelector('${C('open groq')}')`)));
 
     // A narrow window, and the keys alone: Tab stays in the panel.

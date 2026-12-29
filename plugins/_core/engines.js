@@ -31,7 +31,7 @@ function chats(app, providerOf, models, adds = false) {
     wrap(app, 'setAvailableCodeModels', was => function (ids) { return was.call(this, listed(ids)); }),
     wrap(settings, 'setModel', was => async function (id, model, ...more) {
       const chat = this.deps.getSession(id);
-      if (!chat || providerOf(chat.model) === providerOf(model)) return was.call(this, id, model, ...more);
+      if (!chat || (providerOf(chat.model) === providerOf(model) && !account.test(model))) return was.call(this, id, model, ...more);
       if (chat.backend && chat.backend.kind !== 'local') throw new Error('Other providers work only in chats on this PC.');
       if (await app.applyModelByRestart(id, model) === 'busy') throw new Error('This chat is still working. Switch to the other provider when it is done.');
     }),
