@@ -7,7 +7,7 @@ function summary(bot) {
   const watched = [...bot.projects, ...(bot.watch || []), ...(bot.mine ? ['own pull requests'] : [])];
   const looks = bot.on && watched.length ? ` Looks at GitHub every ${bot.minutes} min, ${bot.news} unseen: ${watched.join(', ')}.` : '';
   const repeats = bot.on && bot.job && bot.every && bot.perDay !== 0 ? ` Repeats its job every ${bot.every} min.` : '';
-  return `${bot.name} (${bot.id}): ${bot.waitingFor ? 'Waits for you' : bot.state}.${looks}${repeats} ${bot.may ? `May: ${bot.may}, place: ${bot.place}.` : 'Only read.'}${bot.trouble ? ` ${bot.trouble}` : ''}`;
+  return `${bot.name} (${bot.id}): ${bot.state}.${looks}${repeats} ${bot.may ? `May: ${bot.may}, place: ${bot.place}.` : 'Only read.'}${bot.trouble ? ` ${bot.trouble}` : ''}`;
 }
 
 function details(bot) {
@@ -17,7 +17,6 @@ function details(bot) {
 
 async function tool(api, onShow, input, timers = globalThis, mode) {
   if (!api) return off;
-  const free = mode === 'bypassPermissions', trusted = free || mode === 'auto';
   const { do: action, bot, name, projects, watch, minutes, every, job, model, effort, who, code, mine, perDay, answers, may, place, wakes, followUp, folders } = input || {};
   if (!actions.includes(action)) return 'Use list, on, off, look, run, add, change or show; remove bots on the Bots page.';
   try {
@@ -35,7 +34,7 @@ async function tool(api, onShow, input, timers = globalThis, mode) {
     // only who says bypassPermissions gets a bot without those checks.
     const own = () => { if (place && may === undefined) fields.may = mode === 'bypassPermissions' ? 'auto' : mode; return !place || may !== undefined || rank(mode) >= 0; };
     if (action === 'add' && !own()) return denied;
-    if (action === 'add') return `Added ${summary(api.add(fields, trusted, free))}`;
+    if (action === 'add') return `Added ${summary(api.add(fields))}`;
     const key = typeof bot === 'string' ? bot.trim().toLowerCase() : '';
     const match = all.find(b => b.id === key || b.name.toLowerCase() === key);
     if (!match) return 'Choose a bot by name or id from the list.';
@@ -54,12 +53,12 @@ async function tool(api, onShow, input, timers = globalThis, mode) {
       return target ? api.handover(match.id, target.id, input) : 'Choose a receiving bot by name or id.';
     }
     if (action === 'change' && !match.may && !own()) return denied;
-    if (action === 'change') return summary(api.change(match.id, fields, trusted, free));
+    if (action === 'change') return summary(api.change(match.id, fields));
     if (action === 'accept') return api.accept(match.id, api.proposal(match.id));
-    if (action === 'show') return match.waitingFor ? 'Waits for you. Open its chat from the Bots page.' : match.state === 'working' ? 'The bot is still working.' : match.result || match.trouble || 'No result yet.';
+    if (action === 'show') return match.state === 'working' ? 'The bot is still working.' : match.result || match.trouble || 'No result yet.';
     if (action === 'run') {
       if (folders !== undefined && (!Array.isArray(folders) || folders.length > 10 || folders.some(folder => typeof folder !== 'string'))) return 'Supply up to ten absolute folder paths.';
-      return api.run(match.id, { job, model, effort, followUp, folders }, trusted, free);
+      return api.run(match.id, { job, model, effort, followUp, folders });
     }
     if (action === 'look') {
       let timer;

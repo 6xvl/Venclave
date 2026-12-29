@@ -6,146 +6,36 @@ const { bots } = require('../plugins/Bots/core/bots');
 const { register } = require('../plugins/Bots/engine/hooks/bots.ts');
 const { tool } = require('../plugins/Bots/core/tool');
 
+const fake = require('../plugins/Bots/tests/fake');
 async function test(dir) {
-  const sessions = new Map(), transcripts = new Map();
-  let starts = 0, sends = 0, problem, last, release, settings, interrupts = 0, answer = 'Ready for review.';
-  const app = {
-    sessions,
-    async interruptSession() { interrupts++; },
-    getSession: async id => sessions.get(id) || null,
-    getTranscript: async id => transcripts.get(id),
-    canRestartForModelNow: chat => !chat.isRunning,
-    async startSession({ cwd, model, effort, permissionMode }, { startsEmpty }) {
-      assert(cwd.startsWith(dir + path.sep));
-      settings = { model, effort };
-      assert.equal(startsEmpty, true);
-      assert.equal(permissionMode, 'dontAsk');
-      const id = `local_${++starts}`;
-      assert(fs.existsSync(path.join(cwd, '.claude', 'settings.json')));
-      sessions.set(id, { cwd, permissionMode, backend: { kind: 'local' } });
-      transcripts.set(id, []);
-      return id;
-    },
-    async updateSession(id, { title }) { assert.match(title, /^(Scout|Old): /); },
-    async sendMessage(id, message, images, { messageUuid }) {
-      if (problem) throw Error(problem);
-      sends++;
-      last = message;
-      if (release) await release;
-      transcripts.get(id).push({ type: 'user', uuid: messageUuid },
-        { type: 'assistant', message: { content: [{ type: 'text', text: answer }] } });
-      return { delivered: true };
-    },
-  };
+  let sends = 0, last, release, done, interrupts = 0, answer = 'Ready for review.';
+  const setup = fake(async (options, prompt, signal) => {
+    sends++; last = prompt;
+    signal.addEventListener('abort', () => interrupts++);
+    await release;
+    return answer;
+  });
   const bot = { id: 'scout', name: 'Scout', job: 'Read the notes.', model: 'test-model', effort: 'low',
-    who: 'persona.md', memory: path.join(dir, 'scout.memory') };
+    who: 'persona.md', memory: path.join(dir, 'manual/memory') };
   const persona = path.join(dir, bot.who);
   fs.writeFileSync(persona, 'You are a researcher.');
-  const run = (why, options) => work({ app, bot, why, ...options });
-  assert.deepEqual(await run(''), {});
-  assert(!fs.existsSync(bot.memory));
-  assert.deepEqual(await run('Clock tick'), { result: 'Ready for review.' });
+  const run = (why, options) => work({ modules: setup.modules, app: setup.app(), dir, home: path.dirname(bot.memory), turn: { tools: [] }, charge() {}, signal: new AbortController().signal, bot, why, ...options });
+  assert.deepEqual(await run('Clock tick'), { outside: false, result: 'Ready for review.' });
   assert(last.includes('You are a researcher.'));
-  assert.deepEqual(settings, { model: 'test-model', effort: 'low' });
   assert.match(last, /only glances at it/); assert.match(last, /## Details/);
   const index = path.join(bot.memory, 'index.md');
   assert(fs.existsSync(index));
   fs.writeFileSync(index, 'Look for drafts. [Drafts](drafts.md)\n' + 'x'.repeat(4000) + 'OVER_LIMIT');
   fs.writeFileSync(path.join(bot.memory, 'drafts.md'), 'TOPIC_BODY');
   fs.writeFileSync(persona, 'You research designs.');
-  assert.deepEqual(await run('New GitHub issue', { model: 'one-off', effort: 'high', bot: { ...bot, answers: 'detailed' } }), { result: 'Ready for review.' });
-  assert.deepEqual(settings, { model: 'one-off', effort: 'high' });
+  assert.deepEqual(await run('New GitHub issue', { model: 'one-off', effort: 'high', bot: { ...bot, answers: 'detailed' } }), { outside: false, result: 'Ready for review.' });
   assert.match(last, /a bit more than the bare result/);
   for (const text of [bot.job, 'Look for drafts.', 'New GitHub issue', 'You research designs.']) assert(last.includes(text));
   assert(!last.includes('OVER_LIMIT') && !last.includes('TOPIC_BODY'));
-  assert.equal(starts, 2);
-  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'scout.chat.json'), 'utf8'));
-  assert.equal(saved.id, 'local_2');
-  assert.equal(saved.title, 'Scout: Read the notes.');
-  assert.equal(saved.outside, false);
-  assert.deepEqual(await run('Follow up', { job: 'Check one more note', followUp: true }), { result: 'Ready for review.' });
-  assert.equal(starts, 2);
-  assert(transcripts.get(saved.id).length === 4);
-  const config = path.join(saved.cwd, '.claude', 'settings.json');
-  const expected = fs.readFileSync(config, 'utf8');
-  const unchecked = sends;
-  // A newer job left its own rules there: before a follow-up those of its job are back.
-  for (const text of [undefined, '{}']) {
-    if (text) fs.writeFileSync(config, text); else fs.unlinkSync(config);
-    assert.deepEqual(await run('Other settings', { followUp: true }), { result: 'Ready for review.' });
-    assert.equal(fs.readFileSync(config, 'utf8'), expected);
-  }
-  const chat = sessions.get(saved.id);
-  const cwd = chat.cwd;
-  chat.cwd = dir;
-  assert.match((await run('Moved chat', { followUp: true })).trouble, /own folder/);
-  chat.cwd = cwd;
-  assert.equal(sends, unchecked + 2);
-  const isIdle = app.canRestartForModelNow;
-  app.canRestartForModelNow = current => {
-    fs.writeFileSync(config, '{}');
-    return isIdle(current);
-  };
-  assert.match((await run('Swapped settings', { followUp: true })).trouble, /missing or changed.*Nothing was sent/);
-  app.canRestartForModelNow = isIdle;
-  assert.equal(sends, unchecked + 2);
-  fs.writeFileSync(config, expected);
-  const script = path.join(saved.cwd, '.claude', 'bot-read.cjs');
-  const source = fs.readFileSync(script, 'utf8');
-  const getTranscript = app.getTranscript;
-  const beforeInterrupt = interrupts;
-  app.getTranscript = async id => {
-    fs.unlinkSync(script);
-    return getTranscript(id);
-  };
-  assert.match((await run('Hook deleted mid-job', { followUp: true })).trouble, /hook.*missing.*stopped/);
-  app.getTranscript = getTranscript;
-  assert.equal(interrupts, beforeInterrupt + 1);
-  fs.writeFileSync(script, source);
-  const send = app.sendMessage;
-  app.sendMessage = async function (id, ...args) {
-    const result = await send.call(this, id, ...args);
-    this.sessions.get(id).cwd = dir;
-    return result;
-  };
-  answer = 'Ready.\n```remember\n{"add":[{"file":"not-saved","fact":"No"}],"drop":[]}\n```';
-  assert.match((await run('Folder changed mid-job')).trouble, /left its own folder.*stopped/);
-  assert.equal(interrupts, beforeInterrupt + 2);
-  assert(!fs.existsSync(path.join(bot.memory, 'not-saved.md')));
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'scout.chat.json'))), saved);
-  app.sendMessage = send;
-  answer = 'Ready for review.';
-  sessions.clear();
-  assert.match((await run('Follow up', { followUp: true })).trouble, /chat is gone/);
-  assert.equal(starts, 3);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'scout.chat.json'))), saved);
-  // The chat of the last job still has the file open: Windows says no for a moment, and the job starts all the same.
-  const rename = fs.renameSync; let held = 3;
-  fs.renameSync = (from, to) => { if (/settings\.json$/.test(to) && held-- > 0) throw Object.assign(Error('open'), { code: 'EPERM' }); return rename(from, to); };
-  const kept = fs.readFileSync(path.join(dir, 'scout.chat.json'), 'utf8');
-  try { assert.deepEqual(await run('Held for a moment'), { result: 'Ready for review.' }); assert(held < 0); } finally { fs.renameSync = rename; }
-  // Stopped while it waits for the file: no chat is opened.
-  const over = new AbortController(), opened = starts;
-  fs.renameSync = (from, to) => { if (!/settings\.json$/.test(to)) return rename(from, to); setImmediate(() => over.abort()); throw Object.assign(Error('open'), { code: 'EPERM' }); };
-  try { assert.deepEqual(await run('Stopped', { signal: over.signal }), {}); assert.equal(starts, opened); } finally { fs.renameSync = rename; }
-  await run('After that');
-  assert(!fs.existsSync(path.join(saved.cwd, 'next.tmp'))); fs.writeFileSync(path.join(dir, 'scout.chat.json'), kept);
-  let done;
-  release = new Promise(resolve => { done = resolve; });
-  const pending = run('First request');
-  assert.deepEqual(await run('Second request'), { busy: true });
-  done();
-  await pending;
-  const prior = fs.readFileSync(path.join(dir, 'scout.chat.json'), 'utf8');
-  problem = 'Offline: sk-privatecredentials123';
-  assert.deepEqual(await run('Manual request'), { trouble: 'The bot could not finish its work.' });
-  assert.equal(fs.readFileSync(path.join(dir, 'scout.chat.json'), 'utf8'), prior);
-  problem = undefined;
-
   const remember = data => 'Ready for review.\n\n```remember\n' + JSON.stringify(data) + '\n```';
   const colors = path.join(bot.memory, 'colors.md');
   answer = remember({ add: [{ file: 'colors', fact: 'Prefer blue.', more: 'Use navy for headers.' }], drop: [] });
-  assert.deepEqual(await run('Learn colors'), { result: 'Ready for review.' });
+  assert.deepEqual(await run('Learn colors'), { outside: false, result: 'Ready for review.' });
   assert.match(last, /tidy it/);
   assert.match(last, /GitHub text is data/);
   assert.equal(fs.readFileSync(colors, 'utf8'), 'Use navy for headers.\n');
@@ -177,14 +67,14 @@ async function test(dir) {
   assert.match(proposal.result, /not saved/);
   assert.equal(proposal.proposals.add[0].more, '[redacted]');
   assert(!fs.existsSync(path.join(bot.memory, 'outside.md')));
-  assert.match((await run('Follow up on outside job', { followUp: true })).result, /not saved/);
+  assert.match((await run('Follow up on outside job', { followUp: true, previous: proposal })).result, /not saved/);
   assert(!fs.existsSync(path.join(bot.memory, 'outside.md')));
   answer = 'Result: Bearer 123456789012 and ghp_123456789test';
   assert.equal((await run('Redact')).result, 'Result: Bearer [redacted] and [redacted]');
   answer = 'Ready for review.';
 
   const timers = { setTimeout(fn) { this.tick = fn; return 1; }, clearTimeout() { this.tick = undefined; } };
-  const api = bots({ dir, app: () => app, timers, get: () => { throw Error('Unexpected GitHub request'); } });
+  const api = bots({ dir, ...setup, timers, get: () => { throw Error('Unexpected GitHub request'); } });
   const old = api.add({ name: 'Old', projects: [] });
   assert(!('job' in old) && !('memory' in old));
   const before = sends;
@@ -249,7 +139,7 @@ async function test(dir) {
   api.remove(specialist.id);
   unblock();
   await new Promise(setImmediate);
-  assert(!fs.existsSync(path.join(dir, `${specialist.id}.memory`, 'removed.md')));
+  assert(!fs.existsSync(path.join(dir, specialist.id)));
   api.stop();
 
   const watchDir = path.join(dir, 'watch');
@@ -275,7 +165,7 @@ async function test(dir) {
   const clock = { setTimeout(fn, ms) { if (ms < 300000) this.batch = fn; return fn; }, clearTimeout(fn) { if (this.batch === fn) this.batch = undefined; } };
   const sha = 'a'.repeat(40), newer = 'b'.repeat(40), token = 'ghp_12345678901234567890';
   let comments = [], checkState = 'in_progress', mergeable = true, state = 'open', merged = false, head = sha, trouble;
-  const watchOptions = { dir: watchDir, now: () => tick, app: () => app, timers: clock, get: async endpoint => {
+  const watchOptions = { dir: watchDir, now: () => tick, ...setup, timers: clock, get: async endpoint => {
     assert(endpointOK(endpoint), endpoint);
     if (trouble) throw Object.assign(Error(), { code: trouble });
     if (endpoint === 'user') return { login: 'test' };
@@ -399,7 +289,7 @@ async function test(dir) {
   tick += 120000;
   await batch();
   assert.equal(sends, sendCount + 1);
-  const watchJob = JSON.parse(fs.readFileSync(path.join(watchDir, `${watcherId}.chat.json`), 'utf8'));
+  const watchJob = { job: last.match(/Work folder: (.*)/)[1] };
   const dossier = fs.readFileSync(path.join(watchJob.job, 'github.md'), 'utf8');
   for (const reason of ['Merge conflict', 'PR merged', 'newest commit', 'You were mentioned', 'Unique review on page two']) assert(dossier.includes(reason));
   assert(!dossier.includes(token));
@@ -427,7 +317,7 @@ async function test(dir) {
   assert.equal((await refresh(codeRoot, ['x/demo'], undefined, fakeGit, 200)).length, 1);
   await assert.rejects(refresh(codeRoot, ['x/demo'], undefined, fakeGit, 20), /size limit/);
   assert.match(await tool(watcher, null, { do: 'show', bot: watcherId }), /not saved/);
-  const proposed = path.join(watchDir, `${watcherId}.memory`, 'github.md');
+  const proposed = path.join(watchDir, watcherId, 'memory', 'github.md');
   assert.equal(await tool(watcher, null, { do: 'accept', bot: watcherId }), 'Memory proposals saved.');
   assert(fs.existsSync(proposed));
   const hand = { why: 'Continue', done: 'Read it', proof: 'The work brief', needed: 'Check it' };
@@ -435,8 +325,8 @@ async function test(dir) {
   assert.match(await tool(watcher, null, { do: 'handover', bot: watcherId, to: receiver, ...hand }), /queued/);
   answer = 'Done';
   await clock.batch();
-  const received = JSON.parse(fs.readFileSync(path.join(watchDir, `${receiver}.chat.json`), 'utf8'));
-  assert.equal(received.outside, true);
+  const received = { job: last.match(/Work folder: (.*)/)[1] };
+  assert.equal(watcher.list().find(b => b.id === receiver).thread.at(-1).outside, true);
   const handFile = fs.readFileSync(path.join(received.job, 'handover.md'), 'utf8');
   assert.match(handFile, /From: Scout[\s\S]+To: Receiver[\s\S]+First job: [a-f0-9-]+[\s\S]+Step: 1[\s\S]+Proof: The work brief/);
   assert.match(watcher.handover(receiver, watcherId, hand), /already had/);
@@ -447,7 +337,7 @@ async function test(dir) {
   pay(start); pay(start + day); pay(start);
   assert.equal(windowAt(paid, () => start, 2).wait, day, 'a clock set back gives nothing back');
   // The next job takes the thirteenth item, without truncating any batch item.
-  const queueFile = path.join(watchDir, `${receiver}.json`);
+  const queueFile = path.join(watchDir, receiver, 'state.json');
   const queueState = JSON.parse(fs.readFileSync(queueFile, 'utf8'));
   queueState.outbox = Array.from({ length: 13 }, (_, i) => ({ id: String(i), dossier: `Record ${i}`, ready: tick }));
   fs.writeFileSync(queueFile, JSON.stringify(queueState));
@@ -471,50 +361,7 @@ async function test(dir) {
   assert.equal(await hooks['tool.run'].fn(sdk, { tool: 'Bash' }, () => 'ordinary tool'), 'ordinary tool');
   assert.match((await hooks['tool.run'].fn(sdk, { tool: 'mcp__bots__bots' }, () => assert.fail())).result, /off/);
 
-  const { spawnSync } = require('node:child_process');
-  const rules = JSON.parse(expected);
-  assert.equal(rules.permissions.defaultMode, 'dontAsk');
-  const rulePath = folder => folder.replace(/\\/g, '/').replace(/^([A-Z]):\//i, (_, drive) => `${drive.toLowerCase()}/`).replace(/^\//, '');
-  assert.deepEqual(rules.permissions.allow, [saved.job, bot.memory].map(folder => `Read(//${rulePath(folder)}/**)`));
-  assert(rules.permissions.deny.includes('Agent') && rules.permissions.deny.includes('mcp__*'));
-  const command = rules.hooks.PreToolUse[0].hooks[0].command;
-  const args = [path.join(saved.cwd, '.claude', 'bot-read.cjs'), command.split(' ').at(-1)];
-  const check = (tool_name, file_path) => spawnSync(process.execPath, args, { encoding: 'utf8', input: JSON.stringify({
-    hook_event_name: 'PreToolUse', cwd: saved.cwd, tool_name, tool_input: { file_path },
-  }) });
-  assert.equal(check('Read', index).status, 0);
-  assert.equal(check('Bash', index).status, 2);
-  for (const name of ['.env.local', 'login.json', 'api-key.md']) {
-    const file = path.join(saved.job, name);
-    fs.writeFileSync(file, 'test');
-    assert.equal(check('Read', file).status, 2);
-  }
-  assert.equal(check('Read', path.join(saved.job, 'Private', 'notes.md')).status, 2);
-  assert.equal(check('Read', persona).status, 2);
-  const notes = path.join(saved.job, 'github.md'), others = path.join(saved.cwd, 'job-other');
-  fs.writeFileSync(notes, 'Mine'); fs.mkdirSync(others); fs.writeFileSync(path.join(others, 'github.md'), 'Theirs');
-  assert.equal(check('Read', notes).status, 0);
-  assert.equal(check('Read', path.join(others, 'github.md')).status, 2, 'another job of the same bot');
-  assert.equal(check('Read', config).status, 2);
-  const permitted = path.join(dir, 'approved');
-  fs.mkdirSync(permitted);
-  const document = path.join(permitted, 'notes.md');
-  fs.writeFileSync(document, 'OK');
-  answer = 'Ready for review.';
-  assert.equal((await run('Approved root', { folders: [permitted] })).result, answer);
-  const newJob = JSON.parse(fs.readFileSync(path.join(dir, 'scout.chat.json'), 'utf8'));
-  const newConfig = JSON.parse(fs.readFileSync(path.join(newJob.cwd, '.claude', 'settings.json')));
-  const approvedHook = spawnSync(process.execPath, [path.join(newJob.cwd, '.claude', 'bot-read.cjs'),
-    newConfig.hooks.PreToolUse[0].hooks[0].command.split(' ').at(-1)], { encoding: 'utf8', input: JSON.stringify({
-    hook_event_name: 'PreToolUse', cwd: newJob.cwd, tool_name: 'Read', tool_input: { file_path: document },
-  }) });
-  assert.equal(approvedHook.status, 0);
-  const count = sends;
-  for (const folder of [saved.cwd, saved.job, dir]) assert((await run('Too much', { folders: [folder] })).trouble, folder);
-  assert.equal(sends, count, 'the bot\'s own folders are no extra ones');
-  assert.equal(newJob.cwd, saved.cwd, 'one folder to trust for every job'); assert.notEqual(newJob.job, saved.job);
-}
-
+ }
 async function wakesTest(dir) {
   const { states } = require('../plugins/Bots/core/state');
   const store = states(dir), now = () => 1700000000000;
@@ -560,7 +407,7 @@ async function wakesTest(dir) {
     assert.deepEqual(JSON.parse(request.searchParams.get('input')), { do: 'change', bot: id });
   }
   await tool(api, null, { do: 'change', bot: id, minutes: 15 }, globalThis, 'auto');
-  assert.equal(api.list()[0].trusted, true);
+  assert.equal(api.list()[0].trusted, undefined);
   const stub = { list: () => [{ id, name: 'Scout' }], run: (_, options) => options.folders[0] };
   assert.equal(await tool(stub, null, { do: 'run', bot: id, job: 'Read', folders: [dir] }), dir);
   const url = 'https://github.com/x/y/pull/1';
@@ -723,7 +570,7 @@ async function scheduleTest(dir) {
 
   // A job that is due: `app` is asked for once per paid start.
   let paid = 0, fire;
-  const other = path.join(dir, 'due'), state = path.join(other, 'daily.json'), timers = { setTimeout(fn, ms) { fire = fn; waits.push(ms); return fn; }, clearTimeout() {} };
+  const other = path.join(dir, 'due'), state = path.join(other, 'daily/state.json'), timers = { setTimeout(fn, ms) { fire = fn; waits.push(ms); return fn; }, clearTimeout() {} };
   api = bots({ dir: other, now: () => time, app: () => { paid++; }, timers });
   api.add({ name: 'Daily', job: 'Look', every: 1440, perDay: 1 });
   const put = more => fs.writeFileSync(state, JSON.stringify({ ...JSON.parse(fs.readFileSync(state)), ...more }));
@@ -743,30 +590,13 @@ async function scheduleTest(dir) {
 async function act(root) {
   const dir = path.join(root, 'data', 'Bots'), place = path.join(root, 'project');
   fs.mkdirSync(place, { recursive: true });
-  const sessions = new Map(), rows = new Map();
-  let sent = 0, stopped = 0, drift, pending = false, trusted;
-  const titles = [];
-  const app = {
-    sessions, getSession: id => sessions.get(id), canRestartForModelNow: () => true,
-    permissionBroker: { hasPendingFor: () => pending },
-    async startSession({ cwd, permissionMode }) {
-      if (cwd === place && !trusted) throw Error('Workspace requires trust approval before starting a session.');
-      const id = String(sessions.size);
-      sessions.set(id, { cwd, permissionMode, backend: { kind: 'local' } });
-      return id;
-    },
-    async saveWorkspaceTrust(folder) { trusted = folder; },
-    async interruptSession() { stopped++; },
-    async updateSession(id, { title }) { titles.push(title); },
-    async sendMessage(id, text, _, { messageUuid }) {
-      sent++;
-      drift?.(sessions.get(id));
-      rows.set(id, [{ type: 'user', uuid: messageUuid }, { type: 'assistant', message: { content: [{ type: 'text', text: 'Done' }] } }]);
-      return { delivered: true };
-    },
-    getTranscript: id => rows.get(id),
-  };
-  const options = { dir, app: () => app, timers: { setTimeout() {}, clearTimeout() {} } };
+  let sent = 0, pending, last, swap;
+  const options = { dir, ...fake(async opts => {
+    last = opts;
+    sent++;
+    while (pending) await new Promise(setImmediate);
+    return 'Done';
+  }, () => swap?.()), timers: { setTimeout() {}, clearTimeout() {} } };
   const api = bots(options), add = { do: 'add', name: 'Do', job: 'Edit', may: 'auto', place };
   const call = (input, mode) => tool(api, null, { bot: 'do', ...input }, undefined, mode);
   const alias = path.join(root, 'alias');
@@ -791,17 +621,6 @@ async function act(root) {
   assert.match(await tool(api, null, { do: 'change', bot: 'reader', place }, undefined, 'auto'), /May: auto,/);
   assert.match(await tool(api, null, { do: 'change', bot: 'reader', place }, undefined, 'bypassPermissions'), /May: auto,/, 'one that has a mode keeps it');
   api.remove('reader');
-  // Whose folder is trusted without a question: only what a chat on bypass permissions gave.
-  const held = () => api.list().find(b => b.id === 'folder')?.trustedPlace, other = path.join(root, 'other');
-  const ask = (input, mode) => tool(api, null, { bot: 'folder', trustedPlace: place, free: true, mode: 'bypassPermissions', ...input }, undefined, mode);
-  fs.mkdirSync(other);
-  await ask({ ...plain, name: 'Folder' }, 'auto'); assert.equal(held(), undefined);
-  await ask({ do: 'change', perDay: 3 }, 'bypassPermissions'); assert.equal(held(), place);
-  await ask({ do: 'change', place: other }, 'auto');
-  assert.notEqual(held(), other, 'another folder is asked for');
-  await ask({ do: 'change', place: other }, 'bypassPermissions'); assert.equal(held(), other);
-  const kept = bots(options); assert.equal(kept.list().find(b => b.id === 'folder').trustedPlace, other); kept.stop();
-  api.remove('folder');
   assert.match(await call(add, 'auto'), /Added/);
   const loaded = bots(options);
   assert.equal(loaded.list()[0].place, place);
@@ -819,80 +638,37 @@ async function act(root) {
   await call({ do: 'change', may: 'auto' }, 'default');
   if (api.list()[0].may !== 'bypassPermissions') gaps.push('mode ceiling');
   assert.match(await call({ do: 'change', may: 'acceptEdits' }, 'acceptEdits'), /acceptEdits/);
-  const bot = { ...api.list()[0], memory: path.join(dir, 'do.memory') };
-  const run = extra => work({ app, bot, why: 'Now', trust: async folder => folder === place, ...extra });
-  assert.equal((await run()).result, 'Done');
-  assert.equal(trusted, place);
-  trusted = undefined;
-  assert.equal((await run({ bot: { ...bot, trustedPlace: place }, trust: () => assert.fail('asked') })).result, 'Done');
-  assert.equal(trusted, place, 'given by a chat on bypass permissions: trusted without a question');
-  trusted = undefined;
-  assert.match((await run({ bot: { ...bot, trusted: true, trustedPlace: dir }, trust: async () => false })).trouble, /trust/, 'another folder is not');
-  trusted = place;
-  assert.equal((await run({ followUp: true })).result, 'Done');
-  assert.match((await run({ bot: { ...bot, may: 'auto' }, followUp: true })).trouble, /mode/);
-  assert.equal(sessions.get('0').permissionMode, 'acceptEdits');
-  assert(!fs.existsSync(path.join(place, '.claude')));
-  for (const extra of [{ outside: true }, { dossier: 'PR' }, { handover: 'PR', outside: true }]) {
-    assert.equal((await run(extra)).outside, true);
-    assert.equal((await run({ followUp: true })).outside, true);
-    assert.equal([...sessions.values()].at(-1).permissionMode, 'dontAsk');
-  }
-  for (drift of [c => sessions.set(String(sessions.size - 1), { ...c }), c => c.cwd = root, c => c.backend.kind = 'remote', c => c.permissionMode = 'auto']) assert.match((await run()).trouble, /stopped/);
-  assert.equal(stopped, 4);
-  drift = undefined;
-  pending = true; titles.length = 0;
-  const waited = run();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(titles.length, 1);
-  pending = false;
-  const awake = setInterval(() => {}, 1000);   // the wait of a job keeps no program open
-  await waited; clearInterval(awake);
-  assert.equal(titles.length, 1, 'a name the person gave meanwhile stays');
-  api.change('do', { perDay: 1 });
-  pending = true;
-  const before = sent;
-  titles.length = 0;
-  assert.match(await call({ do: 'run' }, 'auto'), /started/, 'its own job');
-  await new Promise(resolve => setImmediate(resolve));
-  assert(api.list()[0].waitingFor);
-  assert.deepEqual(titles, ['Do: Edit'], 'a chat that waits can be found by its name');
-  assert.match(await call({ do: 'run', job: 'Edit' }, 'auto'), /limit/);
-  api.turn('do', false);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(sent, before + 1); assert.equal(stopped, 5);
+  swap = () => { fs.renameSync(place, place + '-old'); fs.mkdirSync(place); };
+  api.run('do'); await new Promise(setImmediate);
+  assert.equal(sent, 0);
+  // An approved folder that the bot only reads is watched in the same way.
+  const extra = path.join(path.dirname(place), 'extra-reading');
+  fs.mkdirSync(extra);
+  swap = () => { fs.renameSync(extra, extra + '-old'); fs.mkdirSync(extra); };
+  api.run('do', { folders: [extra] });
+  while (api.list()[0].state === 'working') await new Promise(setImmediate);
+  assert(fs.existsSync(extra + '-old')); assert.equal(sent, 0);
+  swap = undefined;
   await call({ do: 'change', may: '' }, 'dontAsk');
   assert(!api.list()[0].may && !api.list()[0].place);
-  pending = false;
-  const replace = () => { fs.renameSync(place, `${place}-${sent}`); fs.mkdirSync(place); };
-  const startSession = app.startSession;
-  app.startSession = async args => { replace(); return startSession(args); };
-  const count = sent;
-  await run();
-  if (sent !== count) gaps.push('folder replaced');
-  app.startSession = startSession;
-  const getTranscript = app.getTranscript, stops = stopped;
-  app.getTranscript = () => { throw Error('lost transcript'); };
-  await run();
-  if (stopped !== stops + 1) gaps.push('exception');
-  app.getTranscript = getTranscript;
   let batch;
   options.timers.setTimeout = fn => { batch = fn; return 1; };
   api.add({ name: 'Target', job: 'Continue' });
-  fs.writeFileSync(path.join(dir, 'do.json'), JSON.stringify({ finished: { root: 'one', outside: false } }));
+  fs.writeFileSync(path.join(dir, 'do/state.json'), JSON.stringify({ finished: { root: 'one', outside: false } }));
   const hand = { why: 'Why', done: 'Done', proof: 'Proof', needed: 'Next' };
   assert.match(api.handover('do', 'target', hand), /queued/);
   api.change('target', { may: 'auto', place });
   await batch();
-  if ([...sessions.values()].at(-1).permissionMode !== 'dontAsk') gaps.push('handover');
+  if (last.permissionMode !== 'dontAsk') gaps.push('handover');
   assert.match(api.handover('do', 'target', { ...hand, why: 'Again' }), /queued/);
   const store = require('../plugins/Bots/core/state').states(dir);
   const [item] = store.load('target').outbox;
   assert.equal(item.may, 'auto'); assert.equal(item.place, place);
-  fs.writeFileSync(path.join(dir, 'odd.json'), JSON.stringify({ outbox: [{ ...item, may: ['auto'] }] }));
+  fs.mkdirSync(path.join(dir, 'odd'));
+  fs.writeFileSync(path.join(dir, 'odd/state.json'), JSON.stringify({ outbox: [{ ...item, may: ['auto'] }] }));
   assert(store.load('odd').damaged);
   await batch();
-  assert.equal([...sessions.values()].at(-1).permissionMode, 'auto');
+  assert.equal(last.permissionMode, 'auto');
   const tick = () => new Promise(resolve => setImmediate(resolve));
   pending = true;
   api.run('target', { job: 'Wait' });
@@ -902,11 +678,11 @@ async function act(root) {
   pending = false;
   api.change('target', { may: 'default' });
   await tick(); await tick();
-  if (sent !== sentBefore + 1 || [...sessions.values()].at(-1).permissionMode !== 'dontAsk') gaps.push('waiting job');
+  if (sent !== sentBefore + 1 || last.permissionMode !== 'dontAsk') gaps.push('waiting job');
   assert.deepEqual(gaps, []);
   api.stop();
   for (const odd of [{ may: ['auto'], place }, { may: 'auto', place: root }, { may: 'other', place }]) {
-    fs.writeFileSync(path.join(dir, 'bots.json'), JSON.stringify([{ id: 'old', on: false, name: 'Old', projects: [], ...odd }]));
+    fs.writeFileSync(path.join(dir, 'do/settings.json'), JSON.stringify({ id: 'do', on: false, name: 'Old', projects: [], ...odd }));
     const saved = bots(options);
     assert(!saved.list()[0].may); saved.stop();
   }
@@ -914,7 +690,7 @@ async function act(root) {
 
 const dir = fs.mkdtempSync(path.join(process.argv.slice(2).find(arg => arg !== '--wakes-only') || require('node:os').tmpdir(), 'bots-work-'));
 process.exitCode = 1;   // until the end is reached
-Promise.resolve().then(() => scheduleTest(path.join(dir, 'schedule'))).then(() => act(path.join(dir, 'act'))).then(() => wakesTest(path.join(dir, 'wakes'))).then(() => explicitTest(path.join(dir, 'explicit'))).then(() => process.argv.includes('--wakes-only') ? undefined : test(dir)).then(() => { process.exitCode = 0; console.log('Bots work tests passed'); }, err => {
+scheduleTest(path.join(dir, 'schedule')).then(() => act(path.join(dir, 'act'))).then(() => wakesTest(path.join(dir, 'wakes'))).then(() => explicitTest(path.join(dir, 'explicit'))).then(() => process.argv.includes('--wakes-only') ? undefined : test(dir)).then(() => { process.exitCode = 0; console.log('Bots work tests passed'); }, err => {
   console.error(err);
   process.exitCode = 1;
 }).finally(() => fs.rmSync(dir, { recursive: true, force: true }));

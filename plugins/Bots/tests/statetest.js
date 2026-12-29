@@ -23,22 +23,10 @@ async function test(dir) {
   const unique = append({}, Array.from({ length: 101 }, (_, i) => ({ id: String(i), url: `https://github.com/x/y/pull/${i}` })));
   assert.match(unique.outbox[0].dossier, /2 older PR updates combined across pull requests/);
 
-  fs.rmSync(path.join(dir, `${id}.json`));
+  store.remove(id);
   const callbacks = new Set(), timers = { setTimeout(fn) { callbacks.add(fn); return fn; }, clearTimeout(fn) { callbacks.delete(fn); } };
-  const sessions = new Map();
-  let sent = 0, transcript, fail;
-  const app = {
-    sessions,
-    async startSession({ cwd, permissionMode }) { sessions.set('local', { cwd, permissionMode, backend: { kind: 'local' } }); return 'local'; },
-    async updateSession() {}, async getSession(id) { return sessions.get(id); }, canRestartForModelNow: () => true,
-    async sendMessage(id, message, images, { messageUuid }) {
-      sent++;
-      transcript = [{ type: 'user', uuid: messageUuid }, { type: 'assistant', message: { content: [{ type: 'text', text: 'Done' }] } }];
-      return { delivered: true };
-    },
-    async getTranscript() { return transcript; },
-  };
-  const options = { dir, timers, app: () => app, now: () => 1700000000000 };
+  let sent = 0, fail;
+  const options = { dir, timers, ...require('./fake')(() => { sent++; return 'Done'; }), now: () => 1700000000000 };
   let api = bots(options);
   assert.equal(api.add({ name: 'Scout', job: 'Read', perDay: 0 }).id, id);
   store.change(id, state => ({ ...state, outbox: [{ id: 'news', dossier: 'News', ready: 0 }] }));
@@ -46,7 +34,7 @@ async function test(dir) {
   assert.equal(api.list()[0].pendingJobs, 1);
   assert.equal(store.load(id).budget, undefined);
   api.change(id, { perDay: 6 });
-  const target = path.join(dir, `${id}.json`), rename = fs.renameSync, write = fs.writeFileSync;
+  const target = path.join(dir, id, 'state.json'), rename = fs.renameSync, write = fs.writeFileSync;
   function inject(contents) {
     try { return fail?.(JSON.parse(contents)); } catch { return false; }
   }
@@ -93,7 +81,7 @@ async function test(dir) {
   assert.equal(store.load(id).inFlight, undefined);
   const other = api.add({ name: 'Other', job: 'Read', perDay: 0 }).id;
   const hand = { why: 'Why', done: 'Done', proof: 'Proof', needed: 'Next' };
-  fs.renameSync = (from, to) => { if (to === path.join(dir, `${other}.json`)) throw Error('disk full'); return rename(from, to); };
+  fs.renameSync = (from, to) => { if (to === path.join(dir, other, 'state.json')) throw Error('disk full'); return rename(from, to); };
   try { assert.throws(() => api.handover(id, other, hand), /disk full/); } finally { fs.renameSync = rename; }
   for (let i = 0; i < 5; i++) assert.match(api.handover(id, other, { ...hand, why: `Branch ${i}` }), /queued/);
   assert.match(api.handover(id, other, hand), /five/);
@@ -101,7 +89,7 @@ async function test(dir) {
   const third = api.add({ name: 'Third', job: 'Read', perDay: 0 }).id;
   assert.match(api.handover(id, third, hand), /five/);
   // A bot that starts over gives the job no new handovers, and neither does a damaged count.
-  fs.writeFileSync(path.join(dir, `${third}.json`), 'damaged'); api.restart(third);
+  fs.writeFileSync(path.join(dir, third, 'state.json'), 'damaged'); api.restart(third);
   assert.match(api.handover(id, third, { ...hand, why: 'Again' }), /five/);
   const { root } = store.load(id).finished, counts = path.join(dir, '.handovers.json');
   for (const text of ['{', '[]', JSON.stringify({ [root]: 'x' }), JSON.stringify({ [root]: -1 })]) { fs.writeFileSync(counts, text); assert.match(api.handover(id, third, { ...hand, why: 'Again' }), /five/); }
@@ -139,7 +127,7 @@ async function test(dir) {
     api.change(id, { perDay: 6 });
     api.stop();
   }
-  assert.equal(fs.readdirSync(dir).filter(name => name.startsWith(`${id}.json.damaged`)).length, broken.length);
+  assert.equal(fs.readdirSync(path.join(dir, id)).filter(name => name.startsWith('state.json.damaged')).length, broken.length);
 }
 
 const parent = process.argv[2] || require('node:os').tmpdir();
