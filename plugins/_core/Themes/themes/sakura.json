@@ -1,0 +1,21 @@
+{
+  "name": "Sakura",
+  "light": {
+    "back": "#fffafb",
+    "side": "#fdeff3",
+    "card": "#ffffff",
+    "text": "#33161f",
+    "dim": "#7a5360",
+    "accent": "#d1477a",
+    "glow": "#ff9fc0"
+  },
+  "dark": {
+    "back": "#181014",
+    "side": "#110b0e",
+    "card": "#231820",
+    "text": "#fbecf1",
+    "dim": "#c9a5b2",
+    "accent": "#f07fa8",
+    "glow": "#ffb3cc"
+  }
+}

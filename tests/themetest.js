@@ -4,6 +4,18 @@ const fs = require('fs'), path = require('path'), os = require('os'), assert = r
 const [, , cssDir, shots] = process.argv;
 const P = path.join(__dirname, '../plugins/PluginsV2/'), T = path.join(__dirname, '../plugins/_core/Themes');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'venclave-themes-'));
+const core = path.join(home, 'core'), fixture = path.join(core, 'Themes');
+fs.mkdirSync(path.join(fixture, 'themes'), { recursive: true });
+fs.copyFileSync(path.join(T, '../icons.js'), path.join(core, 'icons.js'));
+fs.copyFileSync(path.join(T, 'page.js'), path.join(fixture, 'page.js'));
+const regular = ['ember', 'grove', 'midnight', 'nord', 'ocean'];
+for (const id of ['claude', 'iris', ...regular]) {
+  fs.copyFileSync(path.join(T, 'themes', id + '.json'), path.join(fixture, 'themes', id + '.json'));
+}
+const base = JSON.parse(fs.readFileSync(path.join(fixture, 'themes', 'grove.json'), 'utf8').replace(/^\uFEFF/, ''));
+for (const id of ['heaven', 'halo', 'blaze', 'sakura', ...Array.from({ length: 15 }, (_, i) => 'extra-' + i)]) {
+  fs.writeFileSync(path.join(fixture, 'themes', id + '.json'), JSON.stringify({ ...base, name: id }));
+}
 let themes = require(T);
 const settings = themes.settings;
 // The host loads the files anew for every start, and makes a list of the settings.
@@ -35,7 +47,13 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
   for (let i = 0; i < 50 && !t; i++) { await nap(200); try { const port = fs.readFileSync(home + '/edge/DevToolsActivePort', 'utf8').split('\n')[0]; t = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(x => x.url.includes('themes-tab.html')); } catch (e) {} }
   const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => { ws.onopen = r; });
   let id = 0; const waits = new Map();
-  ws.onmessage = m => { const d = JSON.parse(m.data); if (waits.has(d.id)) { waits.get(d.id)(d); waits.delete(d.id); } };
+  let trace;
+  ws.onmessage = m => {
+    const d = JSON.parse(m.data);
+    if (waits.has(d.id)) { waits.get(d.id)(d); waits.delete(d.id); }
+    if (trace && d.method === 'Tracing.dataCollected') trace.push(...d.params.value);
+    if (trace && d.method === 'Tracing.tracingComplete') trace.done();
+  };
   const send = (method, params) => new Promise(r => { waits.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
   const ev = async e => { const r = (await send('Runtime.evaluate', { expression: e, returnByValue: true })).result; if (r.exceptionDetails) throw new Error(e.slice(0, 200) + ': ' + r.exceptionDetails.exception.description); return r.result.value; };
   const shot = async name => { if (shots) { await nap(250); fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from((await send('Page.captureScreenshot', {})).result.data, 'base64')); } };
@@ -50,7 +68,7 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
   let ears = 0;
   const page = { isDestroyed: () => false, getURL: () => 'https://claude.ai/x', on() { ears++; }, once() { ears++; }, removeListener() { ears--; }, executeJavaScript: code => ev(code).catch(e => { failed.push(e); }) };
   const ctx = {
-    pluginDir: T, userDir: home, venclave: { setting: async k => chosen[k] },
+    pluginDir: fixture, userDir: home, venclave: { setting: async k => chosen[k] },
     electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [page] } },
   };
   const show = async answered => {
@@ -91,9 +109,60 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
   const ends = () => ev(`(()=>{const l=document.querySelector('.v-list');return [l.style.getPropertyValue('--v-above'),l.style.getPropertyValue('--v-below')].join()})()`);
   assert.equal(await ends(), '0px,44px', 'only what is cut off fades');
 
+  const all = themes.status().themes;
+  const featured = ['claude', 'heaven', 'halo', 'blaze', 'iris', 'sakura'];
+  assert.deepEqual(all.filter(t => !t.more).map(t => t.id), featured);
+  const extra = all.filter(t => t.more);
+  assert.equal(extra.length, 20);
+  assert.deepEqual(extra.map(t => t.name), extra.map(t => t.name).sort((a, b) => a.localeCompare(b)));
+  const button = `document.querySelector('[data-control=more-themes]')`;
+  const fold = `document.getElementById('venclave-more-themes')`;
+  const cards = root => ev(`[...${root}.querySelectorAll('[data-theme-id]')].map(e=>e.dataset.themeId)`);
+  const state = () => ev(`[${button}.textContent,${button}.getAttribute('aria-expanded'),${fold}.hidden]`);
+  const press = async (key, windowsVirtualKeyCode) => {
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode, ...(type === 'keyDown' && key === 'Enter' ? { text: '\r' } : {}) });
+  };
+  assert.deepEqual(await cards('document'), featured);
+  assert.deepEqual(await state(), ['More themes (20)', 'false', true]);
+  await ev(`${button}.focus();${button}.addEventListener('click',()=>performance.mark('fold-open'),{once:true,capture:true});0`);
+  trace = [];
+  const traced = new Promise(r => { trace.done = r; });
+  assert(!(await send('Emulation.setCPUThrottlingRate', { rate: 6 })).error);
+  assert(!(await send('Tracing.start', { categories: 'devtools.timeline,disabled-by-default-devtools.timeline,blink.user_timing' })).error);
+  await press('Enter', 13);
+  await nap(350);
+  await send('Tracing.end', {});
+  await traced;
+  await send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  const mark = trace.find(e => e.name === 'fold-open');
+  assert(mark, 'opening mark is in the trace');
+  const tasks = trace.filter(e => e.name === 'RunTask' && e.pid === mark.pid && e.tid === mark.tid && e.dur && e.ts + e.dur >= mark.ts && e.ts < mark.ts + 260000);
+  assert(tasks.length, 'renderer tasks are in the trace');
+  console.log('Fold with 20 themes at 6x CPU: longest task', (Math.max(...tasks.map(e => e.dur)) / 1000).toFixed(2), 'ms');
+  assert.deepEqual(await state(), ['Fewer themes', 'true', false]);
+  assert.deepEqual(await cards(fold), extra.map(t => t.id));
+  assert(await ev(`document.activeElement===${button}`));
+  await press('Enter', 13);
+  assert.deepEqual(await state(), ['More themes (20)', 'false', true]);
+  assert(await ev(`document.activeElement===${button}`));
+  await press('Tab', 9);
+  assert.equal(await ev(`document.activeElement.dataset.control`), 'contrast');
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await ev(`${button}.focus();0`);
+  await press('Enter', 13);
+  assert(await ev(`matchMedia('(prefers-reduced-motion:reduce)').matches && !${fold}.getAnimations({subtree:true}).length`));
+  await send('Emulation.setEmulatedMedia', { features: [] });
+
   await click('[data-control="dark grove"]');
   assert.equal(await ev(`document.querySelector('[data-control="dark grove"]').getAttribute('aria-checked')`), 'true', 'it shows at once');
   assert.deepEqual(await answer(), { type: 'setting', name: 'Themes', key: 'dark', value: 'grove' });
+  assert.deepEqual(await state(), ['Fewer themes', 'true', false], 'redraw keeps the fold open');
+  await ev(`${button}.click();0`);
+  assert.deepEqual(await cards(`document.querySelector('[data-plugin=Themes] > .v-grid')`), [...featured, 'grove']);
+  assert.deepEqual(await state(), ['More themes (19)', 'false', true]);
+  await show();
+  assert.deepEqual(await cards('document'), [...featured, 'grove']);
+  await ev(`${button}.click();0`);
   const grove = theme('grove').dark;
   assert.deepEqual(await Promise.all(names.map(n => colour(n))), [grove.side, grove.back, grove.card, grove.text, grove.back]);
   assert.equal(await colour('--deep', `document.querySelector('.part')`), grove.card, 'inside a layer too');
@@ -209,6 +278,7 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
   await click('[data-control=save]'); await answer();
   const own = () => themes.status().themes.filter(x => x.own);
   assert.deepEqual([chosen.dark, own().length, own()[0].name, await colour('--cds-surface-1')], ['n-ht-x', 1, 'Näht/../x', '#123456']);
+  assert.deepEqual(themes.status().themes.filter(t => !t.more).map(t => t.id), [...featured, 'n-ht-x']);
   assert.equal(await ev(`!!document.querySelector('.v-edit')`), false, 'the editor closes');
   await click('[data-control="change n-ht-x"]'); await click('[data-control=save]'); await answer();
   assert.equal(own().length, 1);

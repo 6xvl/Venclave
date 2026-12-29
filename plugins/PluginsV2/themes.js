@@ -14,6 +14,11 @@ var VenclaveThemes = (function () {
     #venclave .v-small{display:flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;font-size:13px;font-weight:500;box-shadow:inset 0 0 0 1px var(--v-line)}
     #venclave .v-small:hover{background:var(--v-hover)}
     #venclave .v-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+    #venclave .v-more-button{margin:10px 0}
+    @media (prefers-reduced-motion:no-preference){
+      #venclave .v-more-in>.v-theme{animation:v-more-in 160ms cubic-bezier(.2,0,0,1) var(--v-delay) backwards}
+    }
+    @keyframes v-more-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
     #venclave .v-theme{display:flex;flex-direction:column;min-width:0;padding:16px 10px 8px 14px;border-radius:12px;background:var(--cds-fill-card,#ffffff08);box-shadow:inset 0 0 0 1px var(--v-line)}
     #venclave .v-balls{display:flex;justify-content:center;gap:22px;padding:4px 4px 14px 0}
     #venclave .v-ball{position:relative;width:54px;height:54px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(128,128,128,.25);transition:transform .16s ease-out}
@@ -140,6 +145,7 @@ var VenclaveThemes = (function () {
   }
 
   var COLOURS = [['back', 'Background'], ['side', 'Sidebar'], ['card', 'Cards and message box'], ['text', 'Text'], ['dim', 'Quiet text'], ['accent', 'Accent'], ['glow', 'Second colour of the ball']];
+  var moreOpen = false;
   var draft = null;   // { id, name, light, dark, mode, saving } while a theme is made
   var copyOf = function (t, name) { return { id: t.id, name: name, light: Object.assign({}, t.light), dark: Object.assign({}, t.dark), mode: 'dark' }; };
 
@@ -255,10 +261,12 @@ var VenclaveThemes = (function () {
       draft.id = null;
       kit.redraw();
     }), add]);
-    var grid = el('div', 'v-grid');
-    themes.forEach(function (t) {
+    var grid = el('div', 'v-grid'), more = [];
+    var light = used('light').id, dark = used('dark').id;
+    function drawCard(grid, t, delay) {
       var card = el('div', 'v-theme');
       card.setAttribute('data-theme-id', t.id);
+      if (delay !== undefined) card.style.setProperty('--v-delay', Math.min(delay * 8, 64) + 'ms');
       if (t.error) {
         card.appendChild(el('div', 'v-name', t.name));
         card.appendChild(el('div', 'v-state v-bad', t.error));
@@ -267,7 +275,7 @@ var VenclaveThemes = (function () {
       }
       var balls = el('div', 'v-balls');
       ['light', 'dark'].forEach(function (m) {
-        var on = used(m).id === t.id;
+        var on = (m === 'light' ? light : dark) === t.id;
         var ball = resting(el('button', 'v-ball'), m + ' ' + t.id);
         ball.style.background = paint(t[m]);
         ball.title = t.name + ' in ' + m + ' mode';
@@ -294,8 +302,33 @@ var VenclaveThemes = (function () {
       under.appendChild(change);
       card.appendChild(under);
       grid.appendChild(card);
+    }
+    themes.forEach(function (t) {
+      if (t.more && t.id !== light && t.id !== dark) more.push(t);
+      else drawCard(grid, t);
     });
     list.appendChild(grid);
+    if (more.length) {
+      var fold = el('div'), extra = el('div', 'v-grid');
+      fold.id = 'venclave-more-themes';
+      fold.appendChild(extra);
+      var button = small(kit, null, '', 'more-themes', function () {
+        moreOpen = !moreOpen;
+        showMore(moreOpen);
+      });
+      button.classList.add('v-more-button');
+      button.setAttribute('aria-controls', fold.id);
+      function showMore(animate) {
+        if (moreOpen && !extra.firstChild) more.forEach(function (t, i) { drawCard(extra, t, i); });
+        fold.hidden = !moreOpen;
+        extra.classList.toggle('v-more-in', animate);
+        button.setAttribute('aria-expanded', String(moreOpen));
+        button.textContent = moreOpen ? 'Fewer themes' : 'More themes (' + more.length + ')';
+      }
+      showMore(false);
+      list.appendChild(button);
+      list.appendChild(fold);
+    }
 
     function slider(key, label, min, max) {
       var shown = el('output', ''), range = resting(el('input'), key);
@@ -388,5 +421,5 @@ var VenclaveThemes = (function () {
     list.appendChild(type);
   }
 
-  return { css: CSS, fill: fill, reset: function () { draft = null; } };
+  return { css: CSS, fill: fill, reset: function () { draft = null; moreOpen = false; } };
 })();

@@ -1,0 +1,21 @@
+{
+  "name": "Neon",
+  "light": {
+    "back": "#fdfaff",
+    "side": "#f3ecfc",
+    "card": "#ffffff",
+    "text": "#1d1133",
+    "dim": "#5c4c7a",
+    "accent": "#a3189c",
+    "glow": "#ff5fe0"
+  },
+  "dark": {
+    "back": "#07050f",
+    "side": "#04030a",
+    "card": "#130e22",
+    "text": "#f3eeff",
+    "dim": "#a99fc6",
+    "accent": "#19c8dc",
+    "glow": "#ff4fd8"
+  }
+}

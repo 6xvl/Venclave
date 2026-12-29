@@ -1,0 +1,21 @@
+{
+  "name": "Blaze",
+  "light": {
+    "back": "#fffcfa",
+    "side": "#fbf0e8",
+    "card": "#ffffff",
+    "text": "#22150c",
+    "dim": "#6b5546",
+    "accent": "#c94f00",
+    "glow": "#ff8a3c"
+  },
+  "dark": {
+    "back": "#000000",
+    "side": "#050403",
+    "card": "#120d0a",
+    "text": "#fff3ea",
+    "dim": "#bfa797",
+    "accent": "#ff7a1f",
+    "glow": "#ff8b33"
+  }
+}

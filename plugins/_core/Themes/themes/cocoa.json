@@ -1,0 +1,21 @@
+{
+  "name": "Cocoa",
+  "light": {
+    "back": "#fdf9f4",
+    "side": "#f3eae0",
+    "card": "#ffffff",
+    "text": "#2d1d13",
+    "dim": "#6e5848",
+    "accent": "#8b5426",
+    "glow": "#e3b58a"
+  },
+  "dark": {
+    "back": "#17100b",
+    "side": "#100b07",
+    "card": "#231913",
+    "text": "#f8ede2",
+    "dim": "#c1aa98",
+    "accent": "#c98f5e",
+    "glow": "#f0d0ae"
+  }
+}

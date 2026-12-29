@@ -1,0 +1,21 @@
+{
+  "name": "Aurora",
+  "light": {
+    "back": "#f6fdfb",
+    "side": "#e8f7f3",
+    "card": "#ffffff",
+    "text": "#0f2a27",
+    "dim": "#47655f",
+    "accent": "#0b8573",
+    "glow": "#5fdcc0"
+  },
+  "dark": {
+    "back": "#091615",
+    "side": "#060f0f",
+    "card": "#10221f",
+    "text": "#e6fbf5",
+    "dim": "#97bdb4",
+    "accent": "#35c4a5",
+    "glow": "#7af0cf"
+  }
+}
