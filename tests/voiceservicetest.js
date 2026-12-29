@@ -4,6 +4,7 @@ const { create } = require('../plugins/_core/voices');
 const { sameAddress } = require('../plugins/_core/engines-here');
 const failure = require('../plugins/_core/voice-failure');
 const queue = require('../plugins/_core/Notices/queue');
+globalThis.__claudePlugins ||= { dir: require('node:path').resolve(__dirname, '../plugins') };
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'voices-'));
 const key = 'fixture-key-never-show-0810';
 const pcm = Buffer.from([3, 0, 4, 0]);

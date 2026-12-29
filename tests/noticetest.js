@@ -278,6 +278,10 @@ const tests = {
   try {
     page = await open();
     await new Function('require', '__venclaveRoot', fs.readFileSync(at('tools/plugin-host.js'), 'utf8'))(require, ROOT);
+    // Providers starts anew when a voice changes, or the file that finds them.
+    fs.mkdirSync(at('plugins/_core/_voices'), { recursive: true });
+    const seen = () => host()._signature('Providers', at('plugins/Providers/index.js')); let before = seen();
+    for (const f of ['voices.js', '_voices/new.js']) { fs.writeFileSync(at('plugins/_core/' + f), '// changed'); assert.notEqual(seen(), before, f); before = seen(); }
     for (const [name, test] of Object.entries(tests)) if (!process.env.ONLY || name.includes(process.env.ONLY)) { await test(); assert.deepEqual(await page.ev('errors'), []); console.log('ok  ' + name); }
   } catch (e) { console.error(e); try { console.error(logs().split('\n').slice(-12).join('\n')); } catch (e2) {} process.exitCode = 1; }
   if (globalThis.__claudePlugins) for (const name of [...host().entries.keys()]) await host()._alone(name, () => host()._end(name));

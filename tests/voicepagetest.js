@@ -10,7 +10,7 @@ let page, ctx;
 (async () => {
   page = await edge(html, { width: 1000, height: 800, shots, offline: true });
   const { ev, click, nap } = page;
-  globalThis.__claudePlugins = { entries: new Map([['Providers', { started: true, module: { voices: () => service } }]]), status: () => [], _catalog: () => new Map() };
+  globalThis.__claudePlugins = { dir: path.resolve(__dirname, '../plugins'), entries: new Map([['Providers', { started: true, module: { voices: () => service } }]]), status: () => [], _catalog: () => new Map() };
   const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/fixture', on() {}, once() {}, removeListener() {}, executeJavaScript: async code => { try { return await ev(code); } catch (e) { if (code.includes("?.voice(")) console.error(e); throw e; } } };
   ctx = { pluginDir: panelDir, electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
   panel.start(ctx);

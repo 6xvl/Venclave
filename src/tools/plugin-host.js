@@ -135,7 +135,7 @@ if (!host) {
     for (const key of Object.keys(nodeRequire.cache)) {
       try {
         if (key === file || key.startsWith(dir + path.sep) ||
-            (path.basename(dir) === 'Providers' && key.startsWith(path.join(PLUGIN_DIR, '_core', 'voices') + path.sep))) delete nodeRequire.cache[key];
+            (path.basename(dir) === 'Providers' && (key === path.join(PLUGIN_DIR, '_core', 'voices.js') || key.startsWith(path.join(PLUGIN_DIR, '_core', '_voices') + path.sep)))) delete nodeRequire.cache[key];
       } catch (e) {}
     }
   };
@@ -387,8 +387,14 @@ if (!host) {
     return parts.join('|');
   };
 
-  host._signature = (name, file) => host._dirSignature(path.dirname(file)) + (name === 'Providers' ?
-    '|' + host._dirSignature(path.join(PLUGIN_DIR, '_core', 'voices')) : '');
+  // Providers also starts anew when the voices it carries change.
+  host._signature = (name, file) => {
+    const own = host._dirSignature(path.dirname(file));
+    if (name !== 'Providers') return own;
+    let voices = 0;
+    try { voices = fs.statSync(path.join(PLUGIN_DIR, '_core', 'voices.js')).mtimeMs; } catch (e) {}
+    return [own, voices, host._dirSignature(path.join(PLUGIN_DIR, '_core', '_voices'))].join('|');
+  };
 
   host._scanSignatures = function () {
     const catalog = host._catalog();

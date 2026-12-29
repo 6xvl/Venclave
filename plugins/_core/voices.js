@@ -1,10 +1,10 @@
 const fs = require('fs'), path = require('path');
-const { address, isNear } = require('../address');
-const { store, ID, text } = require('../records');
-const { keys, checked, binding } = require('../keys');
-const discovery = require('../engines-here');
-const notices = require('../voice-failure');
-const { reasons } = require('./compatible');
+const { address, isNear } = require('./address');
+const { store, ID, text } = require('./records');
+const { keys, checked, binding } = require('./keys');
+const discovery = require('./engines-here');
+const notices = require('./voice-failure');
+const { reasons } = require('./_voices/compatible');
 const name = text(300), speedOK = n => Number.isFinite(n) && n >= 0.7 && n <= 1.5;
 const idOK = id => typeof id === 'string' && ID.test(id);
 const timeout = 'The speech server did not send audio in time.';
@@ -14,10 +14,11 @@ const maxSeconds = 600;
 
 function services() {
   const found = new Map();
-  for (const file of fs.readdirSync(__dirname)) {
-    if (file === 'index.js' || !/^[a-z][a-z0-9-]*\.js$/.test(file)) continue;
+  const folder = path.join(__dirname, '_voices');
+  for (const file of fs.readdirSync(folder)) {
+    if (!/^[a-z][a-z0-9-]*\.js$/.test(file)) continue;
     try {
-      const s = require(path.join(__dirname, file));
+      const s = require(path.join(folder, file));
       if (idOK(s.id) && name(s.name) && Array.isArray(s.needs) && s.needs.every(n => ['key', 'address', 'model'].includes(n)) &&
           Number.isSafeInteger(s.limit) && s.limit > 0 && typeof s.speak === 'function' && typeof s.voices === 'function') found.set(s.id, s);
     } catch {} // A broken service must not prevent the others from loading.
