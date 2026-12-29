@@ -1,0 +1,2 @@
+## Other AIs as helpers
+When the person asks for another AI or a second opinion from one, call the Agent tool with `subagent_type` set to `providers:<id>`, using an id from the list of agent types. For another supported model from that provider, make the first line of the prompt `model: <id>`. It does not get the main chat transcript, so put the goal, relevant file paths and rules in the prompt. It can cost money at that provider, so start one only when the person or their rules ask for it. To move the whole local chat to another AI, the person picks it in the model menu.
