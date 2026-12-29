@@ -20,7 +20,11 @@ async function tool(api, onShow, input, timers = globalThis, mode) {
     if (action === 'show' && bot === undefined) { return await onShow() ? 'The Bots page is open.' : 'Open the Venclave panel from the sidebar and choose Bots.'; }
     const all = api.list();
     if (action === 'list' && bot === undefined) return all.map(summary).join('\n') || 'No bots yet.';
-    const fields = Object.fromEntries(Object.entries({ name, projects, watch, minutes, every, job, model, effort, who, code, mine, perDay, answers }).filter(([, value]) => value !== undefined));
+    const fields = Object.fromEntries(Object.entries({ name, projects, watch, minutes, every, job, model, effort, who, code, mine, perDay, answers, wakes }).filter(([, value]) => value !== undefined));
+    if (['add', 'change'].includes(action) && wakes !== undefined) {
+      if (typeof wakes !== 'string' || (wakes !== '' && !/^[A-Za-z0-9_-]{1,100}$/.test(wakes))) return 'Choose a chat id or leave it empty.';
+      if (wakes && !api.chatTitle(wakes)) return 'Choose an open local chat.';
+    }
     if (action === 'add') return `Added ${summary(api.add(fields, trusted))}`;
     const key = typeof bot === 'string' ? bot.trim().toLowerCase() : '';
     const match = all.find(b => b.id === key || b.name.toLowerCase() === key);
@@ -32,12 +36,7 @@ async function tool(api, onShow, input, timers = globalThis, mode) {
       const target = all.find(b => b.id === key || b.name.toLowerCase() === key);
       return target ? api.handover(match.id, target.id, input) : 'Choose a receiving bot by name or id.';
     }
-    if (action === 'change') {
-      if (wakes !== undefined && (typeof wakes !== 'string' || (wakes !== '' && !/^[A-Za-z0-9_-]{1,100}$/.test(wakes)))) return 'Choose a chat id or leave it empty.';
-      if (wakes && !api.chatTitle(wakes)) return 'Choose an open local chat.';
-      if (wakes !== undefined) fields.wakes = wakes;
-      return summary(api.change(match.id, fields, trusted));
-    }
+    if (action === 'change') return summary(api.change(match.id, fields, trusted));
     if (action === 'accept') return api.accept(match.id, api.proposal(match.id));
     if (action === 'show') return match.state === 'working' ? 'The bot is still working.' : match.result || match.trouble || 'No result yet.';
     if (action === 'run') {

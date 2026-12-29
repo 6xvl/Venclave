@@ -534,6 +534,11 @@ async function wakesTest(dir) {
   app.sessions.set('remote', { ...chat, lastActivityAt: 100, backend: { kind: 'remote' } });
   assert.deepEqual(api.chats().map(chat => chat.id), Array.from({ length: 20 }, (_, i) => `chat-${20 - i}`));
   assert(!api.list()[0].wakes);
+  const many = api.list().length;
+  assert.match(await tool(api, null, { do: 'add', name: 'Lost', projects: [], wakes: 'nowhere' }), /open local chat/);
+  assert.equal(api.list().length, many, 'no bot that would work alone instead');
+  assert.match(await tool(api, null, { do: 'add', name: 'Waker', projects: [], wakes: 'desk' }), /Added Waker/);
+  assert.equal(api.list().at(-1).wakes, 'desk'); api.remove('waker');
   assert.match(await tool(api, null, { do: 'change', bot: id, wakes: 'desk', perDay: 8, mode: 'auto', trusted: true }), /Scout/);
   assert.deepEqual([api.list()[0].wakes, api.list()[0].perDay, api.list()[0].trusted], ['desk', 8, undefined]);
   assert.match(await tool(api, null, { do: 'add', name: 'Extra', projects: [], perDay: 100, mode: 'auto', trusted: true }), /Added Extra/);

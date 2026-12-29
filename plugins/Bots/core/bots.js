@@ -443,7 +443,8 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
     rev: () => revision,
     add(input, trusted = false) {
       if (stopped || entries.size >= 10) throw Error('Use an active Bots plugin with fewer than 10 bots.');
-      const data = fields({ ...input, wakes: undefined });
+      const data = fields(input);
+      if (data.wakes && !openChat(app(), data.wakes)) throw Error('Choose an open local chat.');
       unique(data.name);
       const base = data.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'bot';
       let id = base, i = 1;

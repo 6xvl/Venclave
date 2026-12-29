@@ -46,7 +46,7 @@ const plugin = require('../plugins/_core/Introduce');
     add('Failed', 'Failed feature', true, 'error');
     add('Missing', null);
     add('Oversized', 'x'.repeat(701));
-    const parts = Array.from({ length: 7 }, (_, i) => String(i).repeat(700));
+    const parts = Array.from({ length: 9 }, (_, i) => String(i).repeat(700));
     parts.forEach((note, i) => add(`Long${i}`, note));
     const snapshot = () => [...catalog.values(), { file: path.join(pluginDir, 'index.js') }].map(({ file }) => {
       const dir = path.dirname(file);
@@ -67,7 +67,7 @@ const plugin = require('../plugins/_core/Introduce');
     assert(text.includes('- Failed (on, but it did not start): Does one thing.'));
     assert(text.includes('- Wordy: ' + 'w'.repeat(120) + '\n') || text.endsWith('- Wordy: ' + 'w'.repeat(120)));
     assert(!/Core|Off feature|Failed feature|Does another/.test(text));
-    assert(text.length <= 5000);
+    assert(text.length <= 6000);
     assert(logs.includes('Oversized: tell.md does not fit'));
     assert(logs.some(line => /^Long\d:/.test(line)), 'how-tos yield to the off list');
     assert.equal(fs.readdirSync(chats).length, 300);

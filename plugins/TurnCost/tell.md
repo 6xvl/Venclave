@@ -1,0 +1,1 @@
+Beside each answer's time stands an estimate of what it would cost at API prices; pointing at it shows the details. On a subscription it is not a bill. When the person asks what an answer cost, point there. You can't read it yourself.

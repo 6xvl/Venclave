@@ -54,8 +54,8 @@ async function main() {
   host = globalThis.__claudePlugins;
   assert(host.status('Control').started, host.status('Control').error);
   const tell = at('data', 'Introduce', 'tell.txt');
-  for (let i = 0; i < 100 && (!fs.existsSync(tell) || !fs.readFileSync(tell, 'utf8').includes('Use the venclave tool')); i++) await wait(10);
-  assert.match(fs.readFileSync(tell, 'utf8'), /Use the venclave tool/);
+  for (let i = 0; i < 100 && (!fs.existsSync(tell) || !fs.readFileSync(tell, 'utf8').includes('Venclave itself')); i++) await wait(10);
+  assert.match(fs.readFileSync(tell, 'utf8'), /Venclave itself/);
   const spawned = new Port().postMessage({ type: 'spawn', command: 'claude-code/bin/claude.exe', args: ['stream-json'] });
   const folder = at('data', 'Control');
   assert(spawned.args.includes(folder));
@@ -173,13 +173,17 @@ async function main() {
   host.entries.set('Updates', entry);
   try {
     assert.deepEqual(JSON.parse(await call('version')), { installed: '1.0.0', newestKnown: '1.1.0', next: 'Install the offered Venclave update.' });
-    assert.match(await call('update'), /installer.*restart Claude/);
+    assert.match(await call('update'), /installer.*reopens Claude/);
     assert.equal(installs, 1);
     assert.equal(checks, 1);
-    assert.match(JSON.parse(await call('version')).next, /installer.*restart Claude/);
+    assert.match(JSON.parse(await call('version')).next, /installer.*reopens Claude/);
     update = { version: '1.1.0', latest: '1.2.0', offer: { version: '1.2.0', installer: true, files: false } };
     assert.match(await call('update'), /installer yourself/);
     assert.equal(installs, 1);
+    update = { version: '1.2.0', unfinished: true };
+    assert.match(JSON.parse(await call('version')).next, /Finish now.*No restart is needed/);
+    update = { version: '1.2.0', unfinished: true, failed: 'Disk full' };
+    assert.match(JSON.parse(await call('version')).next, /next start of Claude/);
   } finally { host.entries.delete('Updates'); }
   console.log('Control: all commands, live engine, persistence, failures and themes passed');
 }

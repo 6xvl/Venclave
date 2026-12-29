@@ -37,7 +37,7 @@ function collect(host, log) {
   if (off.length) {
     const title = 'Off (only offer one when it fits what the person wants; it is turned on with the venclave tool or in the panel):\n';
     const size = off.reduce((sum, row) => sum + row.label.length + 1, 0);
-    const room = 5000 - intro.length - title.length - size - (tail[0]?.length || 0) - 4;
+    const room = 6000 - intro.length - title.length - size - (tail[0]?.length || 0) - 4;
     const full = off.reduce((sum, row) => sum + row.line.length + 1, 0);
     const limit = full <= room ? 120 : Math.max(0, Math.floor(room / off.length) - 1);
     tail.push(title + off.map(({ label, line }) => (label + ' ' + line.slice(0, limit)).trimEnd()).join('\n'));
@@ -47,7 +47,7 @@ function collect(host, log) {
   for (const { name, note } of notes) {
     if (!note) continue;
     const section = '\n\n## ' + name + ' (on)\n' + note;
-    if (note.length <= 700 && text.length + section.length + end.length <= 5000) text += section;
+    if (note.length <= 700 && text.length + section.length + end.length <= 6000) text += section;
     else log(name + ': tell.md does not fit');
   }
   return { text: text === intro && !end ? '' : text + end, states };

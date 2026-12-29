@@ -15,8 +15,9 @@ function installed(root) {
 }
 
 function next(s) {
-  if (s.done?.installer) return 'Run the Venclave installer yourself from the release page in the panel' + (s.done.restart ? ', then restart Claude.' : '.');
-  if (s.unfinished || s.done?.restart) return 'Restart Claude to finish the Venclave update.';
+  if (s.unfinished && s.failed) return 'The update is not finished. The next start of Claude finishes it or takes it back.';
+  if (s.done?.installer) return 'Run the Venclave installer yourself from the release page in the panel. It closes and reopens Claude.';
+  if (s.unfinished || s.done?.restart) return 'The person can click "Finish now" in the Venclave panel to finish the update. No restart is needed; it cuts off answers from other providers.';
   if (s.offer?.installer && !s.offer.files) return 'Run the Venclave installer yourself from the release page in the panel.';
   if (s.failed || s.quiet) return 'Check the Venclave panel or try again later; the updater could not finish.';
   if (s.offer?.files) return 'Install the offered Venclave update.';
