@@ -1,13 +1,12 @@
-# Claude's device check, in plain words
+# How Claude checks your device at sign-in
 
-Claude Desktop runs a device check when you sign in. People in the community call it
-**umber-finch**, after the name inside the app. This page says what it is, when it
-runs, and what it looks at, so you know what the app does on your machine. It does not
-tell you how to defeat it, and Venclave does not change it.
+Claude Desktop runs a device check when you sign in. Inside the app it goes by the name
+**umber-finch**. This page says what it is, when it runs, and what it looks at, so you
+know what the app does on your machine. It does not tell you how to defeat it, and
+Venclave does not change it.
 
-The deep reverse-engineering was done by **LiteLoaderCC** and written up in Chinese; the
-original is linked at the end. DeepSeek checked the parts that matter for us against the
-current Windows build on 2026-12-27. This page is the short, English version.
+The details here were checked against the current Windows build on 2026-12-27. This page
+is the short, plain-English version.
 
 ## What it is
 
@@ -56,9 +55,7 @@ answer is tied to that machine and cannot be copied to another one.
 - Venclave leaves this alone. We document it so you know what the app you run actually
   does, in words you can read.
 
-## Where this comes from
+## A note on accuracy
 
-- LiteLoaderCC's full technical report (Chinese):
-  `https://github.com/LiteLoaderCC/LiteloaderCC/blob/main/docs/device-check-umber-finch-conclusions.md`
-- Checked against the current Windows desktop build. Names and details can change between
-  versions; treat this as a picture of how it works, not a line-by-line spec.
+Checked against the current Windows desktop build. Names and details can change between
+versions; treat this as a picture of how it works, not a line-by-line spec.
