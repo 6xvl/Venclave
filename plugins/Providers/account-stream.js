@@ -1,4 +1,5 @@
 const harmless = new Set(['LANG', 'LC_ALL', 'NO_COLOR', 'TERM']);
+const remote = 'CLAUDE_CODE_SESSIONS_OAUTH_TOKEN';   // serves Remote Control only, never messages
 const pins = new Set(['forceLoginMethod', 'forceLoginOrgUUID', 'forceLoginGatewayUrl', 'gatewayInternalNetworks',
   'inferenceIdpOidc', 'allowedAdminConsoleOrgUUIDs', 'apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport',
   'gcpAuthRefresh', 'proxyAuthHelper', 'customHeadersHelper', 'allowedProviders', 'inferenceProvider', 'inferenceGatewayOidc']);
@@ -24,7 +25,8 @@ function safeArgs(args, refused = () => {}) {
   return true;
 }
 
-function protect(proc, find, expected, report) {
+// `handed`: this account's own login was given at the start. Then the engine names it and tells no subscription.
+function protect(proc, find, expected, report, handed) {
   const input = proc.stdin;
   const write = input.write.bind(input), held = [];
   let finish;
@@ -52,8 +54,9 @@ function protect(proc, find, expected, report) {
       }
       if (stopped) return;
       const [info, verified] = await Promise.all([query.accountInfo(), expected()]);
-      if (!verified || info?.apiProvider !== 'firstParty' || typeof info.subscriptionType !== 'string' ||
-          !info.subscriptionType.trim() || info.apiKeySource || info.tokenSource) return stop();
+      const right = handed ? info?.tokenSource === 'CLAUDE_CODE_OAUTH_TOKEN'
+        : typeof info?.subscriptionType === 'string' && !!info.subscriptionType.trim() && !info.tokenSource;
+      if (!verified || info?.apiProvider !== 'firstParty' || !right || info.apiKeySource) return stop();
       if (!--checking && !stopped) {
         if (held.length) write(Buffer.concat(held.splice(0)));
         finish?.();
@@ -84,7 +87,7 @@ function protect(proc, find, expected, report) {
       if (message?.type === 'user' && checking) { held.push(raw); continue; }
       if (message?.type !== 'update_environment_variables') { parts.push(raw); continue; }
       const vars = message.variables || {};
-      const keys = Object.keys(vars).filter(k => harmless.has(k) && typeof vars[k] === 'string');
+      const keys = Object.keys(vars).filter(k => (harmless.has(k) || (handed && k === remote)) && typeof vars[k] === 'string');
       // A requested acknowledgement must come from the engine, even for an empty update.
       if (keys.length || message.request_id != null) parts.push(Buffer.from(JSON.stringify({ type: message.type, request_id: message.request_id,
         variables: Object.fromEntries(keys.map(k => [k, vars[k]])) }) + '\n'));

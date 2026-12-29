@@ -32,7 +32,7 @@ function stateOf({ on, broken, builtIn, local, near, needsKey, state, models, na
 
 const logoFor = require('./logos');
 
-module.exports = function tab({ accounts, builtIn, providers, records, keys, states, keyOf, known, keyInFile, check, build, show, chats, browse }) {
+module.exports = function tab({ accounts, logins, builtIn, providers, records, keys, states, keyOf, known, keyInFile, check, build, show, chats, browse }) {
   let rev = 0, last = '', held = null, line = Promise.resolve();   // held: a key that was typed for a provider still being added
 
   function row(id) {
@@ -43,7 +43,7 @@ module.exports = function tab({ accounts, builtIn, providers, records, keys, sta
       const at = states.get(id) || {};
       const word = !on ? 'Off' : ({ login: 'Not signed in', ready: 'Signed in', missing: 'Folder missing', checking: 'Checking' })[at.state] || 'Status unknown';
       return { id, name, provider: 'claude', own, on, models: [], chats: chats(id), word, tone: !on ? 'off' : at.state === 'ready' ? 'good' : 'step',
-        next: on && (at.detail || 'Sign in with Claude Code, then press Check now.'), checked: at.at || 0 };
+        next: on && (at.detail || 'Sign in, then press Check now.'), checked: at.at || 0, handed: !!logins.get(id) };
     }
     const local = Boolean(record.discovered) || (!own && !!p.list && !p.key), near = own && !record.folder && !service && !broken && isNear(record.url);
     const key = record.folder ? false : own ? !!keys.get(id, bound(record)) : !!p.key && !!keyOf(p), hidden = new Set(record.hidden);
@@ -86,6 +86,16 @@ module.exports = function tab({ accounts, builtIn, providers, records, keys, sta
     async login({ id }) {
       await accounts.login(id);
       return { text: 'Finish signing in, then press Check now.' };
+    },
+    async makeLogin({ id }) {
+      await accounts.login(id, true);
+      return { text: '' };
+    },
+    async handLogin({ id, key }) {
+      if (owned(id).provider !== 'claude') throw new Error('Only a further Claude account takes this.');
+      if (key) { try { await logins.set(id, key); } catch (e) { throw oops('handed', e.message); } } else keys.drop(id);
+      show();
+      return { text: key ? 'On from the next start of each chat.' : 'Off. The login is deleted.' };
     },
     async discover() {
       discoveries = await engines.look('chat', saved().map(a => a.replace(/\/models$/, '')), probe);

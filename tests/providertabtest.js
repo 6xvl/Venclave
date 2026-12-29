@@ -27,7 +27,9 @@ class Port { postMessage() {} close() {} }
 const session = (id, model) => [id, { sessionId: id, model, backend: { kind: 'local' }, lastActivityAt: Date.now() }];
 const sessions = new Map([session('a', 'claude-opus-5-6')]);
 const app = { sessions, sessionQuerySpawner: { spawnSessionQuery() {} }, availableCodeModelIds: ['claude-opus-5-6'], setAvailableCodeModels() {}, async applyModelByRestart() { return 'restarted'; }, sessionModelSettings: { async setModel() {}, childModel() {} }, sessionTitleSync: { async maybeTitleViaCli() {} } };
-const logs = [], opened = [], sent = [];
+const logs = [], opened = [], sent = [], made = [];
+const accountsOf = require('../plugins/Providers/claude-accounts'), realAccounts = accountsOf.accounts;
+accountsOf.accounts = (...all) => ({ ...realAccounts(...all), async login(id, make) { made.push([id, make]); } });
 
 (async () => {
   await new Promise(r => service.listen(0, '127.0.0.1', r));
@@ -38,7 +40,7 @@ const logs = [], opened = [], sent = [];
   const page = await edge(html, { width: 1000, height: 800, shots }), { ev, nap, click, key } = page;
   // The window of the app: what the plugins run in it goes to the page, and what it gives back is kept to look for keys.
   const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/x', on() {}, once() {}, removeListener() {}, executeJavaScript: async code => { const back = await ev(code); if (!code.includes('.poll()')) sent.push(code); return back; } };
-  const base = { app: { getPath: () => work, on() {}, removeListener() {} }, shell: { openExternal: u => opened.push(u), openPath() {} }, MessageChannelMain: class { port1 = new Port(); port2 = new Port(); } };
+  const base = { safeStorage: { isEncryptionAvailable: () => true, encryptString: t => Buffer.from(t).reverse(), decryptString: b => Buffer.from(b).reverse().toString() }, app: { getPath: () => work, on() {}, removeListener() {} }, shell: { openExternal: u => opened.push(u), openPath() {} }, MessageChannelMain: class { port1 = new Port(); port2 = new Port(); } };
   // The page's model menu, as the plugin hears it: `picks` answers the question it is waiting with.
   let picks = null;
   const chatPage = { ...wc, executeJavaScript: code => code === 'window.__VenclaveProviders?.next()' ? new Promise(r => { picks = r; }) : Promise.resolve(null) };
@@ -63,7 +65,20 @@ const logs = [], opened = [], sent = [];
     assert.match(await whole(), /Codex.*Not signed in/); assert.match(await whole(), /DeepSeekCosts money.*Key needed/); assert.match(await whole(), /Ollama.*Off/);
 
     await click(C('open claude')); await click(C('another')); await type('add name', 'Other Claude');
-    await click(C('send')); await says('Other Claude is added.'); await says('Sign in with Claude Code'); await says('Status unknown');
+    await click(C('send')); await says('Other Claude is added.'); await says('Sign in, then press Check now'); await says('Status unknown');
+    // A login to hand over: only what setup-token gives, kept encrypted, never shown again, gone with one click.
+    const LOGIN = 'sk-ant-oat01-' + 'fakeLogin_-'.repeat(6), file = path.join(data, 'ProviderKeys/claude-2.key');
+    await says('Keep its chats on my phone'); await ev(`document.querySelector('#venclave .v-list').scrollTop=0`); await tidy(); await both('claude-phone');
+    assert.equal(await ev(`!!document.querySelector('${C('handed')}')`), false, 'no field before it is asked for');
+    await click(C('handed make')); await until(() => made.length, 'the window opens'); await until(() => ev(`document.activeElement.getAttribute('data-control')==='handed'`), 'the field has the focus');
+    await says('can\u2019t check whose it is'); await tidy(); await both('claude-phone-paste');
+    await type('handed', 'sk-ant-api03-' + 'x'.repeat(40)); await key('Enter', 13); await says('It starts with sk-ant-oat'); assert(!fs.existsSync(file));
+    await type('handed', LOGIN); await click('#venclave h2'); await nap(300); assert(!fs.existsSync(file), 'leaving the field saves nothing');
+    await ev(`document.querySelector('${C('handed')}').value=''`); await click(C('handed save')); await until(() => ev(`!!document.querySelector('${C('handed make')}')`), 'an empty Save closes it'); assert(!fs.existsSync(file));
+    await click(C('handed make')); await until(() => made.length === 2, 'the window opens again');
+    await type('handed', LOGIN); await click(C('handed save')); await says('On from the next start of each chat.'); await tidy(); await both('claude-phone-on');
+    assert(!fs.readFileSync(file, 'utf8').includes('fakeLogin')); assert(!sent.some(s => s.includes('fakeLogin')), 'it never goes back to the page');
+    await click(C('handed delete')); await says('Off. The login is deleted.'); assert(!fs.existsSync(file));
     await click(C('remove')); await click(C('remove now')); await says('Other Claude is removed.');
     assert.deepEqual(fs.readdirSync(path.join(work, '.claude-2')), []);
     // Add a known one: only the key. A wrong one is said at the key, and typed again.

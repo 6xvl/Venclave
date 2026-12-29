@@ -45,5 +45,18 @@ const wait = () => new Promise(r => setTimeout(r, 60));
   early.stdin = new (require('stream').PassThrough)();
   protect(early, () => null, assert.fail, msg => notices.push(msg));
   early.stdin.write(line); early.emit('exit'); assert.equal(notices.length, 1);
+  // An own login handed over at the start: exactly that one, and a renewed login gets in only for Remote Control.
+  for (const [info, verified, fine] of [[{}, true, true], [{ tokenSource: undefined, subscriptionType: 'pro' }, true, false], [{ tokenSource: 'ANTHROPIC_AUTH_TOKEN' }, true, false], [{ apiKeySource: 'x' }, true, false], [{ apiProvider: 'bedrock' }, true, false], [{}, false, false]]) {
+    const child = new (require('events').EventEmitter)(); let killed = false, got = '';
+    child.stdin = new (require('stream').PassThrough)(); child.stdin.on('data', b => got += b); child.kill = () => killed = true;
+    protect(child, () => ({ accountInfo: async () => ({ apiProvider: 'firstParty', tokenSource: 'CLAUDE_CODE_OAUTH_TOKEN', ...info }) }), async () => verified, () => {}, true);
+    child.stdin.write(JSON.stringify({ type: 'update_environment_variables', variables: { CLAUDE_CODE_OAUTH_TOKEN: 'desktop', CLAUDE_CODE_SESSIONS_OAUTH_TOKEN: 'phone' } }) + '\n' + line);
+    await wait(); assert.equal(killed, !fine); assert.equal(got.includes(line), fine); assert(got.includes('phone') && !got.includes('desktop'));
+  }
+  const usual = new (require('events').EventEmitter)(); let seen = '';
+  usual.stdin = new (require('stream').PassThrough)(); usual.stdin.on('data', b => seen += b);
+  protect(usual, () => ({ accountInfo: async () => ({ apiProvider: 'firstParty', subscriptionType: 'pro' }) }), async () => true, () => {});
+  usual.stdin.write(JSON.stringify({ type: 'update_environment_variables', variables: { CLAUDE_CODE_SESSIONS_OAUTH_TOKEN: 'phone' } }) + '\n'); await wait();
+  assert.equal(seen, '', 'without an own login nothing of the desktop gets in');
   console.log('accountstreamtest ok');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -187,8 +187,9 @@ const plugin = definePlugin({
     const file = await ctx.venclave.setting('keys');
     if (over()) return;
     const builtIn = load(path.join(ctx.pluginDir, 'providers')), records = recordsIn(path.join(data, 'ProviderList'), id => Object.hasOwn(builtIn, id)), keys = keysIn(path.join(data, 'ProviderKeys'));
+    const logins = require('./handed').handed(keys, records, ctx.electron.safeStorage);
     const accounts = require('./claude-accounts').accounts(ctx.electron.app?.getPath?.('home') || require('os').homedir(), records,
-      file => [file || require('../_core/claude-code').claudeCode(ctx.electron.app.getPath('userData'))], id => !!known.providers()[id], text => ctx.venclave.notice({ type: 'problem', title: 'Claude account', text }));
+      file => [file || require('../_core/claude-code').claudeCode(ctx.electron.app.getPath('userData'))], id => !!known.providers()[id], text => ctx.venclave.notice({ type: 'problem', title: 'Claude account', text }), logins.get);
     turn.voices = voiceServices.create(data);
     turn.voiceLoop = voiceServices.loop;
     const providers = {};   // those that are on, as the router and the menu have them
@@ -382,7 +383,7 @@ const plugin = definePlugin({
       turn.timer = setTimeout(again, LOOK);
     };
     turn.tab = tab({
-      accounts, builtIn, providers, records, keys, states, keyOf, known,
+      accounts, logins, builtIn, providers, records, keys, states, keyOf, known,
       keyInFile: p => !!p.key && !p.own && !keys.get(idOf(p), binding(idOf(p), p.url)) && !!keyIn(file, p.key),
       check: checkOne, build, show: () => (turn.show || list)(),
       chats: id => chatsNow().filter(c => providerOf(c.model) === id).length,

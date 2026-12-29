@@ -28,6 +28,7 @@ var VenclaveProviders = (function () {
     #venclave .v-providers .v-line small{line-height:18px;margin-top:1px;max-width:56ch}
     #venclave .v-line>.v-hold{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px;width:310px;max-width:100%}
     #venclave .v-hold>div:first-child{display:flex;gap:8px;width:100%}
+    #venclave .v-hold:not(:has(input,select))>div{width:100%;justify-content:flex-end;text-align:right}
     #venclave .v-hold .v-small{height:32px}
     #venclave .v-providers .v-hold input,#venclave .v-providers .v-hold select{flex:1;min-width:0;width:100%;height:32px;padding:0 10px;border:0;border-radius:8px;background:var(--v-hover);color:inherit;font:inherit;font-size:13px}
     #venclave .v-providers .v-hold input[type=number]{flex:none;width:80px}
@@ -56,12 +57,12 @@ var VenclaveProviders = (function () {
   var marks = {};         // control -> { text, bad }, what came of it
   var fields = {};        // control -> { input, saved }: a redraw puts the same field back, with what is typed in it
   var discoveries, knownEngines, another;
-  var sure = false, find = '', kept = false, askFormat = false, focus = '';
+  var sure = false, handing = false, find = '', kept = false, askFormat = false, focus = '';
 
   function reset(to, which) {
     if (page === 'form') kit && kit.push({ type: 'provider', what: 'forget' });
     another = null; view++;
-    page = to || 'list'; id = which || ''; marks = {}; fields = {}; sure = false; find = ''; kept = false; askFormat = false;
+    page = to || 'list'; id = which || ''; marks = {}; fields = {}; sure = false; handing = false; find = ''; kept = false; askFormat = false;
   }
   function go(to, which, on) { reset(to, which); focus = on; kit.top(); kit.redraw(); }
   function send(what, control, more, value) {
@@ -371,6 +372,7 @@ var VenclaveProviders = (function () {
     var addAccount = button('Add another account', 'another', function () {
       reset('form', p.service); another = p; focus = 'add name'; kit.top(); kit.redraw();
     }, 'plus');
+    addAccount.style.marginTop = '12px';
     if (p.id === 'claude') {
       part(list, 'Claude', [button('All providers', 'back', function () { go('list', '', 'open claude'); }, 'back')]);
       list.appendChild(addAccount);
@@ -388,7 +390,7 @@ var VenclaveProviders = (function () {
       list.appendChild(state);
     }
     note(list, marks.top, 'top');
-    if (p.next && !atKey) { var tip = kit.el('div', 'v-tip', p.next); tip.setAttribute('data-tone', p.tone === 'bad' ? 'bad' : 'step'); if (p.tone === 'off') tip.style.background = 'var(--v-hover)'; list.appendChild(tip); }
+    if (p.next && !atKey && p.provider !== 'claude') { var tip = kit.el('div', 'v-tip', p.next); tip.setAttribute('data-tone', p.tone === 'bad' ? 'bad' : 'step'); if (p.tone === 'off') tip.style.background = 'var(--v-hover)'; list.appendChild(tip); }
     if (!p.on && !p.broken && p.chats) list.appendChild(kit.el('div', 'v-tip', chats(p.chats) + ' it. While it is off they can be read, but not go on.'));
 
     if (!p.broken) {
@@ -403,9 +405,23 @@ var VenclaveProviders = (function () {
         line(rows, 'API key', p.keyInFile && atKey ? 'The one now is from your key file. One you paste here is used instead.' : p.paid ? 'You pay ' + p.name + ' for what you use with it.' : 'Only if your server asks for one.', 'key', key);
       };
       if (atKey) keyRow();
+      if (p.provider === 'claude' && p.on) line(rows, 'Account', p.next, 'login', [button(p.tone === 'good' ? 'Sign in again' : 'Sign in', 'login', function () { send('login', 'top', { id: p.id }); })]);
       if (p.own) line(rows, 'Name', p.provider === 'claude' ? 'In the model menu.' : 'You can also write ' + p.call + ' at the start of a message, and only it reads that.', 'name', [field('name', p.name, { maxLength: 40 }, function (v) { set('name', 'name', v); })]);
       if (p.url) line(rows, 'Address', 'With a new address the saved key is deleted, so it can\u2019t get there.', 'url', [field('url', p.url, {}, function (v) { set('url', 'url', v); })]);
       if (!atKey) keyRow();
+      if (p.provider === 'claude' && p.on) {
+        var steps = handing && !p.handed, hand = function () {
+          var login = fields.handed.input.value;
+          fields.handed.input.value = '';
+          if (login.trim()) send('handLogin', 'handed', { id: p.id, key: login }); else { handing = false; focus = 'handed make'; delete marks.handed; kit.redraw(); }
+        };
+        line(rows, 'Keep its chats on my phone', steps ? 'Sign in to ' + p.name + ' in the window that opened, and paste the long line it shows. It pays for these chats, and Venclave can\u2019t check whose it is.'
+          : p.handed ? 'They show under the account this app is signed in to.' : 'They show under the account this app is signed in to. Venclave keeps a login for ' + p.name + ', encrypted on this PC.', 'handed',
+        steps ? [keyField('handed', { placeholder: 'Paste the long line' }), button('Save', 'handed save', hand)]
+          : [p.handed ? button('Turn off', 'handed delete', function () { handing = false; focus = 'handed make'; send('handLogin', 'handed', { id: p.id, key: '' }); })
+            : button('Set up', 'handed make', function () { handing = true; focus = 'handed'; send('makeLogin', 'handed', { id: p.id }); })]);
+        if (steps) fields.handed.enter = hand;
+      }
       if (p.format) line(rows, 'How it talks', '', 'format', [choice('format', p.format, FORMATS, function (v) { set('format', 'format', v); })]);
       var shown = p.models.filter(function (m) { return m.on; });
       if (p.own && !p.login && shown.length) {
@@ -416,10 +432,7 @@ var VenclaveProviders = (function () {
       }
       if (rows.children.length) list.appendChild(rows);
       if (p.login) list.appendChild(kit.el('p', 'v-tip', p.login));
-      if (p.provider === 'claude') {
-        if (p.on) list.appendChild(button('Sign in with Claude Code', 'login', function () { send('login', 'top', { id: p.id }); }));
-        list.appendChild(kit.el('p', 'v-tip', 'Limits unknown. Only chats where the account can be checked can start.'));
-      } else if (p.on || p.models.length) drawModels(list, p);
+      if (p.provider !== 'claude' && (p.on || p.models.length)) drawModels(list, p);
       list.appendChild(addAccount);
     }
 
