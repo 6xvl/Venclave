@@ -2,7 +2,7 @@
 var SURFACES = ['ccd', 'cc', 'code'], KEY = 'current_account', MOST = 3;
 var ROOM = 25;   // with more models Claude shows one long list with a search field instead of its menu
 var wanted = '';   // the one that must have room, because it is being picked
-var writing = false, client = null, leave = [], timer = null, menu = null, box = null, own = new WeakMap(), list = [];   // own: what Claude had, by what it has now
+var writing = false, client = null, leave = [], timer = null, menu = null, box = null, own = new WeakMap(), list = [], nativeModels = null;   // own: what Claude had, by what it has now
 
 function findClient() {
   var isRoot = function (k) { return k.indexOf('__reactContainer$') === 0; };
@@ -59,6 +59,12 @@ function changed(data, add) {
   own.set(next, data);
   var shown = next.model_selector_config.find(function (s) { return s.id === 'ccd'; });
   if (shown) list = shown.models;
+  var native = data.model_selector_config.find(function (s) { return s.id === 'ccd'; });
+  if (native) {
+    var offered = native.models.filter(function (m) { return !m.venProvider && !m.disabled && m.section !== 'deprecated'; });
+    var main = offered.find(function (m) { return m.section === 'main'; }) || offered[0];
+    nativeModels = main ? { model: main.id, models: offered.map(function (m) { return m.id; }) } : null;
+  }
   return next;
 }
 
@@ -109,6 +115,7 @@ var faces = document.createElement('style');   // for Themes, which shows who an
 faces.textContent = SENDERS.map(function (s) { return '[data-epitaxy-entry^="msg_ven_' + s.id + '_"]{--ven-who:' + JSON.stringify(s.name) + (s.logo ? ';--ven-logo:url("' + s.logo + '");--ven-logo-dark:url("' + s.logo.replace(/%23fff/g, '%23000') + '");--ven-mark:""' : ';--ven-logo:linear-gradient(#0000,#0000);--ven-logo-dark:var(--ven-logo);--ven-mark:' + JSON.stringify(s.name.charAt(0))) + '}'; }).join('\n');
 document.head.appendChild(faces);
 window.__VenclaveProviders = {
+  nativeModels: function () { return nativeModels; },
   next: function () { return new Promise(function (r) { waiting = r; hand(); }); },
   load: function (id, chat) { if (open && open.id === id) open.then(open.chat = chat); },
   room: function (model, room) { rooms[model] = room; if (open) open.then(open.chat); },

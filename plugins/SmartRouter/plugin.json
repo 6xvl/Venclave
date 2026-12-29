@@ -2,10 +2,143 @@
   "description": "Gives Opus on-demand usage and helper recommendations in Providers chats.",
   "defaultEnabled": false,
   "settings": {
-    "claude": { "type": "number", "label": "Claude helper share", "default": 20, "min": 0, "max": 100, "step": 1 },
-    "codex": { "type": "number", "label": "Codex share", "default": 80, "min": 0, "max": 100, "step": 1 },
-    "local": { "type": "number", "label": "Qwen share", "default": 40, "min": 0, "max": 100, "step": 1 },
-    "deepseek": { "type": "number", "label": "DeepSeek share (paid; 0 disables recommendations)", "default": 0, "min": 0, "max": 100, "step": 1 },
-    "orchestrate": { "type": "number", "label": "Claude orchestrates at usage (%)", "default": 80, "min": 0, "max": 100, "step": 1 }
+    "claude": {
+      "type": "number",
+      "label": "Claude helper share",
+      "default": 20,
+      "min": 0,
+      "max": 100,
+      "step": 1
+    },
+    "codex": {
+      "type": "number",
+      "label": "Codex share",
+      "default": 80,
+      "min": 0,
+      "max": 100,
+      "step": 1
+    },
+    "local": {
+      "type": "number",
+      "label": "Qwen share",
+      "default": 40,
+      "min": 0,
+      "max": 100,
+      "step": 1
+    },
+    "deepseek": {
+      "type": "number",
+      "label": "DeepSeek share (paid; 0 disables recommendations)",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "step": 1
+    },
+    "orchestrate": {
+      "type": "number",
+      "label": "Claude orchestrates at usage (%)",
+      "default": 80,
+      "min": 0,
+      "max": 100,
+      "step": 1
+    },
+    "ui": {
+      "type": "choice",
+      "label": "Preference: UI",
+      "options": [
+        "None",
+        "Claude — a little",
+        "Claude — clearly",
+        "Claude — always",
+        "Codex — a little",
+        "Codex — clearly",
+        "Codex — always"
+      ],
+      "default": "Claude — clearly"
+    },
+    "code": {
+      "type": "choice",
+      "label": "Preference: code",
+      "options": [
+        "None",
+        "Claude — a little",
+        "Claude — clearly",
+        "Claude — always",
+        "Codex — a little",
+        "Codex — clearly",
+        "Codex — always"
+      ],
+      "default": "None"
+    },
+    "debug": {
+      "type": "choice",
+      "label": "Preference: debug",
+      "options": [
+        "None",
+        "Claude — a little",
+        "Claude — clearly",
+        "Claude — always",
+        "Codex — a little",
+        "Codex — clearly",
+        "Codex — always"
+      ],
+      "default": "None"
+    },
+    "review": {
+      "type": "choice",
+      "label": "Preference: review",
+      "options": [
+        "None",
+        "Claude — a little",
+        "Claude — clearly",
+        "Claude — always",
+        "Codex — a little",
+        "Codex — clearly",
+        "Codex — always"
+      ],
+      "default": "None"
+    },
+    "research": {
+      "type": "choice",
+      "label": "Preference: research",
+      "options": [
+        "None",
+        "Claude — a little",
+        "Claude — clearly",
+        "Claude — always",
+        "Codex — a little",
+        "Codex — clearly",
+        "Codex — always"
+      ],
+      "default": "None"
+    },
+    "writing": {
+      "type": "choice",
+      "label": "Preference: writing",
+      "options": [
+        "None",
+        "Claude — a little",
+        "Claude — clearly",
+        "Claude — always",
+        "Codex — a little",
+        "Codex — clearly",
+        "Codex — always"
+      ],
+      "default": "None"
+    },
+    "plan": {
+      "type": "choice",
+      "label": "Preference: plan",
+      "options": [
+        "None",
+        "Claude — a little",
+        "Claude — clearly",
+        "Claude — always",
+        "Codex — a little",
+        "Codex — clearly",
+        "Codex — always"
+      ],
+      "default": "Claude — a little"
+    }
   }
 }

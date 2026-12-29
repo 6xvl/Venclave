@@ -85,7 +85,8 @@ function codexLimits(result) {
   }
   const scoped = Object.entries(result?.rateLimitsByLimitId ?? {}).filter(([key]) => /^gpt-[a-z0-9.-]+$/.test(key));
   const modelUsed = Object.fromEntries(scoped.map(([key, value]) => [key, blockedLimits(value) ? 100 : Math.max(0, ...codexWindows(value).map(w => w.used))]));
-  return { windows, modelUsed };
+  const modelWindows = Object.fromEntries(scoped.map(([key, value]) => [key, blockedLimits(value) ? windowOf('model blocked', 100, null) : codexWindows(value)]));
+  return { windows, modelUsed, modelWindows };
 }
 
 async function loaded(provider, signal, get = fetch) {
