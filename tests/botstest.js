@@ -190,9 +190,9 @@ async function test(root) {
     assert.equal(await ask({ do: 'list' }), 'No bots yet.');
     assert.match(await ask({ do: 'add', name: 'Scout', projects: ['team/demo'], minutes: 5 }), /^Added Scout/);
     assert.match(await ask({ do: 'change', bot: 'SCOUT', name: 'Watcher' }), /^Watcher \(scout\)/);
-    assert.match(await ask({ do: 'off', bot: 'scout' }), /: off,/);
+    assert.match(await ask({ do: 'off', bot: 'scout' }), /: off\./);
     assert.equal(timers.size, 0);
-    assert.match(await ask({ do: 'on', bot: 'WATCHER' }), /: waiting,/);
+    assert.match(await ask({ do: 'on', bot: 'WATCHER' }), /: waiting\./);
     assert.match(await ask({ do: 'remove', bot: 'Watcher' }), /on the Bots page/);
     assert.match(await ask({ do: 'show' }), /choose Bots/);
     assert.equal(logs, 0);

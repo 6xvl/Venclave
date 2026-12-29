@@ -177,7 +177,7 @@ const VenclaveBots = (() => {
     const selected = b.may || (choosing?.id === b.id && choosing.may) || '';
     may.setAttribute('aria-label', 'May');
     place.setAttribute('aria-label', 'Works in');
-    for (const [value, label] of [['', 'only read'], ['default', 'ask me each time'], ['acceptEdits', 'edit files, ask for the rest'], ['auto', 'decide itself'], ['bypassPermissions', 'everything']]) {
+    for (const [value, label] of [['', 'only read'], ['default', 'ask me each time'], ['acceptEdits', 'edit files, ask for the rest'], ['auto', 'work alone, nothing risky'], ['bypassPermissions', 'everything, unchecked']]) {
       may.append(new Option(label, value, false, value === selected));
     }
     const places = new Set(status.places || []);

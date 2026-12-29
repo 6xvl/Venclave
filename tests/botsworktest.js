@@ -778,8 +778,8 @@ async function act(root) {
   for (const mode of [undefined, 'plan', 'dontAsk', 'default', 'acceptEdits']) assert.doesNotMatch(await call({ ...add, mode: 'auto' }, mode), /Added/);
   const { may: _, ...plain } = add;
   for (const mode of [undefined, 'plan', 'dontAsk']) assert.doesNotMatch(await call(plain, mode), /Added/);
-  for (const mode of ['bypassPermissions', 'acceptEdits']) {
-    assert.match(await call({ ...plain, name: mode }, mode), new RegExp(`May: ${mode},`), 'the mode of the chat that gives the folder');
+  for (const [mode, may] of [['bypassPermissions', 'auto'], ['auto', 'auto'], ['acceptEdits', 'acceptEdits']]) {
+    assert.match(await call({ ...plain, name: mode }, mode), new RegExp(`May: ${may},`), 'auto at most, unless told otherwise');
     api.remove(mode.toLowerCase());
   }
   const reader = await call({ ...plain, name: 'Reader', place: undefined }, 'auto');

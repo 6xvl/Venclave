@@ -202,7 +202,7 @@ async function work({ app, waiting = () => {}, signal, outside, dossier, handove
       const chat = app.sessions.get(id);
       if (!chat || chat !== original || chat.isArchived) return { trouble: 'The bot chat is gone.' };
       if (chat.backend?.kind !== 'local' || chat.cwd !== cwd) return { trouble: 'The bot chat left its own folder.' };
-      if (chat.permissionMode !== mode) return { trouble: acting ? 'The bot chat changed permission mode.' : 'The bot chat is not in DontAsk mode.' };
+      if (chat.permissionMode !== mode) return { trouble: acting ? 'The bot chat is not in the mode you chose. Not every model has auto mode.' : 'The bot chat is not in DontAsk mode.' };
       if (acting && !sameFolder()) return { trouble: 'The bot work folder is unsafe.' };
       if (!acting && !rules.matches()) return { trouble: 'The bot folder settings or hook are missing or changed.' };
       return { chat };

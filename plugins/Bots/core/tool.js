@@ -31,8 +31,9 @@ async function tool(api, onShow, input, timers = globalThis, mode) {
     }
     const denied = 'This permission mode does not allow that.';
     if (action === 'add' && rank(may) > rank(mode)) return denied;
-    // A bot that gets a folder to work in works as freely as the chat that gives it, unless told otherwise.
-    const own = () => { if (place && may === undefined) fields.may = mode; return !place || may !== undefined || rank(mode) >= 0; };
+    // A bot works alone. In auto mode Claude checks what it does, refuses what could hurt and rarely has to ask;
+    // only who says bypassPermissions gets a bot without those checks.
+    const own = () => { if (place && may === undefined) fields.may = mode === 'bypassPermissions' ? 'auto' : mode; return !place || may !== undefined || rank(mode) >= 0; };
     if (action === 'add' && !own()) return denied;
     if (action === 'add') return `Added ${summary(api.add(fields, trusted))}`;
     const key = typeof bot === 'string' ? bot.trim().toLowerCase() : '';
