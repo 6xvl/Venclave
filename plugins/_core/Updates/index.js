@@ -14,6 +14,7 @@ const plugins = require('./plugins');
 const release = require('./release');
 const lock = require('./lock');
 const ask = require('./ask');
+const renew = require('./renew');
 const { run } = require('../updating');
 const { manager } = require('../chats');
 
@@ -170,6 +171,20 @@ module.exports = definePlugin({
   update() { return begin(needed(), 'update'); },
   // Not now: asked again when Claude is started the next time.
   later() { const st = needed(), what = st.offer ? st.offer.version : newerOf(st); if (what) run().later = what; if (run().done) run().done.seen = true; st.failed = ''; changed(); },
+  // The rest of an update, without a restart. Not waited for: this plugin is stopped on the way.
+  finish() {
+    const st = needed(), r = run();
+    if (r.renewing || !swap.unfinished(st.root)) return;
+    r.renewing = true;
+    // Afterwards this file has been read anew: `told` is the one that runs then.
+    const end = failed => { r.renewing = false; globalThis.__claudePlugins.entries.get('Updates')?.module.told(failed); };
+    st.work.then(() => renew(st.root)).then(() => {
+      if (r.done) r.done = { ...r.done, restart: false, alone: true, seen: false };
+      st.log('the new version runs, without a restart');
+      end('');
+    }).catch(e => { r.done = null; st.log('finish: ' + e.message); end(e.message); });   // it is offered again
+  },
+  told(failed) { if (active) Object.assign(active, { failed, unfinished: swap.unfinished(active.root) }); changed(); },
   page() { const { latest } = needed().state; return latest && github.page(latest.tag); },
   // The user turns a new plugin on: only now it comes to the others. The host starts it.
   async accept(name) {

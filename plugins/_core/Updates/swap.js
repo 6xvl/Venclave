@@ -44,7 +44,8 @@ function* back(job, steps) {
   for (const step of steps) {
     yield;
     const at = paths(job, step);
-    if (step.put && !fs.existsSync(at.next) && fs.existsSync(at.to) && (!step.had || fs.existsSync(at.old))) move(at.to, at.next);
+    // The host is only ever written over, so there is one at every moment.
+    if (step.put && step.to !== HOST && !fs.existsSync(at.next) && fs.existsSync(at.to) && (!step.had || fs.existsSync(at.old))) move(at.to, at.next);
     if (!fs.existsSync(at.old)) continue;
     away(step, at);
     move(at.old, at.to);
@@ -67,17 +68,31 @@ function rescue(fs, path, root, backup, steps) {
 function guard({ root, backup }, steps) {
   const job = shapes.check('journal', { root, backup, steps: steps.filter(s => s.to !== HOST).concat(hostStep) }), { to, next, old } = paths(job, hostStep);
   for (const copy of [old, next]) if (!fs.existsSync(copy)) { fs.mkdirSync(path.dirname(copy), { recursive: true }); fs.copyFileSync(to, copy); }
+  standIn(job, 'finish');
+}
+// Before a swap is undone while Claude runs: cut off in the middle, the next start goes on undoing it.
+const guardBack = job => standIn(job, 'undo');
+
+function standIn(job, how) {
+  const { root, backup } = job, to = path.join(root, HOST);
   const text = `${MARK} This finishes it, then starts the real plugin-host.js.
 const carried = {\n${[...carried].map(([n, code]) => `  '${n}': function (module, require) {\n${code}\n  },\n`).join('')}};
 const load = name => { if (!carried[name]) return require(name); const module = { exports: {} }; carried[name](module, load); return module.exports; };
 const root = ${JSON.stringify(root)}, backup = ${JSON.stringify(backup)}, journal = ${JSON.stringify(JSON.stringify(job))};
 let host;
-try { host = load('./swap').finish(root, journal); }
+try { host = load('./swap').${how}(root, journal); }
 catch (e) { host = (${rescue})(require('fs'), require('path'), root, backup, JSON.parse(journal).steps); }
 return new Function('require', '__venclaveRoot', host)(require, typeof __venclaveRoot === 'string' ? __venclaveRoot : '');\n`;
   const made = path.join(root, 'updates', 'plugin-host.js'), file = fs.openSync(made, 'w');
   try { fs.writeSync(file, text); fs.fsyncSync(file); } finally { fs.closeSync(file); }
   fs.renameSync(made, to);
+}
+
+// Takes the rest of it back, and returns the text of the old host.
+function undo(root, journal) {
+  const job = shapes.read('journal', journal);
+  for (const _ of back(job, job.steps));
+  return fs.readFileSync(path.join(root, HOST), 'utf8');
 }
 
 // Returns the text of the host to run, which is there whatever happens to the update.
@@ -95,4 +110,8 @@ function finish(root, journal) {
   throw new Error('Venclave: plugin-host.js is gone, run the installer again');
 }
 
-module.exports = { hostStep, forward, back, guard, finish, unfinished };
+// What the stand-in still has to do, and whether the new host is on the stage: before the swap, and again when it was taken back.
+const waiting = root => shapes.read('journal', JSON.parse(/^const root = .*, journal = (".*");$/m.exec(fs.readFileSync(path.join(root, HOST), 'utf8'))[1]));
+const hostWaits = root => fs.existsSync(staged(root, HOST));
+
+module.exports = { hostStep, forward, back, guard, finish, unfinished, waiting, hostWaits, guardBack, undo };

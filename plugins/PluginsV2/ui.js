@@ -14,6 +14,7 @@
   var themes = [];
   var fonts = [];
   var view = 'plugins';
+  var pages = window.__VenclavePages || (window.__VenclavePages = new Map());   // of other plugins: name to { title, draw(), opened() }
   var error = null;
   var loaded = false;
   var pending = Object.create(null);   // plugin name -> { text, enabled } until the app answers
@@ -39,6 +40,7 @@
     back: ['m15 18-6-6 6-6'],
     next: ['m9 18 6-6-6-6'],
     copy: ['M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z', 'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'],
+    house: ['M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8', 'M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
     plus: ['M5 12h14', 'M12 5v14'],
     sun: ['M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z', 'M12 2v2', 'M12 20v2', 'm4.93 4.93 1.41 1.41', 'm17.66 17.66 1.41 1.41', 'M2 12h2', 'M20 12h2', 'm6.34 17.66-1.41 1.41', 'm19.07 4.93-1.41 1.41'],
     moon: ['M20.99 12.49a9 9 0 1 1-9.48-9.48c.4-.02.62.46.4.8a6 6 0 0 0 8.28 8.28c.34-.21.82-.01.8.4z'],
@@ -351,6 +353,7 @@
   }
   function tell(what) { return function () { queue.push({ type: 'updates', what: what }); react('nod'); }; }
 
+  var CUTS = ' Finishing now cuts off answers from other providers, like Codex.';
   function drawUpdates() {
     var line = panel.updates, u = updates;
     line.hidden = !u || view !== 'plugins';
@@ -358,9 +361,10 @@
     var said = [], buttons = [];
     if (u.busy === 'update') said.push('Updating Venclave.');
     else if (u.done) {
-      said.push('Venclave ' + u.done.version + ' is installed.' + (u.done.restart ? ' Its own part works from the next start of Claude.' : ''));
+      said.push('Venclave ' + u.done.version + ' is installed.' + (u.done.restart ? ' It works from the next start of Claude.' + CUTS : ''));
+      if (u.done.restart) buttons.push(['Finish now', 'finish']);
       if (u.done.installer) buttons.push(['Open release page', 'page']);
-    } else if (u.unfinished) said.push('An update is waiting for the next start of Claude.');
+    } else if (u.unfinished) { said.push('An update is waiting for the next start of Claude.' + CUTS); buttons.push(['Finish now', 'finish']); }
     else if (u.offer) {
       said.push('Venclave ' + u.offer.version + ' is out.');
       if (u.offer.files) buttons.push(['Update', 'update']);
@@ -443,8 +447,10 @@
     panel.error.textContent = [error].concat(plugins.filter(function (p) { return p.core; }).map(function (p) { return p.warning || p.error; })).filter(Boolean).join(' ');
     drawUpdates();
     drawFacts();
+    if (panel.scene) recolour();
     var cards = withNew().filter(function (p) { return !p.core && p.name !== THEMES; });
     panel.count.textContent = loaded && view === 'plugins' ? cards.filter(function (p) { return p.enabled; }).length + ' of ' + cards.length + ' on' : '';
+    drawViews();
     panel.views.forEach(function (t) { t.setAttribute('aria-pressed', String(t.value === view)); });
     panel.tools.hidden = view !== 'plugins';
     list.classList.toggle('v-themes', view === 'themes');
@@ -463,6 +469,7 @@
     if (view === 'themes') drawThemes(list);
     else if (view === 'providers') drawProviders(list);
     else if (view === 'voice') VenclaveVoiceTab.fill(list, { el: el, icon: icon, draw: draw, push: function (cmd) { queue.push(cmd); react('nod'); } });
+    else if (pages.has(view)) { var own = el('div'); own.style.display = 'contents'; own.setAttribute('data-plugin', view + ' page'); own.appendChild(pages.get(view).draw()); list.appendChild(own); }
     else shown.forEach(function (p) { list.appendChild(card(p)); });
     if (view === 'plugins' && !shown.length) list.appendChild(el('div', 'v-empty', !loaded ? 'Loading plugins' : plugins.length ? 'No plugins match.' : 'No plugins found.'));
 
@@ -575,6 +582,17 @@
     return c && c.glow || getComputedStyle(panel.box).getPropertyValue('--cds-clay').trim() || '#d97757';
   }
 
+  // Another theme can be picked while the panel is open. Its colours reach the page a little after the answer.
+  function recolour() {
+    clearTimeout(panel.colours);
+    panel.colours = setTimeout(function () {
+      if (!panel || !panel.scene) return;
+      var now = paint();
+      if (now !== panel.paint) { panel.paint = now; panel.scene.again(); }
+    }, 300);
+  }
+  function paint() { var s = getComputedStyle(panel.box); return [glow(), s.getPropertyValue('--v-back'), s.getPropertyValue('--v-card')].join(); }
+
   function moving() { try { return localStorage.getItem(STILL) !== '1'; } catch (e) { return true; } }
   function showMoving() {
     var label = moving() ? 'Stop the background' : 'Move the background';
@@ -588,6 +606,33 @@
     panel.facts.textContent = '';
     now.forEach(function (f) { var d = el('div'); d.appendChild(el('dt', '', f[0])); d.appendChild(el('dd', '', f[1] || '')); panel.facts.appendChild(d); });
     panel.version.textContent = updates && updates.version ? updates.version.replace(/^v/, '') : '';
+  }
+
+  // Tabs come and go with the plugins they belong to.
+  function drawViews() {
+    var all = [['plugins', 'Plugins'], ['providers', 'Providers'], ['voice', 'Voice'], ['themes', 'Themes']];
+    pages.forEach(function (p, name) { all.push([name, p.title]); });
+    if (!all.some(function (t) { return t[0] === view; })) view = 'plugins';
+    var key = all.join();
+    if (panel.viewKey === key) return;
+    panel.viewKey = key;
+    panel.viewBox.textContent = '';
+    panel.views = all.map(function (t) {
+      var b = el('button', '', t[1]);
+      b.value = t[0];
+      b.addEventListener('click', function () { go(t[0]); });
+      panel.viewBox.appendChild(b);
+      return b;
+    });
+  }
+  function go(to) {
+    view = to;
+    panel.list.scrollTop = 0;
+    react('blink');
+    draw();
+    if (pages.has(view)) { if (pages.get(view).opened) pages.get(view).opened(); }
+    else if (view === 'voice') queue.push({ type: 'voice', what: 'list' });
+    else if (view !== 'plugins') queue.push({ type: 'refresh' });   // their files may have changed
   }
 
   function openPanel() {
@@ -623,20 +668,6 @@
     title.appendChild(el('div', 'v-sub', 'Plugins for the Claude desktop app'));
     head.appendChild(title);
     var views = el('div', 'v-views');
-    var viewButtons = [['plugins', 'Plugins'], ['providers', 'Providers'], ['voice', 'Voice'], ['themes', 'Themes']].map(function (t) {
-      var b = el('button', '', t[1]);
-      b.value = t[0];
-      b.addEventListener('click', function () {
-        view = t[0];
-        panel.list.scrollTop = 0;
-        react('blink');
-        draw();
-        if (view === 'voice') queue.push({ type: 'voice', what: 'list' });
-        else if (view !== 'plugins') queue.push({ type: 'refresh' });   // their files may have changed
-      });
-      views.appendChild(b);
-      return b;
-    });
     var bar = el('div', 'v-bar');
     bar.appendChild(views);
     bar.appendChild(count);
@@ -688,7 +719,7 @@
     overlay.addEventListener('mousedown', function (e) { if (e.target === overlay) closePanel(); });
     document.body.appendChild(overlay);
 
-    panel = { overlay: overlay, list: list, error: err, count: count, tabs: tabButtons, views: viewButtons, tools: tools, updates: news, heard: heard, lost: null, mark: mark, mood: 'rest', box: box, facts: facts, version: version, wind: wind, scene: null };
+    panel = { overlay: overlay, list: list, error: err, count: count, tabs: tabButtons, views: [], viewBox: views, viewKey: '', tools: tools, updates: news, heard: heard, lost: null, mark: mark, mood: 'rest', box: box, facts: facts, version: version, wind: wind, scene: null };
     showMoving();
     draw();
     queue.push({ type: 'refresh' });
@@ -699,7 +730,9 @@
     // The graphics card is still painting the panel for the first time. Asking it for more before that is done stops the page.
     var mine = panel;
     if (typeof VenclaveScene !== 'undefined') setTimeout(function () {
-      if (panel === mine) panel.scene = VenclaveScene.start(box, { top: above, foot: facts, body: below }, { glow: glow, moving: moving, live: function (on) { box.classList.toggle('v-live', on); } });
+      if (panel !== mine) return;
+      panel.paint = paint();
+      panel.scene = VenclaveScene.start(box, { top: above, foot: facts, body: below }, { glow: glow, moving: moving, live: function (on) { box.classList.toggle('v-live', on); } });
     }, 200);
   }
 
@@ -770,17 +803,16 @@
 
   window.__ClaudePluginsV2 = {
     ensure: ensure,
-    open: openPanel,
-    openVoice: function () {
-      openPanel();
-      document.querySelector('#venclave .v-views button[value="voice"]')?.click();
-    },
+    open: function (at) { openPanel(); if (pages.has(at)) go(at); },
+    openVoice: function () { openPanel(); go('voice'); },
     voice: function (state, answer) { VenclaveVoiceTab.take(state, answer); if (panel && view === 'voice') draw(); },
     render: render,
     updates: function (now) {
       updates = now;
       if (panel) { draw(); queue.push({ type: 'refresh' }); }   // a plugin may have gone, or have new files
     },
+    close: closePanel,
+    page: function (name) { if (panel && (view === name || !panel.viewKey || panel.viewKey.indexOf(name) < 0 || !pages.has(name))) draw(); },
     providers: function (now, answer) { VenclaveProviders.take(now, answer); if (panel && view === 'providers') draw(); },
     poll: function () { return queue.length ? queue.shift() : null; },
     uninstall: function () {

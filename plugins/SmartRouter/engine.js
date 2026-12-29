@@ -1,10 +1,5 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { engines, starters } = require('../_core/engines');
-
-function attach(electron, modules, folder) {
-  return engines(starters(electron, modules), () => null, null, folder);
-}
 
 function inventory(home) {
   try {
@@ -31,4 +26,4 @@ async function nativeCatalog(electron) {
   finally { clearTimeout(timer); }
 }
 
-module.exports = { attach, inventory, nativeCatalog };
+module.exports = { inventory, nativeCatalog };

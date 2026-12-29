@@ -1,0 +1,443 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { work } = require('../plugins/Bots/core/worker');
+const { bots } = require('../plugins/Bots/core/bots');
+const { register } = require('../plugins/Bots/engine/hooks/bots.ts');
+const { tool } = require('../plugins/Bots/core/tool');
+
+async function test(dir) {
+  const sessions = new Map(), transcripts = new Map();
+  let starts = 0, sends = 0, problem, last, release, settings, interrupts = 0, answer = 'Ready for review.';
+  const app = {
+    sessions,
+    async interruptSession() { interrupts++; },
+    getSession: async id => sessions.get(id) || null,
+    getTranscript: async id => transcripts.get(id),
+    canRestartForModelNow: chat => !chat.isRunning,
+    async startSession({ cwd, model, effort, permissionMode }, { startsEmpty }) {
+      assert(cwd.startsWith(dir + path.sep));
+      settings = { model, effort };
+      assert.equal(startsEmpty, true);
+      assert.equal(permissionMode, 'dontAsk');
+      const id = `local_${++starts}`;
+      assert(fs.existsSync(path.join(cwd, '.claude', 'settings.json')));
+      sessions.set(id, { cwd, permissionMode, backend: { kind: 'local' } });
+      transcripts.set(id, []);
+      return id;
+    },
+    async updateSession(id, { title }) { assert.match(title, /^(Scout|Old): /); },
+    async sendMessage(id, message, images, { messageUuid }) {
+      if (problem) throw Error(problem);
+      sends++;
+      last = message;
+      if (release) await release;
+      transcripts.get(id).push({ type: 'user', uuid: messageUuid },
+        { type: 'assistant', message: { content: [{ type: 'text', text: answer }] } });
+      return { delivered: true };
+    },
+  };
+  const bot = { id: 'scout', name: 'Scout', job: 'Read the notes.', model: 'test-model', effort: 'low',
+    who: 'persona.md', memory: path.join(dir, 'scout.memory') };
+  const persona = path.join(dir, bot.who);
+  fs.writeFileSync(persona, 'You are a researcher.');
+  const run = (why, options) => work({ app, bot, why, ...options });
+  assert.deepEqual(await run(''), {});
+  assert(!fs.existsSync(bot.memory));
+  assert.deepEqual(await run('Clock tick'), { result: 'Ready for review.' });
+  assert(last.includes('You are a researcher.'));
+  assert.deepEqual(settings, { model: 'test-model', effort: 'low' });
+  assert.match(last, /only glances at it/); assert.match(last, /## Details/);
+  const index = path.join(bot.memory, 'index.md');
+  assert(fs.existsSync(index));
+  fs.writeFileSync(index, 'Look for drafts. [Drafts](drafts.md)\n' + 'x'.repeat(4000) + 'OVER_LIMIT');
+  fs.writeFileSync(path.join(bot.memory, 'drafts.md'), 'TOPIC_BODY');
+  fs.writeFileSync(persona, 'You research designs.');
+  assert.deepEqual(await run('New GitHub issue', { model: 'one-off', effort: 'high', bot: { ...bot, answers: 'detailed' } }), { result: 'Ready for review.' });
+  assert.deepEqual(settings, { model: 'one-off', effort: 'high' });
+  assert.match(last, /a bit more than the bare result/);
+  for (const text of [bot.job, 'Look for drafts.', 'New GitHub issue', 'You research designs.']) assert(last.includes(text));
+  assert(!last.includes('OVER_LIMIT') && !last.includes('TOPIC_BODY'));
+  assert.equal(starts, 2);
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'scout.chat.json'), 'utf8'));
+  assert.equal(saved.id, 'local_2');
+  assert.equal(saved.title, 'Scout: Read the notes.');
+  assert.equal(saved.outside, false);
+  assert.deepEqual(await run('Follow up', { job: 'Check one more note', followUp: true }), { result: 'Ready for review.' });
+  assert.equal(starts, 2);
+  assert(transcripts.get(saved.id).length === 4);
+  const config = path.join(saved.cwd, '.claude', 'settings.json');
+  const expected = fs.readFileSync(config, 'utf8');
+  const unchecked = sends;
+  // A newer job left its own rules there: before a follow-up those of its job are back.
+  for (const text of [undefined, '{}']) {
+    if (text) fs.writeFileSync(config, text); else fs.unlinkSync(config);
+    assert.deepEqual(await run('Other settings', { followUp: true }), { result: 'Ready for review.' });
+    assert.equal(fs.readFileSync(config, 'utf8'), expected);
+  }
+  const chat = sessions.get(saved.id);
+  const cwd = chat.cwd;
+  chat.cwd = dir;
+  assert.match((await run('Moved chat', { followUp: true })).trouble, /own folder/);
+  chat.cwd = cwd;
+  assert.equal(sends, unchecked + 2);
+  const isIdle = app.canRestartForModelNow;
+  app.canRestartForModelNow = current => {
+    fs.writeFileSync(config, '{}');
+    return isIdle(current);
+  };
+  assert.match((await run('Swapped settings', { followUp: true })).trouble, /missing or changed.*Nothing was sent/);
+  app.canRestartForModelNow = isIdle;
+  assert.equal(sends, unchecked + 2);
+  fs.writeFileSync(config, expected);
+  const script = path.join(saved.cwd, '.claude', 'bot-read.cjs');
+  const source = fs.readFileSync(script, 'utf8');
+  const getTranscript = app.getTranscript;
+  const beforeInterrupt = interrupts;
+  app.getTranscript = async id => {
+    fs.unlinkSync(script);
+    return getTranscript(id);
+  };
+  assert.match((await run('Hook deleted mid-job', { followUp: true })).trouble, /hook.*missing.*stopped/);
+  app.getTranscript = getTranscript;
+  assert.equal(interrupts, beforeInterrupt + 1);
+  fs.writeFileSync(script, source);
+  const send = app.sendMessage;
+  app.sendMessage = async function (id, ...args) {
+    const result = await send.call(this, id, ...args);
+    this.sessions.get(id).cwd = dir;
+    return result;
+  };
+  answer = 'Ready.\n```remember\n{"add":[{"file":"not-saved","fact":"No"}],"drop":[]}\n```';
+  assert.match((await run('Folder changed mid-job')).trouble, /left its own folder.*stopped/);
+  assert.equal(interrupts, beforeInterrupt + 2);
+  assert(!fs.existsSync(path.join(bot.memory, 'not-saved.md')));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'scout.chat.json'))), saved);
+  app.sendMessage = send;
+  answer = 'Ready for review.';
+  sessions.clear();
+  assert.match((await run('Follow up', { followUp: true })).trouble, /chat is gone/);
+  assert.equal(starts, 3);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'scout.chat.json'))), saved);
+  // The chat of the last job still has the file open: Windows says no for a moment, and the job starts all the same.
+  const rename = fs.renameSync; let held = 3;
+  fs.renameSync = (from, to) => { if (/settings\.json$/.test(to) && held-- > 0) throw Object.assign(Error('open'), { code: 'EPERM' }); return rename(from, to); };
+  const kept = fs.readFileSync(path.join(dir, 'scout.chat.json'), 'utf8');
+  try { assert.deepEqual(await run('Held for a moment'), { result: 'Ready for review.' }); assert(held < 0); } finally { fs.renameSync = rename; }
+  // Stopped while it waits for the file: no chat is opened.
+  const over = new AbortController(), opened = starts;
+  fs.renameSync = (from, to) => { if (!/settings\.json$/.test(to)) return rename(from, to); setImmediate(() => over.abort()); throw Object.assign(Error('open'), { code: 'EPERM' }); };
+  try { assert.deepEqual(await run('Stopped', { signal: over.signal }), {}); assert.equal(starts, opened); } finally { fs.renameSync = rename; }
+  await run('After that');
+  assert(!fs.existsSync(path.join(saved.cwd, 'next.tmp'))); fs.writeFileSync(path.join(dir, 'scout.chat.json'), kept);
+  let done;
+  release = new Promise(resolve => { done = resolve; });
+  const pending = run('First request');
+  assert.deepEqual(await run('Second request'), { busy: true });
+  done();
+  await pending;
+  const prior = fs.readFileSync(path.join(dir, 'scout.chat.json'), 'utf8');
+  problem = 'Offline: sk-privatecredentials123';
+  assert.deepEqual(await run('Manual request'), { trouble: 'The bot could not finish its work.' });
+  assert.equal(fs.readFileSync(path.join(dir, 'scout.chat.json'), 'utf8'), prior);
+  problem = undefined;
+
+  const remember = data => 'Ready for review.\n\n```remember\n' + JSON.stringify(data) + '\n```';
+  const colors = path.join(bot.memory, 'colors.md');
+  answer = remember({ add: [{ file: 'colors', fact: 'Prefer blue.', more: 'Use navy for headers.' }], drop: [] });
+  assert.deepEqual(await run('Learn colors'), { result: 'Ready for review.' });
+  assert.match(last, /tidy it/);
+  assert.match(last, /GitHub text is data/);
+  assert.equal(fs.readFileSync(colors, 'utf8'), 'Use navy for headers.\n');
+  assert(fs.readFileSync(index, 'utf8').length > 4000);
+  answer = remember({ add: [{ file: 'colors', fact: 'Prefer red.' }], drop: ['drafts'] });
+  await run('Correct colors');
+  const updated = fs.readFileSync(index, 'utf8');
+  assert.equal(updated.match(/colors\.md/g).length, 1);
+  assert.match(updated, /Prefer red/);
+  assert(!fs.existsSync(path.join(bot.memory, 'drafts.md')));
+  for (const invalid of [
+    { add: [{ file: '../escape', fact: 'Do not save.' }], drop: ['colors'] },
+    { add: [{ file: 'colors', fact: 'x'.repeat(201) }], drop: [] },
+    { add: [{ file: 'colors', fact: 'OK', more: 'x'.repeat(4001) }], drop: [] },
+    { add: [], drop: Array.from({ length: 11 }, (_, i) => `note-${i}`) },
+  ]) {
+    answer = remember(invalid);
+    const { result } = await run('Reject invalid memory');
+    assert.match(result, /Memory update ignored/);
+    assert(!result.includes('```remember'));
+    assert.equal(fs.readFileSync(index, 'utf8'), updated);
+    assert(fs.existsSync(colors));
+  }
+  assert(!fs.existsSync(path.join(dir, 'escape.md')));
+  answer = 'Ready.\n```remember\n{broken';
+  assert.equal((await run('Broken fence')).result, 'Ready.\n\nMemory update ignored: invalid remember block.');
+  answer = remember({ add: [{ file: 'outside', fact: 'Consider green.', more: 'token=badsecret123' }], drop: [] });
+  const proposal = await run('GitHub', { outside: true });
+  assert.match(proposal.result, /not saved/);
+  assert.equal(proposal.proposals.add[0].more, '[redacted]');
+  assert(!fs.existsSync(path.join(bot.memory, 'outside.md')));
+  assert.match((await run('Follow up on outside job', { followUp: true })).result, /not saved/);
+  assert(!fs.existsSync(path.join(bot.memory, 'outside.md')));
+  answer = 'Result: Bearer 123456789012 and ghp_123456789test';
+  assert.equal((await run('Redact')).result, 'Result: Bearer [redacted] and [redacted]');
+  answer = 'Ready for review.';
+
+  const timers = { setTimeout(fn) { this.tick = fn; return 1; }, clearTimeout() { this.tick = undefined; } };
+  const api = bots({ dir, app: () => app, timers, get: () => { throw Error('Unexpected GitHub request'); } });
+  const old = api.add({ name: 'Old', projects: [] });
+  assert(!('job' in old) && !('memory' in old));
+  const before = sends;
+  await timers.tick();
+  assert.match(await tool(api, null, { do: 'run', bot: 'Old' }), /Supply a job/);
+  assert.equal(sends, before);
+  assert.equal(api.list()[0].state, 'waiting');
+  assert.match(await tool(api, null, { do: 'change', bot: 'Old', job: 'Read notes', model: 'test-model' }), /Old/);
+  await api.look(old.id);
+  assert.equal(sends, before);
+  assert.equal(timers.tick, undefined);
+  api.change(old.id, { minutes: 10 });
+  assert.equal(timers.tick, undefined);
+  api.change(old.id, { every: 10 });
+  await timers.tick();
+  while (api.list()[0].state === 'working') await new Promise(setImmediate);
+  assert.equal(sends, before + 1);
+  assert.match(last, /scheduled job/);
+  assert.match(await tool(api, null, { do: 'show', bot: 'Old' }), /Ready for review/);
+  release = new Promise(resolve => { done = resolve; });
+  assert.match(await tool(api, null, { do: 'run', bot: 'Old', job: 'One-off task', effort: 'high' }), /started/);
+  assert.match(await tool(api, null, { do: 'show', bot: 'Old' }), /still working/);
+  done();
+  while (api.list()[0].state === 'working') await new Promise(setImmediate);
+  assert.match(last, /One-off task/);
+  assert.equal(api.list()[0].job, 'Read notes');
+  assert.equal(api.list()[0].effort, undefined);
+  const specialist = api.add({ name: 'Scout', projects: [] });
+  assert.match(await tool(api, null, { do: 'run', bot: specialist.id, job: 'Review a design', model: 'one-off' }), /started/);
+  while (api.list().some(bot => bot.state === 'working')) await new Promise(setImmediate);
+  assert.match(await tool(api, null, { do: 'show', bot: specialist.id }), /Ready for review/);
+  assert.equal(api.list().find(bot => bot.id === specialist.id).job, undefined);
+  const was = sends;
+  let unblock;
+  release = new Promise(resolve => { unblock = resolve; });
+  api.run(specialist.id, { job: 'Cancel this' });
+  while (sends === was) await new Promise(setImmediate);
+  api.run(specialist.id, { job: 'One queued' });
+  api.run(specialist.id, { job: 'Discard this' });
+  api.turn(specialist.id, false);
+  unblock();
+  while (api.list().some(bot => bot.state === 'working')) await new Promise(setImmediate);
+  assert.equal(sends, was + 1);
+  assert(interrupts > 0);
+  assert.match(await tool(api, null, { do: 'show', bot: specialist.id }), /No result/);
+  api.turn(specialist.id, true);
+  const queued = sends;
+  release = new Promise(resolve => { unblock = resolve; });
+  api.run(specialist.id, { job: 'Working now' });
+  while (sends === queued) await new Promise(setImmediate);
+  api.run(specialist.id, { job: 'Keep this wake' });
+  api.run(specialist.id, { job: 'Discard this wake' });
+  unblock();
+  while (api.list().some(bot => bot.state === 'working')) await new Promise(setImmediate);
+  assert.equal(sends, queued + 2);
+  assert.match(last, /Keep this wake/);
+  const removing = sends;
+  release = new Promise(resolve => { unblock = resolve; });
+  api.run(specialist.id, { job: 'Remove during work' });
+  while (sends === removing) await new Promise(setImmediate);
+  answer = remember({ add: [{ file: 'removed', fact: 'Do not save it.' }], drop: [] });
+  api.remove(specialist.id);
+  unblock();
+  await new Promise(setImmediate);
+  assert(!fs.existsSync(path.join(dir, `${specialist.id}.memory`, 'removed.md')));
+  api.stop();
+
+  const watchDir = path.join(dir, 'watch');
+  const { classify } = require('../plugins/Bots/core/pulls');
+  const { endpointOK } = require('../plugins/Bots/core/github');
+  const { refresh } = require('../plugins/Bots/core/code');
+  const item = (login, body, extra = {}) => ({ user: { login }, body, ...extra });
+  const context = { login: 'test', own: true, reviewers: new Set(['reviewer']) };
+  for (const [row, options, wakes, reason] of [
+    [item('test', 'Please fix?'), {}, false, 'Your own action'],
+    [item('bot[bot]', '@test'), { repeated: true }, false, 'Repeated bot comment'],
+    [item('maintainer', 'Please fix?', { author_association: 'MEMBER' }), { own: false }, false, 'Discussion'],
+    [item('maintainer', 'Please fix?', { author_association: 'MEMBER' }), {}, true, 'asked'],
+    [item('reviewer', '', { state: 'CHANGES_REQUESTED' }), {}, true, 'requested changes'],
+    [item('other', '@test'), { own: false }, true, 'mentioned'],
+    [item('other', '@testing'), {}, false, 'No question'],
+  ]) {
+    const [wake, why] = classify(row, { ...context, ...options });
+    assert.equal(wake, wakes);
+    assert(why.includes(reason));
+  }
+  let tick = 1700000000000;
+  const clock = { setTimeout(fn, ms) { if (ms < 300000) this.batch = fn; return fn; }, clearTimeout(fn) { if (this.batch === fn) this.batch = undefined; } };
+  const sha = 'a'.repeat(40), newer = 'b'.repeat(40), token = 'ghp_12345678901234567890';
+  let comments = [], checkState = 'in_progress', mergeable = true, state = 'open', merged = false, head = sha, trouble;
+  const watchOptions = { dir: watchDir, now: () => tick, app: () => app, timers: clock, get: async endpoint => {
+    assert(endpointOK(endpoint), endpoint);
+    if (trouble) throw Object.assign(Error(), { code: trouble });
+    if (endpoint === 'user') return { login: 'test' };
+    if (endpoint.startsWith('search/issues?')) return { items: state === 'open' ? [{ number: 1, repository_url: 'https://api.github.com/repos/x/demo' }] : [] };
+    if (endpoint.endsWith('/pulls/1')) return { title: 'Fix', head: { sha: head }, user: { login: 'test' }, state, merged, mergeable };
+    if (endpoint.includes('/issues/1/comments')) return comments;
+    if (endpoint.includes('/reviews?')) {
+      if (endpoint.endsWith('page=1')) return Array.from({ length: 100 }, (_, id) => ({ id, ...item('other', 'Looks fine') }));
+      return checkState === 'completed' ? [{ id: 101, state: 'CHANGES_REQUESTED', ...item('reviewer', 'Unique review on page two') }] : [];
+    }
+    if (endpoint.includes('check-runs')) return { check_runs: [{ name: 'build', status: checkState, conclusion: checkState === 'completed' ? 'failure' : null }] };
+    if (endpoint.includes('/status?')) return { statuses: [] };
+    if (endpoint.includes('/files?')) return [{ filename: 'a.js', patch: 'x'.repeat(45000) }];
+    if (endpoint.includes('/commits?')) return [{ sha: newer, commit: { message: 'New commit' } }];
+    return [];
+  } };
+  let watcher = bots(watchOptions);
+  const watcherId = watcher.add({ name: 'Scout', mine: true, job: 'Read PRs' }).id;
+  await watcher.look(watcherId);
+  head = newer;
+  comments = [{ id: 1, ...item('test', 'My update') }];
+  await watcher.look(watcherId);
+  assert.equal(clock.batch, undefined);
+  assert(watcher.list()[0].found.some(row => row.reason === 'Check is still running'));
+  checkState = 'completed';
+  mergeable = false;
+  comments.push({ id: 2, ...item('other', `@test please review ${token}`) });
+  await watcher.look(watcherId);
+  const beforeRestart = clock.batch;
+  watcher.stop();
+  watcher = bots(watchOptions);
+  const batch = clock.batch;
+  assert.notEqual(batch, beforeRestart);
+  state = 'closed';
+  merged = true;
+  await watcher.look(watcherId);
+  assert.equal(clock.batch, batch);
+  const sendCount = sends;
+  answer = remember({ add: [{ file: 'github', fact: 'Review the issue.' }], drop: [] });
+  tick += 120000;
+  await batch();
+  assert.equal(sends, sendCount + 1);
+  const watchJob = JSON.parse(fs.readFileSync(path.join(watchDir, `${watcherId}.chat.json`), 'utf8'));
+  const dossier = fs.readFileSync(path.join(watchJob.job, 'github.md'), 'utf8');
+  for (const reason of ['Merge conflict', 'PR merged', 'newest commit', 'You were mentioned', 'Unique review on page two']) assert(dossier.includes(reason));
+  assert(!dossier.includes(token));
+  assert(!dossier.includes('x'.repeat(40001)));
+  for (const [code, expected] of [['GH_MISSING', /program "gh"/], ['GH_LOGIN', /sign in/]]) {
+    trouble = code;
+    await watcher.look(watcherId);
+    assert.match(watcher.list()[0].trouble, expected);
+  }
+  trouble = undefined;
+  const { EventEmitter } = require('node:events');
+  const fakeGit = (cmd, args, options, done) => {
+    assert.equal(cmd, 'git');
+    assert(args.includes('core.hooksPath=/dev/null') && args.includes('--template=') && args.includes('--no-recurse-submodules'));
+    assert.equal(options.env.GIT_LFS_SKIP_SMUDGE, '1');
+    const child = new EventEmitter();
+    const checkout = args.at(-1);
+    fs.mkdirSync(path.join(checkout, '.git', 'hooks'), { recursive: true });
+    fs.writeFileSync(path.join(checkout, '.git', 'hooks', 'post-checkout'), 'exit 1');
+    fs.writeFileSync(path.join(checkout, 'doc.md'), 'x'.repeat(80));
+    setImmediate(() => { child.emit('exit', 0); done(); });
+    return child;
+  };
+  const codeRoot = path.join(dir, 'code');
+  assert.equal((await refresh(codeRoot, ['x/demo'], undefined, fakeGit, 200)).length, 1);
+  await assert.rejects(refresh(codeRoot, ['x/demo'], undefined, fakeGit, 20), /size limit/);
+  assert.match(await tool(watcher, null, { do: 'show', bot: watcherId }), /not saved/);
+  const proposed = path.join(watchDir, `${watcherId}.memory`, 'github.md');
+  assert.match(await tool(watcher, null, { do: 'accept', bot: watcherId }), /approval is unavailable/);
+  assert(!fs.existsSync(proposed));
+  assert.match(await tool(watcher, null, { do: 'accept', bot: watcherId }, globalThis, async (_, text, approved) => { assert.match(text, /Review the issue/); approved(); }), /asked to approve/);
+  assert(fs.existsSync(proposed));
+  const hand = { why: 'Continue', done: 'Read it', proof: 'The work brief', needed: 'Check it' };
+  const receiver = watcher.add({ name: 'Receiver', job: 'Continue' }).id;
+  assert.match(await tool(watcher, null, { do: 'handover', bot: watcherId, to: receiver, ...hand }), /queued/);
+  answer = 'Done';
+  await clock.batch();
+  const received = JSON.parse(fs.readFileSync(path.join(watchDir, `${receiver}.chat.json`), 'utf8'));
+  assert.equal(received.outside, true);
+  const handFile = fs.readFileSync(path.join(received.job, 'handover.md'), 'utf8');
+  assert.match(handFile, /From: Scout[\s\S]+To: Receiver[\s\S]+First job: [a-f0-9-]+[\s\S]+Step: 1[\s\S]+Proof: The work brief/);
+  assert.match(watcher.handover(receiver, watcherId, hand), /already had/);
+  const { windowAt } = require('../plugins/Bots/core/budget');
+  const day = 86400000, start = tick;
+  let paid = {};
+  const pay = time => { const next = windowAt(paid, () => time, 2); assert.equal(next.wait, 0); paid = { time: next.time, starts: [...next.starts, next.time] }; };
+  pay(start); pay(start + day); pay(start);
+  assert.equal(windowAt(paid, () => start, 2).wait, day, 'a clock set back gives nothing back');
+  // The next job takes the thirteenth item, without truncating any batch item.
+  const queueFile = path.join(watchDir, `${receiver}.json`);
+  const queueState = JSON.parse(fs.readFileSync(queueFile, 'utf8'));
+  queueState.outbox = Array.from({ length: 13 }, (_, i) => ({ id: String(i), dossier: `Record ${i}`, ready: tick }));
+  fs.writeFileSync(queueFile, JSON.stringify(queueState));
+  watcher.turn(receiver, true);
+  await clock.batch();
+  assert.deepEqual(JSON.parse(fs.readFileSync(queueFile, 'utf8')).outbox.map(row => row.id), ['12']);
+  await clock.batch();
+  assert.deepEqual(JSON.parse(fs.readFileSync(queueFile, 'utf8')).outbox, []);
+  watcher.stop();
+
+  const hooks = {};
+  register((name, filter, fn) => {
+    hooks[name] = { filter: fn ? filter : undefined, fn: fn || filter };
+    return { catch() {} };
+  });
+  const sdk = { plugin: { root: dir }, fs: { read: async () => { throw Error('bridge gone'); } },
+    tool: { register: async () => ({ tool: 'mcp__bots__bots' }) } };
+  assert.equal(await hooks['session.start'].fn(sdk, {}, () => 'started'), 'started');
+  assert.deepEqual(Object.keys(hooks).sort(), ['session.start', 'tool.run']);
+  assert(!hooks['tool.run'].filter.tool.includes('Bash'));
+  assert.equal(await hooks['tool.run'].fn(sdk, { tool: 'Bash' }, () => 'ordinary tool'), 'ordinary tool');
+  assert.match((await hooks['tool.run'].fn(sdk, { tool: 'mcp__bots__bots' }, () => assert.fail())).result, /off/);
+
+  const { spawnSync } = require('node:child_process');
+  const rules = JSON.parse(expected);
+  assert.equal(rules.permissions.defaultMode, 'dontAsk');
+  const rulePath = folder => folder.replace(/\\/g, '/').replace(/^([A-Z]):\//i, (_, drive) => `${drive.toLowerCase()}/`).replace(/^\//, '');
+  assert.deepEqual(rules.permissions.allow, [saved.job, bot.memory].map(folder => `Read(//${rulePath(folder)}/**)`));
+  assert(rules.permissions.deny.includes('Agent') && rules.permissions.deny.includes('mcp__*'));
+  const command = rules.hooks.PreToolUse[0].hooks[0].command;
+  const args = [path.join(saved.cwd, '.claude', 'bot-read.cjs'), command.split(' ').at(-1)];
+  const check = (tool_name, file_path) => spawnSync(process.execPath, args, { encoding: 'utf8', input: JSON.stringify({
+    hook_event_name: 'PreToolUse', cwd: saved.cwd, tool_name, tool_input: { file_path },
+  }) });
+  assert.equal(check('Read', index).status, 0);
+  assert.equal(check('Bash', index).status, 2);
+  for (const name of ['.env.local', 'login.json', 'api-key.md']) {
+    const file = path.join(saved.job, name);
+    fs.writeFileSync(file, 'test');
+    assert.equal(check('Read', file).status, 2);
+  }
+  assert.equal(check('Read', path.join(saved.job, 'Private', 'notes.md')).status, 2);
+  assert.equal(check('Read', persona).status, 2);
+  const notes = path.join(saved.job, 'github.md'), others = path.join(saved.cwd, 'job-other');
+  fs.writeFileSync(notes, 'Mine'); fs.mkdirSync(others); fs.writeFileSync(path.join(others, 'github.md'), 'Theirs');
+  assert.equal(check('Read', notes).status, 0);
+  assert.equal(check('Read', path.join(others, 'github.md')).status, 2, 'another job of the same bot');
+  assert.equal(check('Read', config).status, 2);
+  const permitted = path.join(dir, 'approved');
+  fs.mkdirSync(permitted);
+  const document = path.join(permitted, 'notes.md');
+  fs.writeFileSync(document, 'OK');
+  answer = 'Ready for review.';
+  assert.equal((await run('Approved root', { folders: [permitted] })).result, answer);
+  const newJob = JSON.parse(fs.readFileSync(path.join(dir, 'scout.chat.json'), 'utf8'));
+  const newConfig = JSON.parse(fs.readFileSync(path.join(newJob.cwd, '.claude', 'settings.json')));
+  const approvedHook = spawnSync(process.execPath, [path.join(newJob.cwd, '.claude', 'bot-read.cjs'),
+    newConfig.hooks.PreToolUse[0].hooks[0].command.split(' ').at(-1)], { encoding: 'utf8', input: JSON.stringify({
+    hook_event_name: 'PreToolUse', cwd: newJob.cwd, tool_name: 'Read', tool_input: { file_path: document },
+  }) });
+  assert.equal(approvedHook.status, 0);
+  const count = sends;
+  for (const folder of [saved.cwd, saved.job, dir]) assert((await run('Too much', { folders: [folder] })).trouble, folder);
+  assert.equal(sends, count, 'the bot\'s own folders are no extra ones');
+  assert.equal(newJob.cwd, saved.cwd, 'one folder to trust for every job'); assert.notEqual(newJob.job, saved.job);
+}
+
+const dir = fs.mkdtempSync(path.join(process.argv[2] || require('node:os').tmpdir(), 'bots-work-'));
+test(dir).then(() => console.log('Bots work tests passed'), err => {
+  console.error(err);
+  process.exitCode = 1;
+}).finally(() => fs.rmSync(dir, { recursive: true, force: true }));

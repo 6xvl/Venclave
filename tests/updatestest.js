@@ -58,7 +58,7 @@ globalThis.ran = [];
 const plugin = (name, v, on = true) => `globalThis.ran.push('${name} ${v} read');\nmodule.exports = { name: '${name}', description: 'It\\'s ${name}, ${v}.', defaultEnabled: ${on}, start() { globalThis.ran.push('${name} ${v} on'); }, stop() { globalThis.ran.push('${name} ${v} off'); } };\n`;
 const real = {};
 for (const [from, to] of [['src/tools', 'src/tools/'], ['plugins/_core/Updates', 'plugins/_core/Updates/'], ['plugins/_core/Notices', 'plugins/_core/Notices/'], ['plugins/PluginsV2', 'plugins/PluginsV2/']]) for (const f of walk(path.join(REPO, from))) real[to + f] = fs.readFileSync(path.join(REPO, from, f));
-for (const p of ['plugins/_api.js', 'plugins/_core/motion.js', 'plugins/_core/chats.js', 'plugins/_core/updating.js', 'plugins/_core/stage.js']) real[p] = fs.readFileSync(path.join(REPO, p));
+for (const p of ['plugins/_api.js', 'plugins/_core/motion.js', 'plugins/_core/chats.js', 'plugins/_core/updating.js', 'plugins/_core/stage.js', 'plugins/_core/icons.js']) real[p] = fs.readFileSync(path.join(REPO, p));
 const ONE = {
   ...real, 'src/door.js': 'door 1\n', 'src/hook/a.dll': 'dll 1', 'installer/asar_index.js': 'stub 1\n', 'docs/PLUGINS.md': 'guide 1\n', 'plugins/_core/shared.js': 'module.exports = 1;\n',
   'plugins/Alpha/index.js': plugin('Alpha', 1), 'plugins/Alpha/old.js': 'old\n', 'plugins/Alpha/part.js': 'a\nb\n', 'plugins/Beta/index.js': plugin('Beta', 1), 'plugins/Gone/index.js': plugin('Gone', 1), 'plugins/Kept/index.js': plugin('Kept', 1),
@@ -262,6 +262,32 @@ const tests = {
     await mod().check(); const before = here(); hub.asked.length = 0; await mod().check(); await mod().update();
     assert.equal(status().offer, null); assert.deepEqual(here(), before); assert.equal(hub.asked.length, 2); assert(hub.asked.every(a => a.headers['If-None-Match']));
     await quit();
+  },
+
+  async 'the rest without a restart, and all as it was if that fails'() {
+    const start = "  host = globalThis.__claudePlugins = {";
+    for (const kind of ['good', 'broken', 'lost', 'no host']) {
+      const text = real_('src/tools/plugin-host.js').replace(start, (kind === 'broken' ? "throw new Error('broken');\n" : '') + start.replace('= {', "= { fresh: true,"));
+      assert(text.includes('fresh: true'));
+      releases(ONE, { ...TWO, 'src/tools/plugin-host.js': text }); const runtime = () => [read('door.js'), read('hook/a.dll'), read('tools/languages/gate.js')], first = [...runtime(), read('tools/plugin-host.js')];
+      await boot(); await mod().check(); await mod().update(); assert(status().unfinished); assert(status().done.restart); await nap(100); assert(ran.includes('Alpha 1 on') && !ran.includes('Alpha 2 on'), 'all of it waits');
+      if (kind === 'lost') fs.rmSync(at('updates/stage/hook/a.dll'));
+      if (kind === 'no host') {
+        fs.rmSync(at('updates/stage/tools/plugin-host.js')); const same = host(); mod().finish(); await until('it is refused', () => /as it was/.test(status().failed));
+        assert.equal(host(), same); assert(!status().unfinished); assert.deepEqual([...runtime(), read('tools/plugin-host.js')], first); await quit(); await boot(); assert(!status().unfinished); await quit(); continue;
+      }
+      const old = host(), timer = old._watchTimer, good = kind === 'good'; ran.length = 0;
+      const rename = fs.renameSync, hostless = []; fs.renameSync = (...a) => { const r = rename(...a); if (!fs.existsSync(at('tools/plugin-host.js'))) hostless.push(a[1]); return r; };
+      mod().finish(); mod().finish();   // twice is once
+      const runs = good ? 'Alpha 2 on' : 'Alpha 1 on'; await until('it is done', () => ran.includes(runs) && !globalThis[RUN].renewing);
+        fs.renameSync = rename; assert.deepEqual(hostless, [], 'there is a host at every moment');
+      assert.equal(ran.filter(r => r === runs).length, 1); assert(ran.includes('Alpha 1 off'));
+      assert.equal(!!host().fresh, good); assert.equal(host() === old, kind === 'broken'); assert.notEqual(host()._watchTimer, timer, 'only one looks at the files');
+      assert(host().entries.get('Alpha').started && host()._watchStarted); assert.equal(status().unfinished, false);
+      if (good) { assert.deepEqual([status().failed, status().done.restart], ['', false]); assert.equal(read('door.js'), 'door 2\n'); }
+      else { assert.match(status().failed, kind === 'broken' ? /broken/ : /as it was/); assert.equal(status().done, null); assert.deepEqual([...runtime(), read('tools/plugin-host.js')], first); }
+      await quit(); await boot(); assert(host().entries.get('Alpha').started, 'the next start of Claude'); assert.equal(!!host().fresh, good); await quit();
+    }
   },
 
   async 'fallback runs offline and repairs the release list for the next start'() {
@@ -492,7 +518,7 @@ const tests = {
 
   async 'alone: what the installer has to do is still asked, after the rest'() {
     releases(ONE, { ...TWO, 'installer/asar_index.js': 'stub 2\n' }); const said = await start();
-    assert(status().done.alone); assert.deepEqual(said.map(n => [n.type, n.buttons]), [['question', ['OK', 'Open release page']]]); await quit();
+    assert(status().done.alone); assert.deepEqual(said.map(n => [n.type, n.buttons]), [['question', ['Later', 'Open release page', 'Finish now']]]); await quit();
   },
 
   async 'switched off it asks, and without looking there is no installing'() {
@@ -515,6 +541,20 @@ const tests = {
     await mod().check(); await mod().check(); await mod().check(); fs.renameSync = rename;
     assert(status().offer); assert(!status().quiet); assert.match(status().notes.gone, /in use/); assert.equal(ran.filter(r => r === 'Gone 1 off').length, 1, 'stopped once, not at each look');
     await quit(); await boot(); await mod().check(); assert(!fs.existsSync(at('plugins/Gone'))); await quit();
+  },
+
+  async 'cut off at every step of taking a broken version back: the next start has the old one, whole'() {
+    const S = require('../plugins/_core/Updates/swap'), two = { ...TWO, 'src/tools/plugin-host.js': "throw new Error('broken host');\n" }, rename = fs.renameSync;
+    let k = 0, cut = true;
+    for (; cut; k++) {
+      releases(ONE, two); await boot(); await mod().check(); await mod().update(); assert(status().done.restart); await quit();
+      const job = S.waiting(ROOT); S.finish(ROOT, JSON.stringify(job)); assert.match(read('tools/plugin-host.js'), /broken host/);
+      S.guardBack(job); let left = k; cut = false;
+      fs.renameSync = (...args) => { if (!left--) { cut = true; throw new Error('cut off'); } return rename(...args); };
+      try { for (const _ of S.back(job, job.steps)); } catch (e) { assert(cut, e.stack); } finally { fs.renameSync = rename; }
+      await boot(); assert(host().entries.get('Alpha').started, 'cut at ' + k); assert(!status().unfinished); intact(ONE); await quit();
+    }
+    assert(k > 6, k + ' steps');
   },
 
   async 'a record that doesn\'t fit is no record'() {
@@ -596,8 +636,13 @@ const tests = {
         await page.ev('__ClaudePluginsV2.open()'); await until('blocked plugin', async () => /Changed on this PC/.test(await text('[data-plugin=Kept]')));
         assert(!ran.some(r => r.startsWith('Fresh')));
         await press('Update'); await until('installed', () => status().done); await until('the tab says so', async () => /0\.2\.0 is installed/.test(await text('.v-updates')));
-        await page.key('Escape', 27); await until('what happened', async () => /Restart Claude/.test(await text(card))); await page.nap(1800); await page.shot('question-done-' + mode);
-        await press('OK'); await until('it goes', async () => !await text(card));
+        await page.key('Escape', 27); await until('what happened', async () => /next start of Claude/.test(await text(card))); await page.nap(1800); await page.shot('question-done-' + mode);
+        if (dark) await press('Later');
+        else {   // the button that saves the restart
+          const old = host(); await press('Finish now'); await until('the new host', () => host() && host() !== old && !globalThis[RUN].renewing);
+          await until('the note', async () => /is installedYour plugins are up to date now\.$/.test(await text(card))); assert.equal(read('door.js'), 'door 2\n'); await page.shot('finished');
+        }
+        await until('it goes', async () => !await text(card), 20000);
         // Only the part inside Claude changed: the release page is all there is to press.
         const told = mod().status, say = more => { const now = { ...told(), done: null, ...more }; mod().status = () => now; return mod().check(); };
         await say({ unfinished: false, later: false, offer: { version: '0.3.0', files: false, installer: true, kept: 0 } });

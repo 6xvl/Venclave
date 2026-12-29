@@ -3,7 +3,7 @@ const notices = require('../Notices/queue');
 
 const SLOT = 'updates';
 // What each button does; closing is "not now".
-const DOES = { Later: 'later', OK: 'later', closed: 'later', 'Try again': 'update', Update: 'update', 'Update now': 'update', 'Open release page': 'page' };
+const DOES = { Later: 'later', OK: 'later', closed: 'later', 'Try again': 'update', Update: 'update', 'Update now': 'update', 'Finish now': 'finish', 'Open release page': 'page' };
 const INSTALLER = 'The part inside Claude changed too. For that you need the new installer.';
 
 function question(u) {
@@ -15,9 +15,9 @@ function question(u) {
   if (u.newer && !u.later) return { type: 'question', title: `Venclave ${u.newer} is out`, text: 'Restart Claude first, the last update waits for that.' + (u.auto && u.install ? ' Then this one installs itself.' : ''), buttons: ['OK'] };
   if (u.done) {
     if (u.done.seen) return null;
-    const text = u.done.restart ? 'Restart Claude to use the new files.' : 'Your plugins are up to date now.';
-    if (u.done.alone && !u.done.installer) return { type: 'note', mood: 'cheer', title: `Venclave ${u.done.version} is installed`, text };
-    return { type: 'question', mood: 'cheer', title: `Venclave ${u.done.version} is installed`, text: u.done.installer ? text + '\n' + INSTALLER : text, buttons: u.done.installer ? ['OK', 'Open release page'] : ['OK'] };
+    const text = u.done.restart ? 'It is downloaded. Finish now, without a restart, or it comes with the next start of Claude.\nFinishing cuts off answers from other providers, like Codex.' : 'Your plugins are up to date now.';
+    if (u.done.alone && !u.done.installer) return { type: 'note', mood: 'cheer', title: `Venclave ${u.done.version} is installed`, text: u.done.restart ? 'It works from the next start of Claude.' : text };
+    return { type: 'question', mood: 'cheer', title: `Venclave ${u.done.version} is installed`, text: u.done.installer ? text + '\n' + INSTALLER : text, buttons: [u.done.restart ? 'Later' : 'OK', ...(u.done.installer ? ['Open release page'] : []), ...(u.done.restart ? ['Finish now'] : [])] };
   }
   if (!u.offer || u.later || u.unfinished) return null;
   const { version, files, installer } = u.offer, says = [], buttons = ['Later'];
@@ -29,7 +29,7 @@ function question(u) {
 }
 
 let said = '', leaves;   // whether what is shown leaves by itself; not known when this file was loaded anew
-// act('later' | 'update' | 'page') does what was chosen.
+// act('later' | 'update' | 'finish' | 'page') does what was chosen.
 module.exports = function ask(status, act) {
   const q = question(status), now = JSON.stringify(q);
   if (now === said) return;
