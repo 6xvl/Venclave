@@ -74,7 +74,7 @@ var VenclaveThemes = (function () {
     #venclave .v-line input[type=text]{width:190px;height:32px;padding:0 10px;border:0;border-radius:8px;background:var(--v-hover)}
     #venclave .v-line input.v-hex{width:88px;height:28px;font-family:var(--cds-font-mono,Consolas,monospace);font-size:12px}
     #venclave .v-edit .v-line{padding:8px 14px}
-    #venclave .v-small.v-main{background:var(--v-accent);color:var(--cds-on-accent,#fff);box-shadow:none}
+    #venclave .v-small.v-main{background:var(--v-accent);color:${typeof inkOn === 'function' ? inkOn('var(--v-accent)') : 'var(--cds-on-accent,#fff)'};box-shadow:none}
     @media (max-width:700px){#venclave .v-edit{grid-template-columns:1fr}#venclave .v-line{flex-wrap:wrap}}
   `;
 

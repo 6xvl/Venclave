@@ -8,6 +8,7 @@
 //     draw(t, open, all)  t in seconds; open goes from 0 to 1 once, in `opening` seconds; all: draw every part anew
 //     live(on)          whether there is a picture now          moving()   whether the user wants it to move
 //     watch             elements whose size matters: measure() is called when it changes
+//   stage.again()       builds it anew, for other colours; the old picture stays until then
 //   stage.go()          after moving() changed      stage.stop()   the end      stage.at(t)   one moment, for tests
 //   mesh(vertex, fragment, values, { index, copies, blend, ...buffers })   gives a function that draws it, on a target or the
 //                       canvas. `copies` draws many in one call. values: name -> { value }, read at each call
@@ -151,6 +152,7 @@ var Stage = (function () {
     for (const [on, name, fn] of heard) on.addEventListener(name, fn, { passive: true });
     return {
       go() { tired = false; heavy = 0; go(); },
+      again() { size = ''; make(); },
       at(t, all = true) { cancelAnimationFrame(frame); frame = 0; if (scene) draw(t, all); return scene && scene.gl; },
       state: () => ({ picture: !!scene, moves: !!frame, tired }),
       stop() { ended = true; if (making) making.off = true; cancelAnimationFrame(frame); clearTimeout(wait); sizes.disconnect(); for (const [on, name, fn] of heard) on.removeEventListener(name, fn); free(scene); },

@@ -1,14 +1,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const http = require('node:http');
 const { randomBytes } = require('node:crypto');
+const { bridge, attach } = require('../_core/bridge');
 const { definePlugin } = require('../_api');
 const { choose, sizes, jobs, defaults } = require('./choose');
 const { wallet, reader, claude, planReader, codex, codexLimits, loaded, gpu, gpuReady } = require('./limits');
 
 const { kinds, history, record, read: readSettings } = require('./learning');
 const { manager } = require('../_core/chats');
-const { attach, inventory, nativeCatalog } = require('./engine');
+const { inventory, nativeCatalog } = require('./engine');
 
 function walletKey(home) {
   const { keyIn, settings } = require('../Providers');
@@ -120,7 +120,6 @@ module.exports = Object.assign(definePlugin({
     if (active !== state) return;
     const home = path.join(ctx.userDir, 'data');
     const folder = path.join(home, 'SmartRouter');
-    const file = path.join(folder, 'bridge.json');
     const tickets = state.tickets = receipts();
     const feedback = path.join(folder, 'outcomes.json');
     const preferences = path.join(home, 'SmartRouter.settings.json');
@@ -129,37 +128,30 @@ module.exports = Object.assign(definePlugin({
     const modules = ctx.modules || app?.require('module')._cache || {};
     const findPlan = planReader(modules, file => app.require(file));
     const read = reader(sources(findPlan, providers, home));
-    const token = randomBytes(32).toString('hex');
-    const server = state.server = http.createServer(async (req, res) => {
-      if (req.method !== 'POST' || req.headers.authorization !== `Bearer ${token}`) { res.writeHead(404).end(); return; }
-      try {
-        const url = new URL(req.url, 'http://127.0.0.1');
-        if (url.pathname === '/ready') { res.writeHead(204).end(); findPlan().catch(() => {}); return; }   // a chat opens: found before its first question
-        if (url.pathname === '/how_it_went') {
-          const input = Object.fromEntries(url.searchParams);
-          let saved;
-          for (let attempt = 0; ; attempt++) {
-            try { saved = tickets.accept(input, value => record(feedback, value)); break; }
-            catch (error) {
-              if (error.code !== 'EEXIST' || attempt >= 10) throw error;
-              await new Promise(resolve => setTimeout(resolve, 25));
-            }
+    const gateway = state.gateway = bridge(async (url, res) => {
+      if (url.pathname === '/ready') { res.writeHead(204).end(); findPlan().catch(() => {}); return; }   // a chat opens: found before its first question
+      if (url.pathname === '/how_it_went') {
+        const input = Object.fromEntries(url.searchParams);
+        let saved;
+        for (let attempt = 0; ; attempt++) {
+          try { saved = tickets.accept(input, value => record(feedback, value)); break; }
+          catch (error) {
+            if (error.code !== 'EEXIST' || attempt >= 10) throw error;
+            await new Promise(resolve => setTimeout(resolve, 25));
           }
-          res.end(saved ? 'Outcome recorded.' : 'Use an unused routing ID with its matching AI, kind, size and a valid outcome.');
-          return;
         }
-        if (url.pathname !== '/route') { res.writeHead(404).end(); return; }
-        const kind = url.searchParams.get('kind');
-        res.end(await advise(url.searchParams.get('size'), url.searchParams.get('job'), read, shares, providers, kind, kind && readSettings(preferences), kind && history(feedback), kind ? nativeCatalog(ctx.electron) : null, kind ? currentChatModel(manager(modules), url.searchParams.get('session')) : undefined, tickets.issue));
-      } catch { res.writeHead(503).end(); }
+        res.end(saved ? 'Outcome recorded.' : 'Use an unused routing ID with its matching AI, kind, size and a valid outcome.');
+        return;
+      }
+      if (url.pathname !== '/route') { res.writeHead(404).end(); return; }
+      const kind = url.searchParams.get('kind');
+      res.end(await advise(url.searchParams.get('size'), url.searchParams.get('job'), read, shares, providers, kind, kind && readSettings(preferences), kind && history(feedback), kind ? nativeCatalog(ctx.electron) : null, kind ? currentChatModel(manager(modules), url.searchParams.get('session')) : undefined, tickets.issue));
     });
-    await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
-    if (active !== state) { server.close(); return; }
     try {
+      await gateway.listen();
+      if (active !== state) return;
       fs.cpSync(path.join(ctx.pluginDir, 'engine'), folder, { recursive: true });
-      fs.writeFileSync(file + '.new', JSON.stringify({ port: server.address().port, token }), { mode: 0o600 });
-      fs.renameSync(file + '.new', file);
-      state.file = file;
+      gateway.publish(folder);
       state.detach = attach(ctx.electron, modules, folder);
     } catch (error) { if (active === state) this.stop(); throw error; }
   },
@@ -168,8 +160,6 @@ module.exports = Object.assign(definePlugin({
     active = null;
     state?.tickets?.clear();
     state?.detach?.();
-    if (state?.file) fs.rmSync(state.file, { force: true });
-    state?.server?.close();
-    state?.server?.closeAllConnections();
+    state?.gateway?.stop();
   },
 }), { advise, sources, receipts, currentChatModel });

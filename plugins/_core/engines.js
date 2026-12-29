@@ -59,15 +59,15 @@ const linesOf = env => Object.entries(env).filter(([, v]) => v !== undefined).ma
 //   native.startProcess     its own code for Windows
 //   postMessage of `ports`  a message to a thread or a process that starts it
 //   childProcess.spawn      what is left
-// Without a `guide` only the chats with other providers are touched. With one, the chats that are open already get it too.
-function engines({ childProcess, ports = [], native, app }, providerOf, envOf, guide) {
+// Without a `guide` only the chats with other providers are touched. A guide goes to open chats too, unless `more` supplies new-engine-only environment.
+function engines({ childProcess, ports = [], native, app }, providerOf, envOf, guide, more) {
   const ours = (file, args, env) => {
     if (!/claude-code[\\/].*claude(\.exe)?$/i.test(String(file)) || !Array.isArray(args) || !args.includes('stream-json') || args.includes(guide)) return null;
     const model = modelOf(args), provider = providerOf(model);
     if (!guide && (!provider || (env.ANTHROPIC_AUTH_TOKEN && env.ANTHROPIC_AUTH_TOKEN === envOf(provider, model).ANTHROPIC_AUTH_TOKEN))) return null;   // it goes to us already
     const clean = provider ? { ...Object.fromEntries(Object.entries(env).filter(([k]) => !HIDDEN.test(k))), ...OTHERS, ...envOf(provider, model) } : env;
     const extra = provider && guide && recall(args);
-    return { args: [...args, ...(guide ? ['--plugin-dir', guide] : []), ...(extra ? ['--plugin-dir', extra.folder] : [])], env: { ...clean, ...extra?.env, VENCLAVE_ENGINE: file } };
+    return { args: [...args, ...(guide ? ['--plugin-dir', guide] : []), ...(extra ? ['--plugin-dir', extra.folder] : [])], env: { ...clean, ...more, ...extra?.env, VENCLAVE_ENGINE: file } };
   };
   const undo = [wrap(childProcess, 'spawn', was => function (file, args, options) {
     const it = ours(file, args, (options && options.env) || process.env);
@@ -82,7 +82,7 @@ function engines({ childProcess, ports = [], native, app }, providerOf, envOf, g
     const it = ours(start.program, args, objectOf(start.environment));
     return was.call(this, it ? { ...start, commandLine: `${start.commandLine} ${it.args.slice(args.length).map(quoted).join(' ')}`, environment: linesOf(it.env) } : start, ...more);
   }));
-  if (guide && app) undo.push(give(app, guide));
+  if (guide && app && !more) undo.push(give(app, guide));
   return () => undo.forEach(f => f());
 }
 

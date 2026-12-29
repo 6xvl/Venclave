@@ -3,7 +3,7 @@
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { spawn } = require('child_process');
 const { open, signed } = require('../plugins/Providers/router.js');
-const { keyIn, look, shortNames, calledBy, senders, helpers, writeAgents } = require('../plugins/Providers/index.js');
+const { keyIn, look, shortNames, calledBy, senders, helpers, writeAgents } = require('../plugins/Providers/index.js'), logoFor = require('../plugins/Providers/logos');
 const { mostUsed, untitled, titleModule } = require('../plugins/Providers/app.js');
 const { chats, engines } = require('../plugins/_core/engines');
 
@@ -234,7 +234,8 @@ async function app() {
     await titled.sessionTitleSync.maybeTitleViaCli({ initialMessage: 'open' }); assert.deepEqual(titles, ['open']);
     offTitles(); assert.equal(namer.generateTitle, plainOne);
 
-    const faces = senders([['codex', { name: 'Codex', key: 'K', models: { a: 'Sol' } }], ['local', { name: 'Local', list: 'x', models: { q: 'Swift Qwen4 35B' } }], ['ollama', { name: 'Local', list: 'x', models: {} }], ['home', { name: 'Home', key: 'K', models: {} }]], path.join(__dirname, '../plugins/Providers/logos'));
+    const faces = senders([['codex', { name: 'Codex', key: 'K', models: { a: 'Sol' } }], ['local', { name: 'Local', list: 'x', models: { q: 'Swift Qwen4 35B' } }], ['ollama', { name: 'Local', list: 'x', models: {} }], ['home', { name: 'Home', key: 'K', models: {} }]]);
+    assert.deepEqual(['ngrok', 'My server', 'Groq', 'LM Studio'].map(n => (logoFor(n) || {}).key), [undefined, undefined, 'groq', 'lm-studio']); assert.equal(logoFor('openrouter', 'OpenRouter (OpenAI)').key, 'openrouter');
     assert.deepEqual(faces.map(f => f.name), ['Codex', 'Swift Qwen4 35B', 'Local', 'Home']);
     assert.deepEqual(faces.map(f => (/<title>(.*?)</.exec(decodeURIComponent(f.logo)) || [])[1]), ['Codex', 'Qwen', 'Ollama', undefined]); assert(!/["'()\s]/.test(faces[0].logo.replace(/['()]/g, '')) && decodeURIComponent(faces[0].logo).includes('#fff'));
 

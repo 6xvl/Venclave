@@ -1,7 +1,7 @@
 // For scripts in Claude's page: a button in the title bar of every chat that `shows(id)` says yes to, also in split view.
 // It is made like the button next to it, so it follows Claude's look and themes. Needs chatof.js and icons.js.
 //   titleButton({ name, shows(id), press(id), looks(id) }) gives { look, leave }; looks(id) is { label, icon, busy,
-//   text }, with Claude's name for the icon. `text` stands beside the button
+//   text, news }, with Claude's name for the icon. `text` stands beside the button. picture() can give an element for the icon
 function titleButton(o) {
   var buttons = new Map(), left = false, mark = 'data-ven-' + o.name;
   var style = document.createElement('style');
@@ -17,6 +17,7 @@ function titleButton(o) {
     Array.from(b.attributes).forEach(function (a) { if (!/^(type|class|data-cds.*)$/.test(a.name) || /pressed|indicator/.test(a.name)) b.removeAttribute(a.name); });
     b.setAttribute('data-ven-button', '');
     b.setAttribute(mark, '');
+    if (o.picture) { var i = b.querySelector('[data-cds="Icon"]'); i.textContent = ''; i.append(o.picture()); }
     b.venText = document.createElement('span');
     b.venText.className = 'text-caption text-secondary';
     b.venText.style.cssText = 'min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;align-self:center;pointer-events:none';
@@ -44,6 +45,8 @@ function titleButton(o) {
       b.title = now.label;
       b.setAttribute('aria-label', now.label);
       b.setAttribute('aria-busy', String(!!now.busy));
+      b.toggleAttribute('data-news', !!now.news);
+      if (!now.icon) return;
       var icon = b.querySelector('[data-cds="Icon"]');
       iconLetter(now.icon).then(function (letter) { if (b.venNow === key && letter) icon.textContent = letter; });
     });

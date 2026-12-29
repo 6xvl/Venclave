@@ -1,6 +1,6 @@
 // The moving background of the panel: it comes after the panel, goes with it, and the panel does without it when it has to.
 const fs = require('fs'), path = require('path'), assert = require('assert/strict'), edge = require('./edge');
-const P = path.join(__dirname, '../plugins/PluginsV2/'), files = ['mark.js', '../_core/stage.js', 'look/sprites.js', 'look/scene.js', 'look/icons.js', 'themes.js', 'providers.js', 'voice.js', 'ui.js'];
+const P = path.join(__dirname, '../plugins/PluginsV2/'), files = ['mark.js', '../_core/icons.js', '../_core/stage.js', 'look/sprites.js', 'look/scene.js', 'look/icons.js', 'themes.js', 'providers.js', 'voice.js', 'ui.js'];
 assert(fs.readFileSync(P + 'index.js', 'utf8').includes(files.map(f => `'${f}'`).join(', ')), 'the plugin loads the same files');
 const ui = '(function(){' + files.map(f => fs.readFileSync(P + f, 'utf8')).join('\n') + '\n})();';
 const LIST = [{ name: 'Inbox', description: 'Chats', enabled: true, started: true, settings: [] }, { name: 'Unknown', description: 'Somebody else\'s', enabled: false, settings: [] }];

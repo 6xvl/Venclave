@@ -1,0 +1,438 @@
+const { windowAt } = require('./budget');
+const { states } = require('./state');
+const { append } = require('./outbox');
+const { steps, LIMIT } = require('./steps');
+const SAVE_ERROR = 'The bot state could not be written. Is the disk full?';
+const DAMAGED = 'The saved state of this bot is damaged. It does nothing until you start it over.';
+const { createHash, randomUUID } = require('node:crypto');
+const { pulls } = require('./pulls');
+const fs = require('node:fs');
+const path = require('node:path');
+const { round, read, memory, write } = require('./bot');
+const { work, applyMemory, redact } = require('./worker');
+const { repositories } = require('./github');
+
+const MOST = 100;   // paid jobs a day
+const empty = () => ({ last: 0, quiet: 0, news: 0, found: [], trouble: '' });
+const day = time => new Date(time).toDateString();
+function fix(errors) {
+  const has = code => errors.some(e => e.code === code), repos = [...new Set(errors.map(e => e.repo).filter(Boolean))];
+  if (has('GH_MISSING')) return 'This needs the program "gh" from GitHub. Ask Claude to install it.';
+  if (has('GH_LOGIN')) return 'GitHub needs you to sign in. Ask Claude to run: gh auth login';
+  if (has('PR_PAGE_LIMIT')) return 'GitHub results reached the 1,000-item per list limit; some items may be missing.';
+  if (repos.length) return `GitHub did not answer for ${repos.join(', ')}. Is the name right?`;
+  return errors.length ? 'GitHub did not answer. Are you online?' : '';
+}
+
+function fields({ name, projects, minutes = 10, every, job, model, effort, who, code, mine, perDay }) {
+  if (typeof name !== 'string' || !name.trim() || [...name.trim()].length > 24 || /[\p{Cc}\p{Cf}]/u.test(name)) {
+    throw Error('Use a bot name of 1 to 24 characters without control characters.');
+  }
+  if (job !== undefined && (typeof job !== 'string' || job.length > 2000)) throw Error('Use a job of up to 2000 characters.');
+  if (model !== undefined && typeof model !== 'string') throw Error('Use a model name.');
+  if (effort !== undefined && typeof effort !== 'string') throw Error('Use an effort name.');
+  if (who !== undefined && typeof who !== 'string') throw Error('Use persona text or a Markdown file path.');
+  if ((job?.trim() || mine || code?.length) && projects === undefined) projects = [];
+  if (!Array.isArray(projects) || projects.length > 20 || projects.some(p => typeof p !== 'string' || !p.trim())) {
+    throw Error('Supply a list of up to 20 projects as owner/name.');
+  }
+  if (!Number.isFinite(minutes) || minutes < 5 || minutes > 1440) throw Error('Choose an interval of 5 to 1440 minutes.');
+  if (every !== undefined && (!Number.isFinite(every) || every < 0 || every > 1440 || (every > 0 && every < 5))) throw Error('Choose every 5 to 1440 minutes, or 0 to stop paid repeats.');
+  if (code !== undefined && (!Array.isArray(code) || code.length > 10 || code.some(p => typeof p !== 'string'))) throw Error('Supply up to ten code projects.');
+  if (mine !== undefined && typeof mine !== 'boolean') throw Error('Use true or false for mine.');
+  if (perDay !== undefined && (!Number.isInteger(perDay) || perDay < 0 || perDay > MOST)) throw Error(`Use a daily limit from 0 to ${MOST}.`);
+  return { ...(mine !== undefined && { mine }), ...(code !== undefined && { code: repositories(code) }), ...(perDay !== undefined && { perDay }), name: name.trim(), projects: repositories(projects), minutes, ...(every !== undefined && { every }), ...(job !== undefined && { job: job.trim() }), ...(model !== undefined && { model }), ...(effort !== undefined && { effort }), ...(who !== undefined && { who }) };
+}
+
+// `soon` ms after the start, after `add` and after a change of projects comes a first look, so that nothing new is missed.
+function bots({ dir, get, refresh, app = () => null, tell = () => {}, timers = globalThis, now = Date.now, soon }) {
+  const file = path.join(dir, 'bots.json');
+  const entries = new Map();
+  let revision = 0, stopped = false;
+  const store = states(dir), handovers = steps(dir, store);
+  const stateFile = id => path.join(dir, `${id}.json`);
+  const memoryFile = id => path.join(dir, `${id}.memory`);
+  const chatFile = id => path.join(dir, `${id}.chat.json`);
+  const entry = bot => ({ bot, stats: { ...empty(), ...store.load(bot.id).stats }, next: 0, result: store.load(bot.id).finished?.result });
+  const text = read(file, '[]');
+  try {
+    const saved = JSON.parse(text);
+    if (!Array.isArray(saved) || saved.length > 10) throw Error();
+    for (const { id, on, kind, ...data } of saved) {
+      const config = fields(data);
+      if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(id) || id === 'bots' || typeof on !== 'boolean' || entries.has(id)) throw Error();
+      if ([...entries.values()].some(e => e.bot.name.toLowerCase() === config.name.toLowerCase())) throw Error();
+      entries.set(id, entry({ id, on, kind: Number.isInteger(kind) ? kind : entries.size, ...config }));
+    }
+  } catch {
+    entries.clear();
+    let backup = `${file}.damaged`, i = 0;
+    while (fs.existsSync(backup)) backup = `${file}.damaged.${++i}`;
+    fs.copyFileSync(file, backup, fs.constants.COPYFILE_EXCL);
+  }
+  const persist = list => {
+    fs.mkdirSync(dir, { recursive: true });
+    write(file, JSON.stringify(list));
+    revision++;
+  };
+  const configs = () => [...entries.values()].map(e => e.bot);
+  const find = id => {
+    const e = entries.get(id);
+    if (!e || stopped) throw Error('Choose a bot from the current list.');
+    return e;
+  };
+  function clear(e) {
+    if (e.timer !== undefined) timers.clearTimeout(e.timer);
+    e.timer = undefined;
+    e.next = 0;
+  }
+  async function wake(e, why, options = {}) {
+    if (stopped || !entries.has(e.bot.id) || !(options.job ?? e.bot.job) || !why) return;
+    if (e.working) { e.queued ??= { why, options }; return; }
+    if (e.writeBlocked || store.load(e.bot.id).inFlight) return;
+    let available;
+    try { available = allowance(e); } catch { e.workTrouble = 'The paid-start record could not be saved.'; revision++; return; }
+    if (available.wait) { e.workTrouble = 'Daily job limit reached.'; revision++; return; }
+    const ctl = new AbortController();
+    e.working = ctl;
+    e.result = e.workTrouble = e.proposals = undefined;
+    let charged = false;
+    revision++;
+    try {
+      const folders = options.followUp || !e.bot.code?.length ? options.folders : [
+        ...(options.folders || []), ...await refresh(path.join(dir, `${e.bot.id}.code`), e.bot.code, ctl.signal),
+      ];
+      const answer = await work({ charge() {
+        allowance(e, true, options.outbox);
+        charged = true;
+      }, app: app(), signal: ctl.signal, bot: { ...e.bot, memory: memoryFile(e.bot.id) }, why, ...options, folders });
+      if (ctl.signal.aborted) return;
+      if (answer.busy) e.workTrouble = 'The chat is already busy.';
+      else {
+        e.workTrouble = answer.trouble;
+        e.result = answer.result;
+        e.proposals = answer.proposals;
+        if (answer.result) {
+          try {
+            store.change(e.bot.id, state => {
+              const previous = options.followUp && state.finished;
+              const lineage = options.lineage || (previous?.root && { root: previous.root, step: previous.step, history: previous.history }) || { root: randomUUID(), step: 0 };
+              const sent = new Set(options.outbox || []);
+              return { ...state, inFlight: undefined, finished: { ...lineage, outside: !!options.outside || !!answer.outside, result: answer.result },
+                outbox: (state.outbox || []).filter(row => !sent.has(row.id)) };
+            });
+          } catch { e.writeBlocked = true; e.workTrouble = SAVE_ERROR; return; }
+          return true;
+        }
+      }
+    } catch {
+      if (!ctl.signal.aborted) e.workTrouble = e.writeBlocked ? SAVE_ERROR : 'The bot could not finish its work.';
+    } finally {
+      if (charged && options.outbox && !e.writeBlocked && store.load(e.bot.id).inFlight) e.workTrouble ||= 'A paid queue job may already have run. Dismiss its queued items before retrying.';
+      e.working = undefined;
+      const queued = e.queued;
+      e.queued = undefined;
+      revision++;
+      if (!options.outbox) scheduleBatch(e);
+      if (queued && !ctl.signal.aborted) void wake(e, queued.why, queued.options);
+    }
+  }
+  function stopWork(e) {
+    e.working?.abort();
+    if (e.batchTimer !== undefined) timers.clearTimeout(e.batchTimer);
+    e.batchTimer = undefined;
+    e.queued = e.proposals = undefined;
+  }
+  function allowance(e, charge = false, ids) {
+    const id = e.bot.id, limit = e.bot.perDay ?? 6;
+    if (!limit && !charge) return { wait: Infinity };
+    let next, accepted = false;
+    try {
+      store.change(id, state => {
+        const old = state.budget || {};
+        next = windowAt(old, now, limit);
+        if (charge && (next.wait || state.inFlight || (ids && !ids.every(id => state.outbox?.some(row => row.id === id))))) return state;
+        if (!charge && state.budget && next.time === old.time && next.starts.length === old.starts?.length) return state;
+        if (charge) { next.starts.push(next.time); accepted = true; }
+        return { ...state, budget: { time: next.time, starts: next.starts }, ...(charge && ids && { inFlight: ids }) };
+      });
+    } catch (err) { if (charge) e.writeBlocked = true; throw err; }
+    if (charge && !accepted) throw Error('The job is no longer eligible.');
+    return next;
+  }
+  function scheduleBatch(e, retry = 0) {
+    if (stopped || !e.bot.on || e.working || e.writeBlocked || e.batchTimer !== undefined) return;
+    if (e.bot.perDay === 0) return;
+    const { outbox, inFlight } = store.load(e.bot.id), first = outbox?.[0];
+    if (!first || inFlight) return;
+    let wait;
+    try { wait = allowance(e).wait; } catch { e.workTrouble = 'The paid-start record could not be saved.'; revision++; return; }
+    if (!Number.isFinite(wait)) return;
+    e.batchTimer = timers.setTimeout(async () => {
+      e.batchTimer = undefined;
+      if (stopped || !e.bot.on || e.working) return;
+      const pending = store.load(e.bot.id).outbox || [];
+      if (!pending.length) return;
+      const first = pending[0], hand = !!first.handover;
+      const batch = [first];
+      let size = first.dossier?.length || 0;
+      if (!hand) for (const row of pending.slice(1, 12)) {
+        if (row.handover || size + row.dossier.length + 2 > 180000) break;
+        batch.push(row);
+        size += row.dossier.length + 2;
+      }
+      const done = await wake(e, hand ? 'Read handover.md.' : 'New PR items need review. Read github.md.', {
+        outbox: batch.map(row => row.id), outside: hand ? first.outside : true, lineage: first.lineage,
+        job: hand ? e.bot.job || 'Continue the finished job described in handover.md.' : e.bot.job || 'Review my pull requests and tell me only what needs me.',
+        ...(hand ? { handover: first.handover } : { dossier: batch.map(row => row.dossier).join('\n\n') }),
+      });
+      if (stopped || !entries.has(e.bot.id)) return;
+      scheduleBatch(e, done ? 0 : 120000);
+    }, Math.max(wait, first.ready - now(), retry, 0));
+  }
+  function scheduleWork(e) {
+    if (e.workTimer !== undefined) timers.clearTimeout(e.workTimer);
+    e.workTimer = undefined;
+    if (stopped || !e.bot.on || !e.bot.job || !e.bot.every || e.bot.perDay === 0 || e.writeBlocked) return;
+    e.workTimer = timers.setTimeout(() => {
+      if (stopped || !entries.has(e.bot.id) || !e.bot.on) return;
+      const pending = wake(e, 'Your scheduled job is due.');
+      scheduleWork(e);
+      return pending;
+    }, e.bot.every * 60000);
+  }
+  function schedule(e, first) {
+    clear(e);
+    if (e.pending) e.again ||= !!first;   // it starts after the look that runs now
+    if (stopped || !e.bot.on || e.pending || !entries.has(e.bot.id)) return;
+    if (e.bot.job && !e.bot.projects.length && !e.bot.mine) return;
+    const delay = first && (!e.bot.job || e.bot.projects.length || e.bot.mine) && soon || e.bot.minutes * 60000;
+    e.next = now() + delay;
+    e.timer = timers.setTimeout(() => look(e.bot.id), delay);
+  }
+  function look(id) {
+    const e = find(id);
+    if (e.pending) return e.pending;
+    clear(e);
+    if (store.load(id).damaged) return Promise.resolve();
+    const bot = e.bot, ctl = new AbortController(), { signal } = ctl;
+    e.ctl = ctl;
+    revision++;
+    const cancelled = () => signal.aborted;
+    const fetch = endpoint => {
+      const stop = () => Object.assign(Error('The bot stopped.'), { code: 'STOPPED' });
+      if (cancelled()) return Promise.reject(stop());
+      return new Promise((resolve, reject) => {
+        const abort = () => reject(stop());
+        signal.addEventListener('abort', abort, { once: true });
+        Promise.resolve().then(() => {
+          if (cancelled()) throw stop();
+          return get(endpoint, signal, bot);
+        }).then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+      });
+    };
+    if (bot.mine || bot.job && bot.projects.length) {
+      e.pending = (async () => {
+        let result;
+        const { pulls: cursor } = store.load(id);
+        const prior = { pulls: cursor };
+        try { result = await pulls(bot.projects, bot.mine, prior, fetch); }
+        catch (err) { result = { errors: [{ code: err.code }], events: [], skipped: [], after: prior }; }
+        if (cancelled()) return;
+        const { after, events, skipped, errors } = result;
+        const time = now(), found = [...events.map(({ dossier, ...row }) => row), ...skipped];
+        const stats = { ...e.stats, last: time, trouble: fix(errors), news: e.stats.news + events.length,
+          found: [...found.map(row => ({ ...row, time })), ...e.stats.found].slice(0, 30) };
+        store.change(id, latest => ({ ...append(latest, events.map(row => ({ id: randomUUID(), dossier: row.dossier, url: row.url, ready: time + 120000 }))), pulls: after.pulls, stats }));
+        e.stats = stats;
+        scheduleBatch(e);
+        if (errors.length) await tell(bot, [], errors, signal);
+      })().catch(err => { if (!cancelled()) e.stats.trouble = err.code === 'OUTBOX_FULL' ? 'The queue is full. PR updates will be checked again when there is room.' : SAVE_ERROR; }).finally(() => {
+        const { again } = e;
+        e.pending = e.ctl = e.again = undefined;
+        schedule(e, again);
+        revision++;
+      });
+      return e.pending;
+    }
+    let why;
+    e.pending = round(dir, bot.projects, fetch, async (events, errors) => {
+      await tell(e.bot, events, errors, signal);
+      if (events.length) why = JSON.stringify(events);
+    }, cancelled, {
+      id, now, store, record: (_, events, errors, time) => ({
+        last: time, trouble: fix(errors),
+        quiet: (day(time) === day(e.stats.last) ? e.stats.quiet : 0) + Number(!events.length && !errors.length),
+        news: e.stats.news + events.length,
+        found: [...events.map(event => ({ time, ...event })), ...e.stats.found].slice(0, 30),
+      }),
+    }).then(stats => { if (stats && !cancelled()) {
+        e.stats = stats;
+        if (e.bot.on) void wake(e, why, { outside: true });
+      } }, () => {
+      if (!cancelled()) e.stats.trouble = 'The finds could not be saved. Is the disk full?';
+    }).finally(() => {
+      const { again } = e;
+      e.pending = e.ctl = e.again = undefined;
+      schedule(e, again);
+      revision++;
+    });
+    return e.pending;
+  }
+  function list() {
+    return [...entries.values()].map(e => {
+      const { bot, stats, next } = e;
+      const saved = store.load(bot.id);
+      const trouble = (saved.damaged && DAMAGED) || e.workTrouble || (saved.inFlight && !e.working ? 'A paid queue job may already have run. Dismiss its queued items before retrying.' : '') || stats.trouble;
+      const state = e.working ? 'working' : e.pending && !e.ctl.signal.aborted ? 'looking' : !bot.on || stopped ? 'off' : trouble ? 'trouble' : 'waiting';
+      return structuredClone({ ...bot, ...stats, trouble, damaged: !!saved.damaged, pending: (saved.outbox || []).map(row => row.id), pendingJobs: saved.outbox?.length || 0, compacted: saved.compacted || 0, ...((bot.job || e.working || e.result) && { memory: memoryFile(bot.id), result: e.result }), quiet: day(now()) === day(stats.last) ? stats.quiet : 0, next, state });
+    });
+  }
+  function unique(name, id) {
+    if (configs().some(b => b.id !== id && (b.name.toLowerCase() === name.toLowerCase() || b.id === name.toLowerCase()))) {
+      throw Error('Choose a name not already used by another bot.');
+    }
+  }
+  function update(e, bot) {
+    persist(configs().map(b => b.id === bot.id ? bot : b));
+    e.bot = bot;
+  }
+  for (const e of entries.values()) { schedule(e, true); scheduleWork(e); scheduleBatch(e); }
+  return {
+    list, look,
+    run(id, { job, model, effort, followUp = false, folders = [] } = {}) {
+      const e = find(id);
+      if (!e.bot.on) return 'Turn the bot on first.';
+      if (e.writeBlocked) return SAVE_ERROR;
+      if (store.load(id).inFlight) return 'A paid queue job may already have run. Dismiss its queued items before retrying.';
+      if (e.bot.perDay === 0) return 'The daily limit is zero; no paid job was started.';
+      if (typeof job !== 'string' || !job.trim() || job.length > 2000) return 'Supply a job of 1 to 2000 characters.';
+      if ([model, effort].some(value => value !== undefined && typeof value !== 'string')) return 'Use text for model and effort.';
+      if (!Array.isArray(folders) || folders.length > 10 || folders.some(folder => typeof folder !== 'string')) return 'Supply up to ten absolute folder paths.';
+      if (typeof followUp !== 'boolean') return 'Use true or false for followUp.';
+      const busy = !!e.working;
+      void wake(e, 'A caller asked you to do this job now.', { job: job.trim(), model, effort, followUp, folders });
+      if (busy) return 'The bot is already working; at most one job waits.';
+      return 'The bot started. Use show with its name to see the result.';
+    },
+    handover(from, to, input) {
+      const source = find(from), target = find(to);
+      if (source.working || !target.bot.on || from === to) return 'Choose a finished source and a different bot that is on.';
+      const last = store.load(from).finished || {};
+      if (!last.root) return 'The source has no finished job.';
+      const step = Math.max(last.step || 0, handovers.used(last.root));
+      if (step >= LIMIT) return 'This job reached its five handovers.';
+      const values = ['why', 'done', 'proof', 'needed'].map(key => input?.[key]);
+      if (values.some(value => typeof value !== 'string' || !value.trim() || value.length > 4000)) return 'Provide why, done, proof and needed, each up to 4000 characters.';
+      const clean = values.map(value => redact(value.trim()));
+      const fingerprint = createHash('sha256').update(JSON.stringify(clean)).digest('hex');
+      const key = `${last.root}:${fingerprint}`, history = last.history || {};
+      const state = store.load(to);
+      if (state.received?.[key] || (history[key] || []).includes(to)) return 'That bot already had this content in this job.';
+      const lineage = { root: last.root, step: step + 1, history: { ...history, [key]: [...(history[key] || []), from, to] } };
+      const handover = [`From: ${source.bot.name}`, `To: ${target.bot.name}`, `First job: ${last.root}`, `Step: ${lineage.step}`,
+        ...['Why', 'What was done', 'Proof', 'What is needed'].map((label, i) => `${label}: ${clean[i]}`)].join('\n\n');
+      if ((state.outbox || []).length >= 99) return 'The receiving bot queue is full; no handover was queued.';
+      handovers.during(last.root, lineage.step, () => store.change(to, latest => ({ ...append(latest, [{ id: randomUUID(), ready: now(), handover, outside: last.outside, lineage }]),
+        received: { ...latest.received, [key]: true } })));
+      revision++;
+      scheduleBatch(target);
+      return 'Handover queued. It counts toward the daily limit of the receiving bot.';
+    },
+    // `ids` are the items the person saw. What came in since then stays.
+    dismiss(id, ids) {
+      const e = find(id), seen = new Set(ids);
+      store.change(id, state => {
+        const outbox = ids ? (state.outbox || []).filter(row => !seen.has(row.id)) : [];
+        const left = state.inFlight?.filter(id => outbox.some(row => row.id === id));
+        return { ...state, outbox, compacted: outbox.length ? state.compacted : 0, inFlight: left?.length ? left : undefined };
+      });
+      if (!e.writeBlocked) e.workTrouble = undefined;
+      revision++;
+      scheduleBatch(e);
+    },
+    // How many jobs ran today is unknown then, so today begins with the highest limit there is used up: raising it frees none.
+    restart(id) {
+      const e = find(id), time = now();
+      if (!store.load(id).damaged) return;
+      store.restart(id, { stats: e.stats, budget: { time, starts: Array(MOST).fill(time) } });
+      e.writeBlocked = false;
+      e.workTrouble = undefined;
+      revision++;
+      schedule(e, true);
+      scheduleWork(e);
+    },
+    proposal(id) { return find(id).proposals; },
+    accept(id, proposal) {
+      const e = find(id);
+      if (!e.proposals || e.proposals !== proposal || !e.bot.on) return 'No memory proposals to accept.';
+      const folder = memoryFile(id);
+      if (!applyMemory(folder, e.proposals)) return 'Memory update could not be saved.';
+      e.proposals = undefined;
+      revision++;
+      return 'Memory proposals saved.';
+    },
+    rev: () => revision,
+    add(input) {
+      if (stopped || entries.size >= 10) throw Error('Use an active Bots plugin with fewer than 10 bots.');
+      const data = fields(input);
+      unique(data.name);
+      const base = data.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'bot';
+      let id = base, i = 1;
+      while (id === 'bots' || entries.has(id) || configs().some(b => b.name.toLowerCase() === id) || fs.existsSync(stateFile(id)) || fs.existsSync(memoryFile(id)) || fs.existsSync(chatFile(id)) || fs.existsSync(path.join(dir, `${id}.log.jsonl`))) id = `${base}-${++i}`;
+      let kind = 0;   // its colour, which it keeps when another bot goes
+      while (configs().some(b => b.kind === kind)) kind++;
+      const bot = { id, ...data, on: true, kind };
+      persist([...configs(), bot]);
+      const e = entry(bot);
+      entries.set(id, e);
+      schedule(e, true);
+      scheduleWork(e);
+      return list().find(b => b.id === id);
+    },
+    change(id, input) {
+      const e = find(id), data = fields({ ...e.bot, ...input }), more = data.projects.some(p => !e.bot.projects.includes(p));
+      unique(data.name, id);
+      update(e, { ...e.bot, ...data });
+      schedule(e, more);
+      scheduleWork(e);
+      if (e.batchTimer !== undefined) timers.clearTimeout(e.batchTimer);
+      e.batchTimer = undefined;
+      scheduleBatch(e);
+      return list().find(b => b.id === id);
+    },
+    turn(id, on) {
+      const e = find(id);
+      if (typeof on !== 'boolean') throw Error('Choose on or off for the bot.');
+      update(e, { ...e.bot, on });
+      if (!on) { e.ctl?.abort(); stopWork(e); }
+      schedule(e, true);
+      scheduleWork(e);
+      scheduleBatch(e);
+    },
+    remove(id) {
+      const e = find(id);
+      persist(configs().filter(b => b.id !== id));
+      stopWork(e);
+      if (e.workTimer !== undefined) timers.clearTimeout(e.workTimer);
+      entries.delete(id);
+      clear(e);
+      e.ctl?.abort();
+      fs.rmSync(stateFile(id), { force: true });
+      fs.rmSync(path.join(dir, `${id}.log.jsonl`), { force: true });
+    },
+    seen(id) {
+      const e = find(id), stats = { ...e.stats, news: 0 };
+      store.change(id, state => ({ ...state, stats }));
+      e.stats = stats;
+      revision++;
+    },
+    stop() {
+      stopped = true;
+      for (const e of entries.values()) { clear(e); e.ctl?.abort(); stopWork(e); scheduleWork(e); }
+      revision++;
+    },
+  };
+}
+
+module.exports = { bots };

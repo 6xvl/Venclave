@@ -8,7 +8,9 @@ var VenclaveProviders = (function () {
     #venclave .v-open{flex:1;min-width:0;display:flex!important;align-items:center;gap:12px;text-align:left}
     #venclave .v-open>span:last-child{min-width:0}
     #venclave .v-open b{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;overflow-wrap:anywhere}
-    #venclave .v-letter{flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:9px;background:var(--v-hover);font-weight:600}
+    #venclave .v-letter{flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:9px;background:var(--v-hover);font-weight:600;transition:background .14s,color .14s}
+    #venclave .v-letter.v-lit{background:var(--v-accent);color:${typeof inkOn === 'function' ? inkOn('var(--v-accent)') : '#fff'}}
+    #venclave .v-letter i{width:18px;height:18px;background:currentColor;mask:var(--v-logo) center/contain no-repeat}
     #venclave .v-paid{padding:0 6px;border-radius:5px;background:var(--v-hover);font-size:11px;line-height:17px;font-weight:500;color:var(--v-dim)}
     #venclave .v-how{display:block;font-size:13px;color:var(--v-dim);overflow-wrap:anywhere}
     #venclave .v-how::before{content:"";display:inline-block;width:7px;height:7px;margin:0 7px 1px 0;border-radius:50%;background:var(--v-dim)}
@@ -34,7 +36,8 @@ var VenclaveProviders = (function () {
     #venclave .v-mark2{align-self:stretch;font-size:12px;line-height:16px;color:var(--v-dim)}
     #venclave .v-mark2.v-bad{color:var(--v-bad)}
     #venclave .v-find{width:180px;height:28px;padding:0 10px;border:0;border-radius:8px;background:var(--v-hover);font-size:13px!important}
-    #venclave .v-tile{display:flex!important;flex-direction:column;gap:2px;min-width:0;padding:13px 14px!important;border-radius:12px;background:var(--cds-fill-card,#ffffff08)!important;box-shadow:inset 0 0 0 1px var(--v-line);text-align:left}
+    #venclave .v-tile{display:grid!important;grid-template-columns:32px 1fr;align-content:start;gap:2px 12px;min-width:0;padding:13px 14px!important;border-radius:12px;background:var(--cds-fill-card,#ffffff08)!important;box-shadow:inset 0 0 0 1px var(--v-line);text-align:left}
+    #venclave .v-tile>.v-letter{grid-row:1/3}
     #venclave .v-tile:hover:not(:disabled){background:var(--v-hover)!important}
     #venclave .v-tile:disabled{opacity:.55}
     #venclave .v-tile small{font-size:13px;line-height:18px;color:var(--v-dim)}
@@ -199,6 +202,15 @@ var VenclaveProviders = (function () {
   }
   function chats(n) { return n === 1 ? '1 chat uses' : n + ' chats use'; }
 
+  // Its logo, a house for a server on this PC or in the network, or its first letter, on the theme's colour: white or black, whichever can be seen on that.
+  function face(p, on) {
+    var uri = p.logo && status.logos && status.logos[p.logo], f = kit.el('span', 'v-letter' + (on ? ' v-lit' : ''), uri || p.home ? '' : p.name.charAt(0).toUpperCase());
+    f.setAttribute('aria-hidden', 'true');
+    if (uri) { var logo = kit.el('i'); logo.style.setProperty('--v-logo', 'url("' + uri + '")'); f.appendChild(logo); }
+    else if (p.home) f.appendChild(kit.icon('house', 18));
+    return f;
+  }
+
   function drawList(list) {
     var check = button(waiting('check') ? 'Checking' : 'Check now', 'check', function () { send('check', 'check', {}); }, 'reload');
     check.disabled = !!waiting('check');
@@ -233,8 +245,7 @@ var VenclaveProviders = (function () {
     var rows = kit.el('div', 'v-rows');
     status.list.forEach(function (p) {
       var row = kit.el('div', 'v-line'), open = kit.el('button', 'v-open'), words = kit.el('span'), name = kit.el('b', '', p.name);
-      var letter = kit.el('span', 'v-letter', p.name.charAt(0).toUpperCase());
-      letter.setAttribute('aria-hidden', 'true');
+      var letter = face(p, p.on);
       if (p.paid) name.appendChild(kit.el('span', 'v-paid', 'Costs money'));
       words.appendChild(name);
       words.appendChild(how(p));
@@ -261,8 +272,9 @@ var VenclaveProviders = (function () {
     part(list, 'Add a provider', [button('Back', 'back', function () { go('list', '', 'add'); }, 'back')]);
     list.appendChild(kit.el('p', 'v-lead', 'These services cost money: you make an account there and pay them for what you use. What you write in a chat with one goes to that service.'));
     var grid = kit.el('div', 'v-grid');
-    var tile = function (name, about, control, run) {
+    var tile = function (name, about, control, run, logo) {
       var t = kit.el('button', 'v-tile');
+      t.appendChild(face({ name: logo ? name : '+', logo: logo }, true));
       t.appendChild(kit.el('b', '', name));
       t.appendChild(kit.el('small', '', about));
       t.setAttribute('data-control', control);
@@ -270,7 +282,7 @@ var VenclaveProviders = (function () {
       grid.appendChild(t);
       return t;
     };
-    status.services.forEach(function (s) { tile(s.name, s.added ? 'Added' : s.about, 'pick ' + s.id, function () { go('form', s.id, 'add key'); }).disabled = s.added; });
+    status.services.forEach(function (s) { tile(s.name, s.added ? 'Added' : s.about, 'pick ' + s.id, function () { go('form', s.id, 'add key'); }, s.logo).disabled = s.added; });
     tile('Your own', 'Another service, or a server at home. You need its address.', 'pick own', function () { go('form', '', 'add name'); });
     list.appendChild(grid);
   }

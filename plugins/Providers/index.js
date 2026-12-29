@@ -13,6 +13,7 @@ const { known: knownIn, isClaude, EARLIER } = require('../_core/known');
 const { records: recordsIn } = require('./records');
 const { keys: keysIn, binding } = require('./keys');
 const { bound, test, made } = require('./own');
+const logoFor = require('./logos');
 const tab = require('./tab');
 
 const TRIES = 60, AGAIN = 2000, LOOK = 15000, HOUR = 60 * 60 * 1000, SOON = 60 * 1000, MANY = 25, FIRST = 10;
@@ -99,17 +100,11 @@ function helpers(providers, envOf) {
   return all;
 }
 
-// Who can answer in a chat, for Themes, which shows it. A logo is a file in `logos` with a name that is in the model's or the
-// provider's: whatever Qwen runs on this PC has Qwen's.
-const senders = (usable, folder) => {
-  let files = [];
-  try { files = fs.readdirSync(folder).filter(f => f.endsWith('.svg')); } catch (e) {}
-  return usable.map(([id, p]) => {
-    const name = !p.key && p.list && Object.values(p.models)[0] || p.name, file = files.find(f => (name + ' ' + id).toLowerCase().includes(f.slice(0, -4)));
-    const logo = file ? 'data:image/svg+xml,' + encodeURIComponent(fs.readFileSync(path.join(folder, file), 'utf8').replace(/currentColor/g, '#fff').replace(/ (height|width|style)="[^"]*"/g, '')) : '';
-    return { id, name, logo };
-  });
-};
+// Who can answer in a chat, for Themes, which shows it. Whatever Qwen runs on this PC has Qwen's logo.
+const senders = usable => usable.map(([id, p]) => {
+  const model = !p.key && p.list && Object.values(p.models)[0], logo = logoFor(model, id, p.name);
+  return { id, name: model || p.name, logo: logo ? logo.uri.replace(/%23000/g, '%23fff') : '' };
+});
 
 // Says whether a message is for one of ours. The chat has the same rule from the same file, see `agents.ts`.
 const RULE = require('./agents-plugin/called.json');
@@ -339,7 +334,7 @@ const plugin = definePlugin({
       const rooms = claudeRooms(app, (model, room) => menu.room(model, room), kept);
       turn.undo.push(rooms.stop);
       const want = models => rooms.want(models.filter(m => /^\w[\w.:[\]-]*$/.test(m) && !providerOf(m)));
-      const menu = pages(ctx, turn, () => JSON.stringify([all, names, mostUsed(app).slice(0, 10), callable(who()), senders(usable(), path.join(ctx.pluginDir, 'logos')), safe()]), askProvider, chatSize, want);
+      const menu = pages(ctx, turn, () => JSON.stringify([all, names, mostUsed(app).slice(0, 10), callable(who()), senders(usable()), safe()]), askProvider, chatSize, want);
       // A local server can start or stop, and the most used models change. The pages hear of it only when something did.
       const show = () => {
         list();

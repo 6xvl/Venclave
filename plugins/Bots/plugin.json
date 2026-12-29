@@ -1,0 +1,9 @@
+{
+  "description": "Helpers with a job, a model and a memory of their own. They work by themselves, watch your GitHub projects and hand work to each other. You find them in the Bots tab, at the top of each chat, or by asking Claude.",
+  "defaultEnabled": false,
+  "uses": ["notice"],
+  "settings": {
+    "crews": { "type": "switch", "label": "Crews: helpers in one new chat that hand work to each other (uses more tokens)", "default": false },
+    "sounds": { "type": "switch", "label": "Sounds", "default": true }
+  }
+}

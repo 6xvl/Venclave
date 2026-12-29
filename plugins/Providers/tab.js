@@ -30,6 +30,8 @@ function stateOf({ on, broken, builtIn, local, near, needsKey, state, models, na
   })[state] || ['Not checked yet', 'off', ''];
 }
 
+const logoFor = require('./logos');
+
 module.exports = function tab({ builtIn, providers, records, keys, states, keyOf, known, keyInFile, check, build, show, chats, browse }) {
   let rev = 0, last = '', held = null, line = Promise.resolve();   // held: a key that was typed for a provider still being added
 
@@ -43,13 +45,14 @@ module.exports = function tab({ builtIn, providers, records, keys, states, keyOf
     const models = listed.map(m => ({ id: m.id, name: m.name || m.id, on: !hidden.has(m.id), hand: !!(record.models || []).some(h => h.id === m.id) }));
     const at = states.get(id) || {}, takesKey = own || !!p.key;
     const [word, tone, next] = stateOf({ on, broken, builtIn: !own, local, near, needsKey: takesKey && !key && !near, state: at.state, models: models.length, name });
-    return { id, name, own, link: !!(service || (!own && p.keys)), broken: !!broken, on, word, tone, next, checked: on && at.state !== 'checking' && at.at || 0, takesKey, key, keyInFile: !own && keyInFile(p), paid: takesKey && !near,
+    return { id, name, logo: logoFor(record.service, local && listed[0]?.name, name, id)?.key || '', home: local || near, own, link: !!(service || (!own && p.keys)), broken: !!broken, on, word, tone, next, checked: on && at.state !== 'checking' && at.at || 0, takesKey, key, keyInFile: !own && keyInFile(p), paid: takesKey && !near,
       url: own && !service ? record.url || '' : '', format: record.shape || '', main: (models.find(m => m.on && m.id === record.main) || models.find(m => m.on) || {}).id || '', share: record.share || 0, models, chats: chats(id), call: own ? '@' + id : '' };
   }
-  const status = () => ({
-    list: [...Object.keys(builtIn), ...records.ids().filter(id => !Object.hasOwn(builtIn, id))].map(row),
-    services: Object.entries(services).map(([id, { name, about }]) => ({ id, name, about, added: !!records.read(id) })),
-  });
+  const status = () => {
+    const list = [...Object.keys(builtIn), ...records.ids().filter(id => !Object.hasOwn(builtIn, id))].map(row);
+    const offered = Object.entries(services).map(([id, { name, about }]) => ({ id, name, about, logo: logoFor(name)?.key || '', added: !!records.read(id) }));
+    return { list, services: offered, logos: Object.fromEntries([...list, ...offered].filter(p => p.logo).map(p => [p.logo, logoFor(p.logo).uri])) };   // each picture once
+  };
   // When it was checked changes all the time for a server on this PC, and alone is no news.
   const look = () => { const now = JSON.stringify(status(), (k, v) => k === 'checked' ? undefined : v); if (now !== last) { last = now; rev++; } };
   // The check goes on by itself, and the tab hears when it is done.
