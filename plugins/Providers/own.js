@@ -43,7 +43,7 @@ async function test({ service, url, shape }, key) {
   if (known) {
     if (!key) return { state: 'key' };
     const proved = known.proof ? await ask(known.proof) : { state: 'ready' };
-    const found = proved.state === 'ready' ? await ask(known.api + '/models') : proved;
+    const found = proved.state === 'ready' ? await ask(known.models || known.api + '/models') : proved;
     return found.rows ? { state: 'ready', api: known.api, shape: known.shape, models: modelsOf(found.rows) } : { state: found.state === 'ready' ? 'nolist' : found.state };
   }
   let best = null;
@@ -59,6 +59,16 @@ async function test({ service, url, shape }, key) {
 }
 
 function made(id, record, keyOf) {
+  if (record.folder) {
+    const source = Object.create(require('./providers/codex'));
+    source.folder = record.folder;
+    source.name = record.name;
+    const rooms = source.rooms;
+    const models = Object.entries(source.models).map(([real, name]) => ({ id: real, name, room: rooms[real] }));
+    const p = made(id, { name: record.name, models, hidden: record.hidden, main: record.main || source.main, url: source.url }, keyOf);
+    return { ...p, provider: 'codex', folder: record.folder, key: null, paid: false, tools: source.tools,
+      shape: source.shape, url: source.url, headers: () => source.headers() };
+  }
   const service = services[record.service], seen = record.seen || {}, near = !service && isNear(record.url);
   const shape = service ? service.shape : record.shape || seen.shape || 'chat';
   const api = service ? service.api : [record.url, record.url + '/v1'].includes(seen.api) ? seen.api : record.url;
@@ -66,7 +76,7 @@ function made(id, record, keyOf) {
   const hidden = new Set(record.hidden), shown = ids.filter(([, m]) => !hidden.has(m.id)).map(([model]) => model);
   const main = record.main && idOf(id, record.main);
   return {
-    name: record.name || (service ? service.name : id), own: true, discovered: record.discovered === true, near, key: id, binding: bound(record), paid: !near, share: record.share || 0,
+    provider: record.provider, name: record.name || (service ? service.name : id), own: true, discovered: record.discovered === true, near, key: id, binding: bound(record), paid: !near, share: record.share || 0,
     url: api + PATHS[shape], shape, usage: service && service.usage,
     models: Object.fromEntries(ids.map(([model, m]) => [model, m.name || last(m.id)])),
     real: Object.fromEntries(ids.map(([model, m]) => [model, m.id])),

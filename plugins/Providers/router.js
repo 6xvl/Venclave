@@ -253,7 +253,8 @@ async function handle(req, res, providers, secret, keyOf, limits, log, pool, gon
   const large = raw.byteLength > 65536;
   const asked = large ? null : parse(raw);
   const format = provider.shape || 'messages', shape = SHAPES[format];
-  const count = path === '/v1/messages/count_tokens', chat = req.headers['x-claude-code-session-id'];
+  const count = path === '/v1/messages/count_tokens', session = req.headers['x-claude-code-session-id'];
+  const chat = provider.provider && session ? `${id}:${session}` : session;
   let mode = agent ? { lean: false } : modes.get(chat), substitutes, recall;
   let reply, stream, guess = Infinity, model, key, listed, capacity, requested, room, ask, streaming;
   function options(info) {
@@ -289,7 +290,7 @@ async function handle(req, res, providers, secret, keyOf, limits, log, pool, gon
     if (chat && !agent) modes.set(chat, mode = { lean: done.lean, active: done.active });
     substitutes = toolCatalog.substitutions(done.hidden || [], done.tools?.map(t => t.name));
     recall = done.recall;
-    remember(chat, done.entries);
+    remember(session, done.entries);
     headers ||= { ...(provider.key && { 'x-api-key': login }), ...(provider.headers && provider.headers()) };
     reply = await fetch(provider.url, {
       method: 'POST', signal: left.signal, ...((provider.own || provider.key) && { redirect: 'error' }),
@@ -400,7 +401,8 @@ function open(providers, keyOf, kept, log, gone = () => '') {
   const pool = views();
   const sessions = new Map();
   const server = http.createServer((req, res) => {
-    const chat = req.headers['x-claude-code-session-id'];
+    const session = req.headers['x-claude-code-session-id'];
+    const chat = session && req.url.split('/')[1] + ':' + session;
     const start = () => !res.destroyed && handle(req, res, providers, kept.secret, keyOf, kept.limits, log, pool, gone, kept.catalogModes);
     const task = (sessions.get(chat) || Promise.resolve()).then(start).catch(e => {
       if (res.destroyed) return;

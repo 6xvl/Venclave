@@ -86,7 +86,7 @@ const offered = p => Object.entries(p.models).filter(([model]) => !(p.hidden && 
 const HERE = ['--strict-mcp-config', '--disable-slash-commands', '--tools', 'Bash,Read,Edit,Write,Grep,Glob',
   '--system-prompt', 'You do one small job for another agent, with your tools. Do only what it asks. Answer short and with facts you have seen: paths with line numbers, names, numbers. Say so when you did not find something.'];
 function helpers(providers, envOf) {
-  const one = (id, of, p, more) => ({ id, calls: [id], name: p.name, model: p.main, models: offered(p).map(([model]) => model), ...(p.own && { own: true, paid: p.paid, share: p.share }), tools: p.tools, env: agentEnv(envOf(of, p.main, true)), args: [], native: id !== 'local', ...more });
+  const one = (id, of, p, more) => ({ id, calls: [id], name: p.name, model: p.main, models: offered(p).map(([model]) => model), ...(p.provider && { provider: p.provider, folder: p.folder }), ...(p.own && { own: true, paid: p.paid, share: p.share }), tools: p.tools, env: agentEnv(envOf(of, p.main, true)), args: [], native: id !== 'local', ...more });
   const all = providers.filter(([, p]) => p.main).map(([id, p]) => one(id, id, p, {
     about: `An agent that runs on ${p.name} (${p.main}), not on Claude, with ${p.tools ? 'only the tools for files, search and commands: no MCP, web, skills or CLAUDE.md, so put the rules that matter in the prompt' : 'Claude Code\'s own tools'}. Use it when the user names ${p.name} or one of its models, or wants a second opinion from another AI. ${p.own && !p.paid ? 'It runs on a server of the user\'s own.' : 'It is billed to the user\'s account there.'} For another model make the first line of the prompt "model: <id>", with one of ${offered(p).slice(0, 20).map(([model]) => model).join(', ')}.` }));
   const here = providers.filter(([, p]) => p.list && !p.key);
@@ -187,6 +187,8 @@ const plugin = definePlugin({
     const file = await ctx.venclave.setting('keys');
     if (over()) return;
     const builtIn = load(path.join(ctx.pluginDir, 'providers')), records = recordsIn(path.join(data, 'ProviderList'), id => Object.hasOwn(builtIn, id)), keys = keysIn(path.join(data, 'ProviderKeys'));
+    const accounts = require('./claude-accounts').accounts(ctx.electron.app?.getPath?.('home') || require('os').homedir(), records,
+      () => [require('../_core/claude-code').claudeCode(ctx.electron.app.getPath('userData'))], id => !!known.providers()[id], () => turn.app.sessions, text => ctx.venclave.notice({ type: 'problem', title: 'Claude account', text }));
     turn.voices = voiceServices.create(data);
     turn.voiceLoop = voiceServices.loop;
     const providers = {};   // those that are on, as the router and the menu have them
@@ -202,6 +204,10 @@ const plugin = definePlugin({
       for (const id of Object.keys(providers)) if (!isOn(id)) delete providers[id];
       for (const id of [...Object.keys(builtIn), ...own].filter(isOn)) {
         const record = records.read(id) || {};
+        if (record.provider === 'claude') {
+          providers[id] = { name: record.name, own: true, provider: 'claude', folder: record.folder, models: {} };
+          continue;
+        }
         if (!own.includes(id)) builtIn[id].hidden = new Set(record.hidden);
         providers[id] = own.includes(id) ? made(id, record, () => ownKey(id, bound(record))) : builtIn[id];
       }
@@ -209,9 +215,10 @@ const plugin = definePlugin({
     build();
     // One without a key or a login is not offered. A server on this PC is, while it runs.
     const ready = ([id, p]) => {
+      if (p.provider === 'claude') return false;
       const state = states.get(id)?.state;
       if (state === 'refused' || (state === 'down' && p.discovered)) return false;
-      try { return p.own ? p.near || !!keyOf(p) : p.key ? !!keyOf(p) : p.headers ? !!p.headers() : !!p.list; } catch (e) { return false; }
+      try { return p.folder ? !!p.headers() : p.own ? p.near || !!keyOf(p) : p.key ? !!keyOf(p) : p.headers ? !!p.headers() : !!p.list; } catch (e) { return false; }
     };
     const usable = () => Object.entries(providers).filter(ready);
     // As the router has it, or 0.
@@ -223,6 +230,12 @@ const plugin = definePlugin({
       names = [...new Map(those.map(([, p]) => [p.name, { name: p.name, local: !p.key && !!p.list }])).values()];
       all = those.flatMap(([id, p]) => offered(p).map(([model, name]) => ({ id: model, name, version: (p.versions || {})[model] || '', note: (p.notes || {})[model] || '', provider: p.name, of: id, room: roomOf(id, model), ...(p.own && { own: true }) })));
       known.remember(Object.fromEntries(those), Object.fromEntries(those.filter(([, p]) => !p.own).flatMap(([id, p]) => Object.keys(p.models).map(model => [model, id]))));
+      for (const [id, p] of Object.entries(providers)) if (p.provider === 'claude' && states.get(id)?.state === 'ready') {
+        names.push({ name: p.name, local: false });
+        for (const model of turn.app?.availableCodeModelIds || []) if (isClaude(model) && !providerOf(model) && /^[\w.\[\]-]+$/.test(model)) {
+          all.push({ id: `${id}:${model}`, name: p.name + ' - ' + model, version: '', note: 'Separate Claude account', provider: p.name, of: id, room: 0, own: true });
+        }
+      }
       // A chat can be on one that isn't offered. Claude's app has to go on knowing it, or it could put its own in that place.
       const has = new Set(all.map(m => m.id));
       for (const { model } of chatsNow()) if (providerOf(model) && !has.has(model)) {
@@ -245,12 +258,20 @@ const plugin = definePlugin({
       const p = providers[id], record = records.read(id);
       if (!p) return;
       if (p.own && !record) { build(); return; }   // its file was deleted
+      if (p.provider === 'claude') {
+        const result = await accounts.status(id);
+        if (!over() && providers[id]?.folder === p.folder) states.set(id, { ...result, at: Date.now() });
+        return;
+      }
       delete p.recheck;
       let state;
       const key = p.key ? keyOf(p) : '';
-      if (p.own) {
+      if (p.folder) {
+        providers[id] = made(id, record);
+        state = ready([id, providers[id]]) ? 'ready' : 'login';
+      } else if (p.own) {
         const found = await test(record, key), now = records.read(id);
-        if (over() || !now || now.broken || now.url !== record.url || now.shape !== record.shape) return;   // changed meanwhile, and asked again for that
+        if (over() || !now || now.broken || keyOf(p) !== key || now.url !== record.url || now.shape !== record.shape) return;   // changed meanwhile, and asked again for that
         state = found.state;
         if (state === 'ready' && (found.models.length || !now.seen)) {
           const { api, shape, models } = found, seen = { api, shape, models };
@@ -266,6 +287,7 @@ const plugin = definePlugin({
     };
     const due = id => {
       const p = providers[id], was = states.get(id);
+      if (p.provider === 'claude' && was?.state === 'login') return true;
       if (!was || p.recheck || (p.list && !p.key)) return true;
       return Date.now() - was.at > (was.state === 'down' ? SOON : HOUR);
     };
@@ -319,7 +341,7 @@ const plugin = definePlugin({
       turn.undo.push(require('../_core/chat-models').register(app, providerOf));
       const models = chats(app, providerOf, () => all.map(m => m.id));
       turn.undo.push(models.off);
-      turn.undo.push(engines(starters(ctx.electron, modules), providerOf, router.env, agents));
+      turn.undo.push(engines(starters(ctx.electron, modules), providerOf, router.env, agents, undefined, accounts.start));
       turn.undo.push(() => turn.given?.());
       turn.undo.push(catchUp(app, c => has(c) || !providerOf(c.model), ctx.log));
       const titles = untitled(app, namer, text => calledBy(Object.values(told(agents)))(text), model => !!providerOf(model) && !Object.hasOwn(providers, providerOf(model)));
@@ -353,7 +375,7 @@ const plugin = definePlugin({
       turn.timer = setTimeout(again, LOOK);
     };
     turn.tab = tab({
-      builtIn, providers, records, keys, states, keyOf, known,
+      accounts, builtIn, providers, records, keys, states, keyOf, known,
       keyInFile: p => !!p.key && !p.own && !keys.get(idOf(p), binding(idOf(p), p.url)) && !!keyIn(file, p.key),
       check: checkOne, build, show: () => (turn.show || list)(),
       chats: id => chatsNow().filter(c => providerOf(c.model) === id).length,
@@ -450,4 +472,4 @@ function pages(ctx, turn, shown, ask, chatSize, want) {
   return { room, refresh: () => { const next = shown(); if (next === now) return; now = next; for (const wc of tracked.keys()) run(wc, script()); } };
 }
 
-module.exports = Object.assign(plugin, { tab: () => active && active.tab, voices: () => active?.voices, catchUp, keyIn, look, shortNames, callable, calledBy, senders, helpers, writeAgents });
+module.exports = Object.assign(plugin, { recordsIn, services: require('./services'), tab: () => active && active.tab, voices: () => active?.voices, catchUp, keyIn, look, shortNames, callable, calledBy, senders, helpers, writeAgents });

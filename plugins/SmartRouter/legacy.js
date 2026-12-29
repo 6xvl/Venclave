@@ -2,6 +2,7 @@ const sizes = ['toggle', 'small', 'medium', 'large'];
 const jobs = ['read', 'code', 'review', 'plan'];
 const defaults = { claude: 20, codex: 80, local: 40, deepseek: 0, orchestrate: 80 };
 const brain = 'Opus';
+const legacyModel = (size, job) => job === 'read' && size === 'large' ? 'gpt-6-luna' : size === 'large' || job === 'review' ? 'gpt-6.3-astra' : 'gpt-6.2-sol';
 function peak(source) {
   const windows = (source?.windows ?? []).filter(({ label }) => {
     if (source.id !== 'claude') return true;
@@ -24,7 +25,7 @@ function choose({ size, job, limits, shares = {}, fresh = false }) {
   const add = (id, agent, model, factor = 1) => {
     if (by[id]?.ready && weight[id] > 0) candidates.push({ agent, model, score: weight[id] * factor });
   };
-  const model = job === 'read' && size === 'large' ? 'gpt-6-luna' : size === 'large' || job === 'review' ? 'gpt-6.3-astra' : 'gpt-6.2-sol';
+  const model = legacyModel(size, job);
   if (codex !== null && Math.max(codex, by.codex?.modelUsed?.[model] ?? 0) < 90 && by.codex?.models?.includes(model)) add('codex', 'providers:codex', model, 1 - codex / 100);
   if (claude !== null && claude < weight.orchestrate) add('claude', 'general-purpose', brain, 1 - claude / 100);
   if (job === 'read' && size === 'large') add('local', 'providers:local', by.local?.model);
@@ -42,4 +43,4 @@ function choose({ size, job, limits, shares = {}, fresh = false }) {
   for (const l of added) if (l.paid && [best, next].some(route => route?.agent === 'providers:' + l.id)) notes.push(`${l.name} costs real money.`);
   return result(best ?? null, next ?? null, own ? 'A few steps cost less here than a handoff; use a helper if it means much reading.' : best ? 'Highest eligible share after subscription usage; Opus stays in charge.' : 'No eligible helper; tell the user before proceeding.');
 }
-module.exports = { choose, sizes, jobs, defaults };
+module.exports = { choose, legacyModel, sizes, jobs, defaults };

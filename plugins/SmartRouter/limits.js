@@ -29,10 +29,10 @@ async function claude(findPlan) {
       typeof entry?.display_name === 'string' && /^[\w .-]{1,50}$/.test(entry.display_name) ? row(`Weekly · ${entry.display_name}`, entry) : []) : [])];
 }
 
-function codex(signal) {
+function codex(signal, folder) {
   return new Promise((resolve, reject) => {
     const win = process.platform === 'win32';
-    const child = spawn('codex', ['app-server'], { shell: win, detached: !win, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    const child = spawn('codex', ['app-server'], { env: folder ? { ...process.env, CODEX_HOME: folder } : process.env, shell: win, detached: !win, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     let ended = false, buffer = '', initialized = false;
     const finish = (err, value) => {
       if (ended) return;
@@ -160,13 +160,13 @@ function reader(sources, timeout = 3500) {
       return saved.value.then(result => fallback(id, result));
     }
     const controller = new AbortController();
-    const [name, kind] = ids[id];
+    const [name, kind] = ids[id] || [source.name, source.kind];
     const unknown = { id, name, kind, windows: [], ready: false, why: id === 'deepseek' ? walletUnknown : 'unknown' };
     let timer;
     const entry = { until: Infinity };
     entry.value = Promise.race([
       new Promise(resolve => { timer = setTimeout(() => { controller.abort(); resolve(unknown); }, timeout); }),
-      Promise.resolve().then(() => source(controller.signal)).then(result => ({ ...unknown, ...result }), () => unknown),
+      Promise.resolve().then(() => (source.read || source)(controller.signal)).then(result => ({ ...unknown, ...result }), () => unknown),
     ]).then(result => {
       clearTimeout(timer);
       entry.result = result;
@@ -178,6 +178,6 @@ function reader(sources, timeout = 3500) {
     cache.set(id, entry);
     return entry.value.then(result => fallback(id, result));
   }
-  return (fresh = false) => Promise.all(Object.entries(sources).map(([id, source]) => one(id, source, fresh && ids[id][1] !== 'free')));
+  return (fresh = false) => Promise.all(Object.entries(typeof sources === 'function' ? sources() : sources).map(([id, source]) => one(id, source, fresh && (ids[id]?.[1] || source.kind) !== 'free')));
 }
 module.exports = { wallet, reader, claude, planReader, codex, codexWindows, codexLimits, loaded, gpu, gpuReady };

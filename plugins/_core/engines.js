@@ -51,29 +51,72 @@ function modelOf(args) {
 }
 
 // Windows takes one line for a program and its arguments, and the environment as sorted lines of NAME=value.
-const wordsOf = line => (String(line).match(/(?:[^\s"]|"(?:\\.|[^"\\])*")+/g) || []).map(w => w.replace(/"/g, ''));
+const wordsOf = line => (String(line).match(/(?:[^\s"]|"(?:\\.|[^"\\])*")+/g) || []).map(w => w.replace(/(\\*)"/g, (_, slashes) => '\\'.repeat(slashes.length >> 1) + (slashes.length % 2 ? '"' : '')));
 const quoted = word => /^[^\s"]+$/.test(word) ? word : '"' + word.replace(/(\\*)("|$)/g, (_, slashes, end) => slashes + slashes + (end && '\\"')) + '"';
 const objectOf = lines => Object.fromEntries(lines.map(l => { const at = l.indexOf('=', 1); return [l.slice(0, at), l.slice(at + 1)]; }));
 const linesOf = env => Object.entries(env).filter(([, v]) => v !== undefined).map(([k, v]) => [k.toUpperCase(), `${k}=${v}`]).sort(([a], [b]) => a < b ? -1 : 1).map(([, l]) => l);
+
+function nativeInput(callback, attach) {
+  const net = require('node:net');
+  return function (event, ...rest) {
+    if (!event?.process) return callback.call(this, event, ...rest);
+    const { pid, stdin } = event.process, original = net.Socket;
+    let attached = false, finished = false;
+    const refuse = () => { throw Error('Cannot filter the desktop login. This chat stopped.'); };
+    const proxy = new Proxy(original, { construct(target, args, type) {
+      const socket = Reflect.construct(target, args, type);
+      if (args[0]?.fd === stdin) {
+        if (attached) refuse();
+        attach({ stdin: socket, kill: () => { if (!socket.destroyed) process.kill(pid); }, once: (_, fn) => socket.once('close', fn) });
+        attached = true;
+      }
+      return socket;
+    } });
+    try {
+      if (!Number.isInteger(stdin) || !Reflect.set(net, 'Socket', proxy) || net.Socket !== proxy) refuse();
+      const result = callback.call(this, event, ...rest);
+      if (!attached) refuse();
+      finished = true;
+      return result;
+    } finally {
+      if (net.Socket === proxy) net.Socket = original;
+      if (!finished) try { process.kill(pid); } catch {}
+    }
+  };
+}
 
 // Claude's app has three ways to start an engine, and picks one by the system and its own switches:
 //   native.startProcess     its own code for Windows
 //   postMessage of `ports`  a message to a thread or a process that starts it
 //   childProcess.spawn      what is left
 // Without a `guide` only the chats with other providers are touched. A guide goes to open chats too, unless `more` supplies new-engine-only environment.
-function engines({ childProcess, ports = [], native, app }, providerOf, envOf, guide, more) {
+function engines({ childProcess, ports = [], native, app }, providerOf, envOf, guide, more, startAccount) {
   if (guide && !fs.existsSync(path.join(guide, '.claude-plugin', 'plugin.json'))) throw new Error(`${guide} has no .claude-plugin/plugin.json, so Claude would skip it`);
-  const ours = (file, args, env) => {
-    if (!/claude-code[\\/].*claude(\.exe)?$/i.test(String(file)) || !Array.isArray(args) || !args.includes('stream-json') || args.includes(guide)) return null;
-    const model = modelOf(args), provider = providerOf(model);
+  const ours = (file, args, env, direct = false) => {
+    if (!/claude-code[\\/].*claude(\.exe)?$/i.test(String(file)) || !Array.isArray(args)) return null;
+    const model = modelOf(args);
+    if (/^claude-\d+:/.test(model)) {
+      if (!direct) throw Error('This chat can receive the desktop login after launch. To keep the accounts separate, it did not start.');
+      if (!/^claude-\d+:[\w.\[\]-]+$/.test(model)) throw Error('Unknown Claude account model. Nothing started.');
+      if (!startAccount) throw Error('Turn on Providers to use this Claude account. Nothing started.');
+      return startAccount(model.split(':')[0], args, env);
+    }
+    if (!args.includes('stream-json') || args.includes(guide)) return null;
+    const provider = providerOf(model);
     if (!guide && (!provider || (env.ANTHROPIC_AUTH_TOKEN && env.ANTHROPIC_AUTH_TOKEN === envOf(provider, model).ANTHROPIC_AUTH_TOKEN))) return null;   // it goes to us already
     const clean = provider ? { ...Object.fromEntries(Object.entries(env).filter(([k]) => !HIDDEN.test(k))), ...OTHERS, ...envOf(provider, model) } : env;
     const extra = provider && guide && recall(args);
     return { args: [...args, ...(guide ? ['--plugin-dir', guide] : []), ...(extra ? ['--plugin-dir', extra.folder] : [])], env: { ...clean, ...more, ...extra?.env, VENCLAVE_ENGINE: file } };
   };
   const undo = [wrap(childProcess, 'spawn', was => function (file, args, options) {
-    const it = ours(file, args, (options && options.env) || process.env);
-    return it ? was.call(this, file, it.args, { ...options, env: it.env }) : was.apply(this, arguments);
+    const it = ours(file, args, options?.env || process.env, true);
+    if (!it) return was.apply(this, arguments);
+    if (it.attach && options?.shell) throw Error('Cannot isolate this Claude account in a shell.');
+    const proc = was.call(this, file, it.args, { ...options, env: it.env });
+    if (it.attach) {
+      try { it.attach(proc); } catch (e) { proc.kill?.(); throw e; }
+    }
+    return proc;
   }), ...ports.map(port => wrap(port, 'postMessage', was => function (message, ...more) {
     const it = message && message.type === 'spawn' && ours(message.command, message.args, message.env || process.env);
     return was.call(this, it ? { ...message, args: it.args, env: it.env } : message, ...more);
@@ -81,7 +124,13 @@ function engines({ childProcess, ports = [], native, app }, providerOf, envOf, g
   if (native && typeof native.startProcess === 'function') undo.push(wrap(native, 'startProcess', was => function (start, ...more) {
     if (!start || !Array.isArray(start.environment)) return was.call(this, start, ...more);
     const args = wordsOf(start.commandLine).slice(1);
-    const it = ours(start.program, args, objectOf(start.environment));
+    const separate = /^claude-\d+:/.test(modelOf(args));
+    const it = ours(start.program, args, separate ? process.env : objectOf(start.environment), separate);
+    if (separate) {
+      if (!it?.attach || typeof more[0] !== 'function') throw Error('Cannot filter the desktop login. Nothing started.');
+      more[0] = nativeInput(more[0], it.attach);
+      return was.call(this, { ...start, commandLine: [start.program, ...it.args].map(quoted).join(' '), environment: linesOf(it.env) }, ...more);
+    }
     return was.call(this, it ? { ...start, commandLine: `${start.commandLine} ${it.args.slice(args.length).map(quoted).join(' ')}`, environment: linesOf(it.env) } : start, ...more);
   }));
   if (guide && app && !more) undo.push(give(app, guide));

@@ -38,7 +38,7 @@ const logs = [], opened = [], sent = [];
   const page = await edge(html, { width: 1000, height: 800, shots }), { ev, nap, click, key } = page;
   // The window of the app: what the plugins run in it goes to the page, and what it gives back is kept to look for keys.
   const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/x', on() {}, once() {}, removeListener() {}, executeJavaScript: async code => { const back = await ev(code); if (!code.includes('.poll()')) sent.push(code); return back; } };
-  const base = { app: { on() {}, removeListener() {} }, shell: { openExternal: u => opened.push(u), openPath() {} }, MessageChannelMain: class { port1 = new Port(); port2 = new Port(); } };
+  const base = { app: { getPath: () => work, on() {}, removeListener() {} }, shell: { openExternal: u => opened.push(u), openPath() {} }, MessageChannelMain: class { port1 = new Port(); port2 = new Port(); } };
   const ctx = { venclave: { setting: async () => '' }, userDir: work, pluginDir: path.join(__dirname, '../plugins/Providers'), log: t => logs.push(t), modules: { a: { exports: { claudeCodeSessionManager: app } }, b: { exports: { generateTitle() {}, generateTitleAndBranch() {} } } }, electron: { ...base, webContents: { getAllWebContents: () => [] } } };
   const entry = { module: providers, started: false }, card = () => ({ name: 'Providers', enabled: entry.started, started: entry.started, settings: [] });
   globalThis.__claudePlugins = { entries: new Map([['Providers', entry]]), status: () => [card()], _catalog: () => new Map([['Providers', 1]]), async setEnabled(_, on) { if (on) { await providers.start(ctx); entry.started = true; } return [card()]; } };
@@ -59,7 +59,17 @@ const logs = [], opened = [], sent = [];
     await says('With Providers you can use other AIs'); await click(C('turn on')); await says('Ollama');
     assert.match(await whole(), /Codex.*Not signed in/); assert.match(await whole(), /DeepSeekCosts money.*Key needed/); assert.match(await whole(), /Ollama.*Off/);
 
+    await click(C('open claude')); await click(C('another')); await type('add name', 'Other Claude');
+    await click(C('send')); await says('Other Claude is added.'); await says('Sign in with Claude Code'); await says('Status unknown');
+    await click(C('remove')); await click(C('remove now')); await says('Other Claude is removed.');
+    assert(fs.existsSync(path.join(work, '.claude-2', 'projects')));
     // Add a known one: only the key. A wrong one is said at the key, and typed again.
+    await click(C('open codex')); await click(C('another')); await type('add name', 'Work');
+    await type('add folder', process.env.CODEX_HOME); await click(C('send')); await says('That Codex folder is already in use.');
+    await ev(`document.querySelector('[data-control="add folder"]').value = ''`);
+    await type('add folder', path.join(work, "Sam's folder")); await click(C('send')); await says('Work is added.');
+    await says("Sam''s folder'; codex login"); await says('Not signed in');
+    await click(C('remove')); await click(C('remove now')); await says('Work is removed.');
     await click(C('add')); await says('These services cost money'); await tidy(); await both('add');
     await click(C('pick groq')); await says('An API key is a long password');
     await until(() => ev(`document.activeElement.getAttribute('data-control')==='add key'`), 'the key has the focus');
@@ -72,6 +82,9 @@ const logs = [], opened = [], sent = [];
     assert(asked.every(a => a.startsWith('GET ')), 'only lists were asked for');
 
     // Its page: fields save when they are left, and typing survives a redraw.
+    await click(C('another')); await type('add name', 'Other'); await type('add key', KEY); await click(C('send')); await says('Other is added.');
+    assert.equal(await ev(`document.querySelector('${C('share')}').value`), '0');
+    await click(C('remove')); await click(C('remove now')); await says('Other is removed.'); await click(C('open groq'));
     await click(C('name')); await key('End', 35); await page.send('Input.insertText', { text: ' fast' });
     await ev('__ClaudePluginsV2.render({plugins:[{name:"Providers",enabled:true,started:true}]})');
     assert.deepEqual(await ev(`[document.activeElement.value, document.activeElement.selectionStart]`), ['Groq fast', 9]);

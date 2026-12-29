@@ -3,18 +3,21 @@ const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 const { bridge, attach } = require('../_core/bridge');
 const { definePlugin } = require('../_api');
-const { choose, sizes, jobs, defaults } = require('./choose');
+const { legacyModel } = require('./legacy');
+const { selectModel } = require('./models');
+const { choose, sizes, jobs, defaults, pressure } = require('./choose');
 const { wallet, reader, claude, planReader, codex, codexLimits, loaded, gpu, gpuReady } = require('./limits');
 
 const { kinds, history, record, read: readSettings } = require('./learning');
 const { manager } = require('../_core/chats');
 const { inventory, nativeCatalog } = require('./engine');
 
-function walletKey(home) {
+function walletKey(home, id = 'deepseek') {
   const { keyIn, settings } = require('../Providers');
   const { key, url } = require('../Providers/providers/deepseek');
   if (new URL(url).origin !== 'https://api.deepseek.com') return '';
   const { keys, binding } = require('../Providers/keys');
+  if (id !== 'deepseek') return keys(path.join(home, 'ProviderKeys')).get(id, binding('deepseek', require('../Providers').services.deepseek.api));
   const typed = keys(path.join(home, 'ProviderKeys')).get('deepseek', binding('deepseek', url));   // in the Providers tab
   if (typed) return typed;
   let file;
@@ -27,17 +30,27 @@ function providersEnabled(userDir) {
   catch { return false; }
 }
 
+async function subscription(signal, folder) {
+  const limits = codexLimits(await codex(signal, folder));
+  return { ...limits, ready: limits.windows.length > 0, why: limits.windows.length ? 'subscription' : 'unknown' };
+}
+
 function sources(findPlan, providers, home) {
   const has = id => providers().find(p => p.id === id);
+  const extra = {};
+  for (const p of providers()) {
+    if (p.provider === 'codex' && p.folder) extra[p.id] = { name: p.name, kind: 'subscription', read: signal => subscription(signal, p.folder) };
+    if (p.provider === 'deepseek' && p.share > 0) extra[p.id] = { name: p.name, kind: 'money', read: signal => wallet(signal, { connected: !!p.model, key: () => walletKey(home, p.id) }) };
+  }
   return {
+    ...extra,
     claude: async () => {
       const windows = await claude(findPlan);
       return { windows, ready: windows.some(w => w.label === '5-hour limit' || w.label === 'Weekly · all models'), why: windows.length ? 'desktop plan' : 'unknown' };
     },
     codex: async signal => {
       if (!has('codex')) return { why: 'not connected' };
-      const { windows, modelUsed, modelWindows } = codexLimits(await codex(signal));
-      return { windows, modelUsed, modelWindows, ready: windows.length > 0, why: windows.length ? 'subscription' : 'unknown' };
+      return subscription(signal);
     },
     local: async signal => {
       const model = has('local');
@@ -46,6 +59,39 @@ function sources(findPlan, providers, home) {
     },
     deepseek: signal => wallet(signal, { connected: !!has('deepseek')?.model, key: () => walletKey(home) }),
   };
+}
+
+function withAccounts(input) {
+  const { limits, kind, size, job, shares } = input;
+  const extra = l => l.provider === 'codex';
+  if (!limits.some(extra)) return choose(input);
+  const tier = size === 'large' || job === 'review' || kind === 'review' ? 'strong' : 'middle';
+  const rows = limits.filter(l => extra(l) || l.id === 'codex').map(l => {
+    const strip = m => m?.replace(`${l.id}:`, '');
+    const source = { ...l, id: 'codex', own: false, model: strip(l.model), models: l.models?.map(strip) };
+    const model = kind ? selectModel(source, tier) : legacyModel(size, job);
+    const { raw } = pressure(source, model, Date.now());
+    const tight = [...l.windows, ...(l.modelWindows?.[model] || [])].find(w => w.used === raw);
+    return { l, source, raw, tight, eligible: l.ready && l.windows.length && raw < 100 && source.models?.includes(model) };
+  });
+  const first = rows.find(r => !extra(r.l));
+  const usable = rows.filter(r => r.eligible && r.l.staleAt == null);
+  const lowest = Math.min(...usable.map(r => r.raw));
+  const reset = r => Date.parse(r.tight?.resets) || Infinity;
+  const roomy = usable.filter(r => r.raw <= lowest + 3 && (lowest >= 90 || r.raw < 90)).sort((a, b) => reset(a) - reset(b) || a.raw - b.raw)[0];
+  const pick = shares?.accounts && roomy || first;
+  const result = choose({ ...input, limits: limits.filter(l => !extra(l) && l.id !== 'codex').concat(pick ? [pick.source] : []) });
+  for (const route of [result.best, result.next]) {
+    if (route?.agent === 'providers:codex' && pick && extra(pick.l)) {
+      route.agent = `providers:${pick.l.id}`;
+      route.model = `${pick.l.id}:${route.model}`;
+    }
+  }
+  if (roomy && roomy !== first) {
+    const reason = first?.tight ? `${first.l.name} is at ${first.raw}% ${first.tight.label}. ` : '';
+    result.why += ` ${reason}${roomy.l.name} (providers:${roomy.l.id}) has ${100 - roomy.raw}% left.`;
+  }
+  return result;
 }
 
 async function advise(size, job, read, shares, inventory = () => [], kind, preferences, results, native, chatModel, issue) {
@@ -59,23 +105,26 @@ async function advise(size, job, read, shares, inventory = () => [], kind, prefe
       const provider = connected.find(p => p.id === l.id);
       return provider ? { ...l, model: provider.model, models: provider.models } : l;
     }
-    if (!['codex', 'local', 'deepseek'].includes(l.id)) return l;
     const provider = connected.find(p => p.id === l.id);
+    if (provider?.provider) return { ...l, ...provider, ready: l.ready && !!provider.model };
+    if (!['codex', 'local', 'deepseek'].includes(l.id)) return l;
     return { ...l, ready: l.ready && !!provider?.model && (l.id !== 'local' || l.model === provider.model), model: provider?.model, models: provider?.models, why: l.id === 'deepseek' && !provider?.model ? 'not connected; paid' : l.why };
   });
   for (const { id, name, model, models, own, paid, share } of connected) {
-    if (own && share > 0) options.push({ id, name, own, paid, share, model, models, kind: paid ? 'money' : 'free', windows: [], ready: !!model, why: paid ? 'paid; you added it, usage unknown' : 'your own server' });
+    if (own && share > 0 && !options.some(l => l.id === id)) options.push({ id, name, own, paid, share, model, models, kind: paid ? 'money' : 'free', windows: [], ready: !!model, why: paid ? 'paid; you added it, usage unknown' : 'your own server' });
   }
-  const { best, next, delegateSize, why } = choose({ size, job, limits: options, shares, fresh, kind, preferences, history: results, chatModel });
+  const input = { size, job, limits: options, shares, fresh, kind, preferences, history: results, chatModel };
+  const { best, next, delegateSize, why } = withAccounts(input);
+  const unknown = connected.filter(p => p.provider === 'claude').map(p => ` ${p.name} (${p.id}): limits unknown; not selected.`).join('');
   const show = route => route ? `${route.agent} (${route.model})` : 'none';
   if (kind) {
     const name = best?.agent === 'providers:codex' ? 'Codex' : best?.agent === 'general-purpose' ? 'Claude' : best?.agent === 'this chat' ? 'This chat' : options.find(l => `providers:${l.id}` === best?.agent)?.name ?? best?.agent;
     const ai = best?.agent === 'providers:codex' ? 'codex' : ['this chat', 'general-purpose'].includes(best?.agent) ? 'claude' : null;
     const id = ai && issue?.({ ai, kind, size });
-    return `${best ? `${name} (${best.model}): ` : ''}${why}${id ? ` [${id}]` : ''}`;
+    return `${best ? `${name} (${best.model}): ` : ''}${why}${unknown}${id ? ` [${id}]` : ''}`;
   }
   return [...options.map(l => `${l.name}: ${l.windows.length ? l.windows.map(w => `${w.label} ${w.used}%${w.resets ? ` (resets ${w.resets})` : ''}`).join(', ') : l.why}${l.staleAt == null ? '' : `, ${Math.floor((Date.now() - l.staleAt) / 60000) || '<1'} min old`}`),
-    `Best: ${show(best)}; next: ${show(next)}; work item: ${delegateSize}. ${why}`].join('\n');
+    `Best: ${show(best)}; next: ${show(next)}; work item: ${delegateSize}. ${why}${unknown}`].join('\n');
 }
 
 const day = 86400000;
@@ -117,17 +166,27 @@ module.exports = Object.assign(definePlugin({
       const value = await ctx.venclave.setting(key);
       return [key, Number.isFinite(value) && value >= 0 && value <= 100 ? value : defaults[key]];
     })));
+    shares.accounts = await ctx.venclave.setting('accounts') === true;
     if (active !== state) return;
     const home = path.join(ctx.userDir, 'data');
     const folder = path.join(home, 'SmartRouter');
     const tickets = state.tickets = receipts();
     const feedback = path.join(folder, 'outcomes.json');
     const preferences = path.join(home, 'SmartRouter.settings.json');
-    const providers = () => inventory(home).filter(p => (p.id !== 'deepseek' && !p.own) || providersEnabled(ctx.userDir));
+    const list = require('../Providers').recordsIn(path.join(home, 'ProviderList'), () => false);
+    const providers = () => {
+      const enabled = providersEnabled(ctx.userDir);
+      const current = inventory(home).filter(p => (p.id !== 'deepseek' && !p.own) || enabled);
+      if (enabled) for (const id of list.ids().filter(id => /^claude-\d+$/.test(id))) {
+        const r = list.read(id);
+        if (r?.provider === 'claude' && r.enabled !== false) current.push({ id, name: r.name, provider: 'claude' });
+      }
+      return current;
+    };
     const app = process.mainModule;
     const modules = ctx.modules || app?.require('module')._cache || {};
     const findPlan = planReader(modules, file => app.require(file));
-    const read = reader(sources(findPlan, providers, home));
+    const read = reader(() => sources(findPlan, providers, home));
     const gateway = state.gateway = bridge(async (url, res) => {
       if (url.pathname === '/ready') { res.writeHead(204).end(); findPlan().catch(() => {}); return; }   // a chat opens: found before its first question
       if (url.pathname === '/how_it_went') {
