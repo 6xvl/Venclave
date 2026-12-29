@@ -8,7 +8,7 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
 const until = async (what, fn, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await nap(30)) { const v = await fn(); if (v) return v; } throw new Error('never: ' + what); };
 const put = (p, t) => { fs.mkdirSync(path.dirname(at(p)), { recursive: true }); fs.writeFileSync(at(p), t); };
 
-for (const [from, to] of [['src/tools', 'tools'], ['plugins/_core/Notices', 'plugins/_core/Notices'], ['plugins/_core/motion.js', 'plugins/_core/motion.js'], ['plugins/PluginsV2', 'plugins/PluginsV2'], ['plugins/_api.js', 'plugins/_api.js'], ['examples/HelloNotices', 'plugins/HelloNotices']]) fs.cpSync(path.join(REPO, from), at(to), { recursive: true });
+for (const [from, to] of [['src/tools', 'tools'], ['plugins/_core/Notices', 'plugins/_core/Notices'], ['plugins/_core/motion.js', 'plugins/_core/motion.js'], ['plugins/_core/stage.js', 'plugins/_core/stage.js'], ['plugins/PluginsV2', 'plugins/PluginsV2'], ['plugins/_api.js', 'plugins/_api.js'], ['examples/HelloNotices', 'plugins/HelloNotices']]) fs.cpSync(path.join(REPO, from), at(to), { recursive: true });
 fs.mkdirSync(at('loader'));
 let blood = null;
 try { blood = JSON.parse(fs.readFileSync(process.env.APPDATA + '/Venclave/config.json', 'utf8')).blood; } catch (e) {}

@@ -7,6 +7,7 @@
   var THEMES = 'Themes';   // it has a tab of its own instead of a card
   var PROVIDERS = 'Providers';   // it has both: the card switches all of it
   var KEY = 'data-plugins-v2';
+  var STILL = 'venclave-still';
 
   var queue = [];
   var plugins = [];
@@ -23,10 +24,13 @@
   var filter = 'all';
   var panel = null;   // { overlay, list, error, count, tabs } while open
   var opener = null;
+  var versions = {};
   var updates = null;   // what the Updates plugin says, see its status
 
   // Lucide icons (ISC licence).
   var ICONS = {
+    wind: ['M12.8 19.6A2 2 0 1 0 14 16H2', 'M17.5 8a2.5 2.5 0 1 1 2 4H2', 'M9.8 4.4A2 2 0 1 1 11 8H2'],
+    github: ['M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.500.080-1.250-.270-2.480-1-3.500.280-1.150.280-2.350 0-3.500 0 0-1 0-3 1.500-2.640-.500-5.360-.500-8 0C6 2 5 2 5 2c-.300 1.150-.300 2.350 0 3.500A5.400 5.400 0 0 0 4 9c0 3.500 3 5.500 6 5.500-.390.490-.680 1.050-.850 1.650-.170.600-.220 1.230-.150 1.850v4', 'M9 18c-4.510 2-5-2-7-2'],
     close: ['M18 6 6 18', 'm6 6 12 12'],
     folder: ['M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'],
     gear: ['M4 7h9', 'M17 7h3', 'M4 17h3', 'M11 17h9', 'M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0', 'M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0'],
@@ -52,15 +56,34 @@
     #venclave button{border:0;background:none;padding:0;cursor:pointer}
     #venclave button:disabled{cursor:default}
     #venclave :is(button,input):focus-visible{outline:2px solid var(--v-accent);outline-offset:2px}
-    #venclave .v-box{width:min(920px,100%);height:min(760px,100%);display:flex;flex-direction:column;overflow:hidden;background:var(--cds-surface-2,#1f1f1f);border-radius:14px;box-shadow:0 0 0 1px var(--v-line),0 24px 64px rgba(0,0,0,.35)}
-    #venclave .v-head{display:flex;align-items:center;gap:10px;padding:18px 16px 14px 22px}
+    #venclave .v-box{width:min(920px,100%);height:min(760px,100%);display:flex;flex-direction:column;overflow:hidden;position:relative;isolation:isolate;gap:12px;padding:16px;--v-back:var(--cds-surface-1,#151515);--v-card:var(--cds-surface-2,#1f1f1f);--v-clay:var(--cds-clay,#d97757);background:radial-gradient(90% 70% at 85% 0,color-mix(in srgb,var(--v-clay) 26%,var(--v-back)),var(--v-back));border-radius:14px;box-shadow:0 0 0 1px var(--v-line),0 24px 64px rgba(0,0,0,.35)}
+    #venclave .v-stage{position:absolute;inset:0;width:100%;height:100%;z-index:-1;animation:v-appear .5s ease-out}
+    @keyframes v-appear{from{opacity:0}}
+    #venclave .v-glass{position:relative;border-radius:12px;background:color-mix(in srgb,var(--v-card) 74%,transparent);box-shadow:inset 0 0 0 1px var(--v-line)}
+    #venclave .v-live>.v-glass{background:none;box-shadow:none}
+    #venclave .v-above{flex:none}
+    #venclave .v-below{flex:1;min-height:0;display:flex;flex-direction:column}
+    #venclave .v-head{display:flex;align-items:center;gap:8px;padding:12px 16px}
+    #venclave .v-title{flex:1;min-width:0}
+    #venclave .v-version{margin-left:8px;padding:1px 8px;border-radius:9px;font-size:12px;font-weight:500;vertical-align:2px;color:var(--v-dim);background:var(--v-hover)}
+    #venclave .v-version:empty{display:none}
+    #venclave .v-sub{color:var(--v-dim)}
+    #venclave .v-head .v-icon{background:color-mix(in srgb,var(--v-card) 78%,transparent);color:var(--v-text)}
+    #venclave .v-head .v-icon:hover{background:var(--v-card)}
+    #venclave .v-head .v-icon.v-off{color:var(--v-dim);opacity:.7}
+    #venclave .v-facts{position:relative;margin:0;padding:10px 0;display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--v-line)}
+    #venclave .v-facts div{min-width:0;padding:0 16px;border-left:1px solid var(--v-line)}
+    #venclave .v-facts div:first-child{border:0}
+    #venclave .v-facts dt{font-size:12px;line-height:16px;color:var(--v-dim)}
+    #venclave .v-facts dd{margin:0;line-height:20px;font-weight:600;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
+    #venclave .v-bar{display:flex;align-items:center;gap:12px;padding:12px 16px}
     #venclave .v-mark{margin:-4px 0 0 -4px;padding:2px 4px 4px}
     #venclave h2{margin:0;font-size:18px;line-height:24px;font-weight:600}
-    #venclave .v-count{color:var(--v-dim);padding-top:2px;margin-right:6px}
+    #venclave .v-count{margin-left:auto;color:var(--v-dim);font-size:13px}
     #venclave .v-tools[hidden]{display:none}
     #venclave .v-icon{width:32px;height:32px;display:grid;place-items:center;border-radius:8px;color:var(--v-dim)}
     #venclave .v-icon:hover:not(:disabled){background:var(--v-hover);color:var(--v-text)}
-    #venclave .v-tools{display:flex;align-items:center;gap:12px;padding:0 22px 16px}
+    #venclave .v-tools{display:flex;align-items:center;gap:12px;padding:0 16px 12px}
     #venclave .v-search{position:relative;flex:1;min-width:0}
     #venclave .v-search svg{position:absolute;left:11px;top:10px;color:var(--v-dim);pointer-events:none}
     #venclave .v-search input{width:100%;height:36px;padding:0 12px 0 35px;border:0;border-radius:8px;background:var(--cds-fill-card,#ffffff08);box-shadow:inset 0 0 0 1px var(--v-line)}
@@ -70,16 +93,16 @@
     #venclave .v-tabs button{height:32px;padding:0 12px;border-radius:8px;color:var(--v-dim)}
     #venclave .v-tabs button:hover{color:var(--v-text)}
     #venclave .v-tabs button[aria-pressed="true"]{background:var(--v-hover);color:var(--v-text);font-weight:500}
-    #venclave .v-updates{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin:-6px 22px 12px;min-height:28px;font-size:13px;color:var(--v-dim)}
+    #venclave .v-updates{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin:-4px 16px 12px;min-height:28px;font-size:13px;color:var(--v-dim)}
     #venclave .v-updates[hidden]{display:none}
     #venclave .v-updates>span{flex:1;min-width:0;overflow-wrap:anywhere}
     #venclave .v-updates>button{height:28px;padding:0 10px;border-radius:8px;color:var(--v-text);background:var(--v-hover)}
     #venclave .v-new{flex:none;margin-right:auto;padding:1px 7px;border-radius:6px;font-size:12px;font-weight:500;color:var(--v-text);background:color-mix(in srgb,var(--cds-clay,#d97757) 32%,transparent)}
     #venclave .v-name:has(+.v-new){flex:0 1 auto}
     #venclave .v-note{margin:0 6px 8px 0;padding-left:9px;border-left:2px solid var(--v-line);font-size:12px;color:var(--v-dim)}
-    #venclave .v-error{margin:0 22px 14px;padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--v-bad) 12%,transparent);color:var(--v-bad);white-space:pre-wrap;overflow-wrap:anywhere}
+    #venclave .v-error{margin:0 16px 12px;padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--v-bad) 12%,transparent);color:var(--v-bad);white-space:pre-wrap;overflow-wrap:anywhere}
     #venclave .v-error:empty{display:none}
-    #venclave .v-list{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));grid-auto-rows:min-content;gap:12px;padding:2px 22px 22px}
+    #venclave .v-list{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));grid-auto-rows:min-content;gap:12px;padding:2px 16px 16px}
     #venclave .v-list{scrollbar-width:auto!important;scrollbar-color:auto!important;--v-above:0px;--v-below:0px;mask:linear-gradient(to bottom,transparent,#000 var(--v-above),#000 calc(100% - var(--v-below)),transparent) left/calc(100% - 12px) 100% no-repeat,linear-gradient(#000,#000) right/12px 100% no-repeat}
     #venclave .v-list::-webkit-scrollbar{width:12px}
     #venclave .v-list::-webkit-scrollbar-button{display:none}
@@ -103,8 +126,14 @@
       @media (prefers-reduced-motion:reduce){#venclave select::picker(select){transition:none}}
     }
     #venclave .v-empty{grid-column:1/-1;padding:72px 0;text-align:center;color:var(--v-dim)}
-    #venclave .v-card{display:flex;flex-direction:column;min-width:0;min-height:128px;padding:14px 10px 8px 16px;border-radius:10px;background:var(--cds-fill-card,#ffffff08);box-shadow:inset 0 0 0 1px var(--v-line)}
-    #venclave .v-top{display:flex;align-items:center;gap:10px;padding-right:6px}
+    #venclave .v-card{display:flex;flex-direction:column;min-width:0;min-height:104px;padding:12px 10px 10px 16px;border-radius:10px;background:var(--cds-fill-card,#ffffff08);box-shadow:inset 0 0 0 1px var(--v-line)}
+    #venclave .v-card.v-on{background:linear-gradient(120deg,color-mix(in srgb,var(--v-clay) 13%,transparent),transparent 58%),var(--cds-fill-card,#ffffff08)}
+    #venclave .v-card:has(>.v-glyph){position:relative;padding-left:64px}
+    #venclave .v-glyph{position:absolute;left:16px;top:14px;width:36px;height:36px;display:grid;place-items:center;border-radius:9px;background:var(--v-hover);color:var(--v-dim)}
+    #venclave .v-on>.v-glyph{background:color-mix(in srgb,var(--v-clay) 20%,transparent);color:color-mix(in oklab,var(--v-clay) 72%,var(--v-text))}
+    #venclave .v-top{display:flex;align-items:center;gap:4px;min-height:24px;padding-right:6px}
+    #venclave .v-top .v-icon{width:26px;height:26px;margin:-1px 0}
+    #venclave .v-top .v-switch{margin-left:6px}
     #venclave .v-name{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
     #venclave .v-desc{margin:4px 6px 8px 0;font-size:13px;color:var(--v-dim);overflow-wrap:anywhere}
     #venclave .v-list:has(.v-form){align-items:start}
@@ -113,7 +142,7 @@
     #venclave .v-row>span{min-width:0;overflow-wrap:anywhere}
     #venclave .v-row input,#venclave .v-row select{width:130px;height:28px;padding:0 8px;border:0;border-radius:6px;background:var(--v-hover);color:inherit;font:inherit}
     #venclave .v-row input[type=color]{width:44px;padding:3px}
-    #venclave .v-foot{display:flex;align-items:center;gap:8px;margin-top:auto;min-height:32px;font-size:12px;color:var(--v-dim)}
+    #venclave .v-foot{display:flex;align-items:center;gap:8px;margin-top:auto;min-height:20px;font-size:12px;color:var(--v-dim)}
     #venclave .v-state{flex:1;min-width:0;overflow-wrap:anywhere}
     #venclave .v-state.v-bad{color:var(--v-bad)}
     #venclave .v-lang{flex:none;padding:1px 7px;border-radius:6px;background:var(--v-hover)}
@@ -124,7 +153,7 @@
     #venclave .v-switch:disabled{opacity:.45}
     #venclave .v-busy svg{animation:v-turn .8s linear infinite}
     @keyframes v-turn{to{transform:rotate(360deg)}}
-    @media (max-width:600px){#venclave .v-tools{flex-wrap:wrap}#venclave .v-search{flex-basis:100%}#venclave .v-head{gap:4px;padding:14px 10px 10px 14px}#venclave .v-head h2,#venclave .v-head .v-count{display:none}#venclave .v-views button{padding:0 9px!important}}
+    @media (max-width:600px){#venclave .v-tools{flex-wrap:wrap}#venclave .v-search{flex-basis:100%}#venclave .v-box{padding:10px}#venclave .v-head{gap:4px;padding:10px}#venclave :is(.v-sub,.v-facts){display:none}#venclave .v-views button{padding:0 9px!important}}
     @media (prefers-reduced-motion:reduce){#venclave,#venclave *,#venclave *::after{transition:none!important;animation:none!important}}
   `;
 
@@ -136,14 +165,15 @@
     return e;
   }
 
-  function icon(name, size) {
+  function icon(name, size) { return drawn(ICONS[name], size); }
+  function drawn(paths, size) {
     var ns = 'http://www.w3.org/2000/svg';
     var svg = document.createElementNS(ns, 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('width', size);
     svg.setAttribute('height', size);
     svg.setAttribute('aria-hidden', 'true');
-    ICONS[name].forEach(function (d) {
+    paths.forEach(function (d) {
       var p = document.createElementNS(ns, 'path');
       p.setAttribute('d', d);
       svg.appendChild(p);
@@ -174,14 +204,15 @@
     if (p.isNew) return 'Off until you turn it on';
     if (p.name === SELF) return 'This panel, always on';
     if (p.core) return 'Built in, always on';
-    if (p.enabled) return p.started ? 'Running' : 'On, not running';
-    return 'Off';
+    return p.enabled && !p.started ? 'On, not running' : '';   // the switch says the rest
   }
 
   function card(p) {
     var name = shownName(p);
     var c = el('div', 'v-card');
     c.setAttribute('data-plugin', p.name);
+    c.classList.toggle('v-on', !!p.enabled);
+    if (typeof VenclaveIcons !== 'undefined') { var glyph = el('div', 'v-glyph'); glyph.appendChild(drawn(VenclaveIcons[p.name] || VenclaveIcons.other, 18)); c.appendChild(glyph); }
     var wait = pending[p.name];
 
     var top = el('div', 'v-top');
@@ -194,7 +225,6 @@
     sw.setAttribute('aria-label', name);
     // Switching this panel off would also remove the only place to switch it back on.
     sw.disabled = !!p.core || p.name === SELF || !!wait;
-    top.appendChild(sw);
     c.appendChild(top);
 
     c.appendChild(el('div', 'v-desc', p.description || 'No description.'));
@@ -202,23 +232,24 @@
     if (note) c.appendChild(el('div', 'v-note', note));
     if (open[p.name] && p.settings && p.settings.length) c.appendChild(settingsForm(p, wait, send));
 
-    var foot = el('div', 'v-foot');
-    foot.appendChild(el('div', 'v-state' + ((p.error || p.warning) && !wait ? ' v-bad' : ''), wait ? wait.text : stateText(p)));
+    var foot = el('div', 'v-foot'), says = wait ? wait.text : stateText(p);
+    if (says) foot.appendChild(el('div', 'v-state' + ((p.error || p.warning) && !wait ? ' v-bad' : ''), says));
     if (p.language) foot.appendChild(el('div', 'v-lang', p.language));
     if (p.settings && p.settings.length) {
       var gear = iconButton('gear', 'Settings of ' + name, function () { open[p.name] = !open[p.name]; react('blink'); draw(); });
       gear.setAttribute('data-control', 'gear');
       gear.setAttribute('aria-expanded', String(!!open[p.name]));
-      foot.appendChild(gear);
+      top.appendChild(gear);
     }
     if (p.enabled && p.name !== SELF) {
       var reload = iconButton('reload', 'Reload ' + name, function () { send({ type: 'reload', name: p.name }, 'Reloading', true, true); });
       reload.setAttribute('data-control', 'reload');
       reload.disabled = !!wait;
       if (wait) reload.classList.add('v-busy');
-      foot.appendChild(reload);
+      top.appendChild(reload);
     }
-    c.appendChild(foot);
+    top.appendChild(sw);
+    if (foot.firstChild) c.appendChild(foot);
 
     // The plugin's controls rest until the app has answered this command.
     function send(command, text, enabled, reload, later) {
@@ -398,6 +429,7 @@
 
     panel.error.textContent = error || '';
     drawUpdates();
+    drawFacts();
     var cards = withNew().filter(function (p) { return p.name !== THEMES; });
     panel.count.textContent = loaded && view === 'plugins' ? cards.filter(function (p) { return p.enabled; }).length + ' of ' + cards.length + ' on' : '';
     panel.views.forEach(function (t) { t.setAttribute('aria-pressed', String(t.value === view)); });
@@ -477,6 +509,7 @@
     themes = payload && Array.isArray(payload.themes) ? payload.themes : themes;
     fonts = payload && Array.isArray(payload.fonts) ? payload.fonts : fonts;
     error = payload && payload.error ? String(payload.error) : null;
+    versions = payload && payload.versions || versions;
     loaded = true;
     var answered = payload && payload.answered;
     var was = answered && pending[answered];
@@ -492,6 +525,7 @@
   function closePanel() {
     if (!panel) return;
     VenclaveProviders.reset();
+    if (panel.scene) panel.scene.stop();
     panel.overlay.remove();
     panel = null;
     if (opener && opener.focus) opener.focus();
@@ -513,6 +547,29 @@
       e.preventDefault();
       (e.shiftKey ? all[all.length - 1] : all[0]).focus();
     }
+  }
+
+  // The glow of the theme that is on now; Claude's own colour without one.
+  function glow() {
+    var p = plugins.filter(function (x) { return x.name === THEMES; })[0], dark = document.documentElement.dataset.mode !== 'light';
+    var set = p && p.settings && p.settings.filter(function (x) { return x.key === (dark ? 'dark' : 'light'); })[0];
+    var t = set && themes.filter(function (x) { return x.id === set.value || x.name === set.value; })[0], c = t && t[dark ? 'dark' : 'light'];
+    return c && c.glow || getComputedStyle(panel.box).getPropertyValue('--cds-clay').trim() || '#d97757';
+  }
+
+  function moving() { try { return localStorage.getItem(STILL) !== '1'; } catch (e) { return true; } }
+  function showMoving() {
+    var label = moving() ? 'Stop the background' : 'Move the background';
+    panel.wind.title = label;
+    panel.wind.setAttribute('aria-label', label);
+    panel.wind.classList.toggle('v-off', !moving());
+  }
+
+  function drawFacts() {
+    var now = [['Claude', versions.claude], ['Electron', versions.electron], ['Chromium', versions.chromium], ['Node.js', versions.node]];
+    panel.facts.textContent = '';
+    now.forEach(function (f) { var d = el('div'); d.appendChild(el('dt', '', f[0])); d.appendChild(el('dd', '', f[1] || '')); panel.facts.appendChild(d); });
+    panel.version.textContent = updates && updates.version ? updates.version.replace(/^v/, '') : '';
   }
 
   function openPanel() {
@@ -541,8 +598,12 @@
     face.appendChild(mark.el);
     face.addEventListener('click', function () { mark.poke(); });
     head.appendChild(face);
-    head.appendChild(el('h2', '', TITLE));
-    head.appendChild(count);
+    var title = el('div', 'v-title'), version = el('span', 'v-version');
+    var h2 = el('h2', '', TITLE);
+    h2.appendChild(version);
+    title.appendChild(h2);
+    title.appendChild(el('div', 'v-sub', 'Plugins for the Claude desktop app'));
+    head.appendChild(title);
     var views = el('div', 'v-views');
     var viewButtons = [['plugins', 'Plugins'], ['providers', 'Providers'], ['themes', 'Themes']].map(function (t) {
       var b = el('button', '', t[1]);
@@ -557,8 +618,13 @@
       views.appendChild(b);
       return b;
     });
-    head.appendChild(views);
+    var bar = el('div', 'v-bar');
+    bar.appendChild(views);
+    bar.appendChild(count);
+    var wind = iconButton('wind', '', function () { try { if (moving()) localStorage.setItem(STILL, '1'); else localStorage.removeItem(STILL); } catch (e) {} showMoving(); if (panel.scene) panel.scene.go(); });
+    head.appendChild(wind);
     head.appendChild(iconButton('folder', 'Open plugins folder', function () { queue.push({ type: 'folder' }); react('nod'); }));
+    head.appendChild(iconButton('github', 'Venclave on GitHub', function () { queue.push({ type: 'github' }); react('nod'); }));
     head.appendChild(iconButton('close', 'Close', closePanel));
 
     var tools = el('div', 'v-tools');
@@ -593,18 +659,29 @@
     new MutationObserver(function () { Array.from(list.children).forEach(function (n) { sizes.observe(n); }); fade(list); }).observe(list, { childList: true });
     var heard = el('div', 'v-heard');   // what a screen reader is told: it has to be there before there is something to say
     heard.setAttribute('role', 'status');
-    [head, tools, news, err, list, heard].forEach(function (n) { box.appendChild(n); });
+    var above = el('div', 'v-above v-glass'), facts = el('dl', 'v-facts'), below = el('div', 'v-below v-glass');
+    above.appendChild(head);
+    above.appendChild(facts);
+    [bar, tools, news, err, list, heard].forEach(function (n) { below.appendChild(n); });
+    box.appendChild(above);
+    box.appendChild(below);
     overlay.appendChild(box);
     overlay.addEventListener('mousedown', function (e) { if (e.target === overlay) closePanel(); });
     document.body.appendChild(overlay);
 
-    panel = { overlay: overlay, list: list, error: err, count: count, tabs: tabButtons, views: viewButtons, tools: tools, updates: news, heard: heard, lost: null, mark: mark, mood: 'rest' };
+    panel = { overlay: overlay, list: list, error: err, count: count, tabs: tabButtons, views: viewButtons, tools: tools, updates: news, heard: heard, lost: null, mark: mark, mood: 'rest', box: box, facts: facts, version: version, wind: wind, scene: null };
+    showMoving();
     draw();
     queue.push({ type: 'refresh' });
     requestAnimationFrame(function () { overlay.classList.remove('v-enter'); });
     mark.play('rest');
     watchPointer(overlay, mark);
     input.focus();
+    // The graphics card is still painting the panel for the first time. Asking it for more before that is done stops the page.
+    var mine = panel;
+    if (typeof VenclaveScene !== 'undefined') setTimeout(function () {
+      if (panel === mine) panel.scene = VenclaveScene.start(box, { top: above, foot: facts, body: below }, { glow: glow, moving: moving, live: function (on) { box.classList.toggle('v-live', on); } });
+    }, 200);
   }
 
   function findPluginsRow() {

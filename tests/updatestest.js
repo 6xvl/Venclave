@@ -58,7 +58,7 @@ globalThis.ran = [];
 const plugin = (name, v, on = true) => `globalThis.ran.push('${name} ${v} read');\nmodule.exports = { name: '${name}', description: 'It\\'s ${name}, ${v}.', defaultEnabled: ${on}, start() { globalThis.ran.push('${name} ${v} on'); }, stop() { globalThis.ran.push('${name} ${v} off'); } };\n`;
 const real = {};
 for (const [from, to] of [['src/tools', 'src/tools/'], ['plugins/_core/Updates', 'plugins/_core/Updates/'], ['plugins/_core/Notices', 'plugins/_core/Notices/'], ['plugins/PluginsV2', 'plugins/PluginsV2/']]) for (const f of walk(path.join(REPO, from))) real[to + f] = fs.readFileSync(path.join(REPO, from, f));
-for (const p of ['plugins/_api.js', 'plugins/_core/motion.js', 'plugins/_core/chats.js', 'plugins/_core/updating.js']) real[p] = fs.readFileSync(path.join(REPO, p));
+for (const p of ['plugins/_api.js', 'plugins/_core/motion.js', 'plugins/_core/chats.js', 'plugins/_core/updating.js', 'plugins/_core/stage.js']) real[p] = fs.readFileSync(path.join(REPO, p));
 const ONE = {
   ...real, 'src/door.js': 'door 1\n', 'src/hook/a.dll': 'dll 1', 'installer/asar_index.js': 'stub 1\n', 'docs/PLUGINS.md': 'guide 1\n', 'plugins/_core/shared.js': 'module.exports = 1;\n',
   'plugins/Alpha/index.js': plugin('Alpha', 1), 'plugins/Alpha/old.js': 'old\n', 'plugins/Alpha/part.js': 'a\nb\n', 'plugins/Beta/index.js': plugin('Beta', 1), 'plugins/Gone/index.js': plugin('Gone', 1), 'plugins/Kept/index.js': plugin('Kept', 1),
@@ -564,7 +564,7 @@ const tests = {
         await page.ev('__ClaudePluginsV2.open()'); await until('the new plugin', async () => /New/.test(await text('[data-plugin=Fresh]'))); await page.nap(1200);
         assert.match(await text('.v-updates'), /0\.2\.0 is out.*Last checked/); assert.equal(await page.ev(`document.querySelector('[data-plugin=Fresh] .v-switch').getAttribute('aria-checked')`), 'false'); assert(!ran.some(r => r.startsWith('Fresh')));
         await page.shot('tab-new-' + mode);
-        await page.click('[data-plugin=Fresh] .v-switch'); await until('it runs', () => ran.includes('Fresh 1 on')); await until('no mark', async () => { const t = await text('[data-plugin=Fresh]'); return /Running/.test(t) && !/New/.test(t); });
+        await page.click('[data-plugin=Fresh] .v-switch'); await until('it runs', () => ran.includes('Fresh 1 on')); await until('no mark', async () => { return !/New|Turning on/.test(await text('[data-plugin=Fresh]')) && await page.ev(`document.querySelector('[data-plugin=Fresh] .v-switch').getAttribute('aria-checked')`) === 'true'; });
         await press('Update'); await until('installed', () => status().done); await until('the tab says so', async () => /0\.2\.0 is installed/.test(await text('.v-updates')));
         await until('the note', async () => /Left alone/.test(await text('[data-plugin=Kept]'))); await until('live', () => ran.includes('Alpha 2 on')); await page.nap(1200); await page.shot('tab-left-alone-' + mode);
         await page.key('Escape', 27); await until('what happened', async () => /next start of Claude/.test(await text(card))); await page.nap(1800); await page.shot('question-done-' + mode);
