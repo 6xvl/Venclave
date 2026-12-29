@@ -1,7 +1,7 @@
 // A plugin that runs but can't do its whole job says so on its card.   node tests/warningtest.js [folder for a picture]
 const fs = require('fs'), path = require('path'), assert = require('assert'), edge = require('./edge');
 const P = path.join(__dirname, '../plugins/PluginsV2/');
-const ui = '(function(){' + ['mark.js', 'themes.js', 'ui.js'].map(f => fs.readFileSync(P + f, 'utf8')).join('\n') + '\n})();';
+const ui = '(function(){' + ['mark.js', 'themes.js', 'providers.js', 'ui.js'].map(f => fs.readFileSync(P + f, 'utf8')).join('\n') + '\n})();';
 const warning = "Claude's error reports may still be on. Their setting could not be changed: not found in this version of Claude";
 const plugins = [
   { name: 'NoTrace', core: true, enabled: true, started: true, warning, description: 'Turns off Claude telemetry.', settings: [] },

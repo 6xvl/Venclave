@@ -194,6 +194,10 @@ const files = (at = data) => fs.readdirSync(at, { withFileTypes: true }).flatMap
     assert.equal(list.find(p => p.id === 'fake-one-2').word, 'Can\'t be read'); assert.equal(list.find(p => p.id === 'listless').on, true);
     assert.equal(fs.readFileSync(path.join(data, 'ProviderList/fake-one-2.json'), 'utf8'), '{"name":', 'left as it is');
     assert((await plugin.tab().run({ what: 'remove', id: 'fake-one-2' })).ok);
+    // A file that somebody deletes takes its provider along, and the regular look goes on for the others.
+    plugin.stop(); const real = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...more) => real(f, ms === 15000 ? 60 : ms, ...more); logs.length = 0;
+    try { await plugin.start(ctx); fs.writeFileSync(path.join(data, 'ProviderList/thrown.json'), JSON.stringify({ name: 'Thrown', url })); await plugin.tab().run({ what: 'set', id: 'local', field: 'enabled', value: false }); fs.rmSync(path.join(data, 'ProviderList/thrown.json')); await new Promise(r => real(r, 500)); } finally { globalThis.setTimeout = real; }
+    assert.deepEqual(logs.filter(l => /failed/.test(l)), []); assert(!plugin.tab().status().list.some(p => p.id === 'thrown'));
 
     // Without a trace that Providers was ever used, no chat is ours: a company's Claude can have any name.
     const { known: knownIn } = require('../plugins/_core/known'), arn = 'arn:aws:bedrock:eu-west-1:1:application-inference-profile/x';

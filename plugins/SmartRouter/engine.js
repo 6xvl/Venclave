@@ -1,14 +1,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { engines } = require('../_core/engines');
+const { engines, starters } = require('../_core/engines');
 
-function attach({ MessageChannelMain }, modules, folder, app = process.mainModule) {
-  const { port1, port2 } = new MessageChannelMain();
-  const port = Object.getPrototypeOf(port1);
-  port1.close(); port2.close();
-  const native = Object.entries(modules).find(([file]) => /claude-native[^\\/]*\.node$/.test(file));
-  const transports = { childProcess: app.require('child_process'), ports: [app.require('worker_threads').Worker.prototype, port], native: native?.[1].exports };
-  return engines(transports, () => null, null, folder);
+function attach(electron, modules, folder) {
+  return engines(starters(electron, modules), () => null, null, folder);
 }
 
 function inventory(home) {

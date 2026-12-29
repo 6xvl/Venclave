@@ -30,6 +30,13 @@ const src = fs.readFileSync(TOOLS + '/src/tools/plugin-host.js', 'utf8');
   const host = globalThis.__claudePlugins, one = n => host.list().find(p => p.name === n);
   const on = async n => { await host.setEnabled(n, true); return host.status(n); };
   const tests = {
+    async 'custom prompt: a changed or removed file counts at once'() {
+      fs.copyFileSync(TOOLS + '/plugins/_api.js', path.join(P, '_api.js')); fs.cpSync(TOOLS + '/plugins/CustomPrompt', path.join(P, 'CustomPrompt'), { recursive: true });
+      const file = path.join(P, 'CustomPrompt/custom_system_prompt.txt'), text = key => (one('CustomPrompt').settings.find(s => s.key === key) || {}).value;
+      fs.writeFileSync(file, 'Hello\n\n# Memory\nold'); assert((await on('CustomPrompt')).started); assert.equal(text('memoryText'), '# Memory\nold');
+      fs.writeFileSync(file, 'Hello\n\n# Memory\nnew words'); await until('the new text', () => text('memoryText') === '# Memory\nnew words');
+      fs.rmSync(file); await until('no text', () => text('memoryText') === undefined); await host.setEnabled('CustomPrompt', false);
+    },
     async 'every language: page, css, saved value, title, off again'() {
       const all = fs.readdirSync(X).filter(n => n !== 'HelloNotices'); for (const n of all) fs.cpSync(path.join(X, n), path.join(P, n), { recursive: true });
       const T = Date.now();

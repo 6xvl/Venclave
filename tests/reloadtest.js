@@ -50,5 +50,31 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
   const stopAll = catchUp(app, c => c.cliSessionId === 'n', t => log.push(t)); await nap(20);
   assert.deepEqual(calls.map(c => c[0]), ['old']); assert.equal(log.length, 1); stopAll(); sessions.get('busy').isRunning = false; await nap(1200); assert.equal(calls.length, 1);
 
+  // What a plugin has for chats comes to those that are open, while they run. Nothing is started anew that can take it.
+  const { give } = require('../plugins/_core/chats');
+  sessions.clear(); calls.length = 0; const got = [], busyTimes = { back: 2 };
+  const engine = (id, within = 0) => ({ async reloadPlugins(how) {
+    assert.equal(within++, 0, 'one at a time'); await nap(3); within--;
+    assert.equal(how.refuseIfBusy, true); if (busyTimes[id]-- > 0) throw Object.assign(new Error('busy'), { errorCode: 'reload_plugins_busy' });
+    if (id === 'cannot') throw new Error('disabled'); got.push(id + ' ' + how.addPlugins.map(a => a.type + ':' + a.path));
+  } });
+  const add = (id, more) => sessions.set(id, chat({ query: engine(id), ...more }));
+  add('back', { background: true }); add('cannot'); add('far', { backend: { kind: 'ssh' } }); add('shut', { isArchived: true }); sessions.set('cold', chat({ query: null })); sessions.set('old', chat());
+  let there = false; const end = give(() => there && app, 'A', { every: 5 }), end2 = give(() => app, 'B', { every: 5 });
+  await nap(80); there = true; await nap(150);
+  assert.deepEqual(got.sort(), ['back local:A', 'back local:B'], 'also with work in the background, and when the app comes later');
+  assert.deepEqual([...new Set(calls.map(c => c[0]))].sort(), ['cannot', 'old'], 'only what can\'t take it starts anew');
+  end(); end2(); got.length = 0; busyTimes.back = 3; const stopped = give(() => app, 'C', { every: 20 }); await nap(10); stopped(); await nap(120); assert.deepEqual(got, [], 'called off');
+  busyTimes.back = 1; give(() => app, 'D', { every: 20 }); await nap(8); sessions.get('back').query = engine('next'); await nap(100); assert(!got.length, 'a new engine has it already');
+  // An engine that can't take it waits for its background work: a new one meanwhile, or the end of the plugin, ends that.
+  for (const end of ['new engine', 'stop', 'stop in the restart']) {
+    sessions.clear(); calls.length = 0; add('cannot', { background: end !== 'stop in the restart', late: true });
+    const apply = app.applyModelByRestart; if (end === 'stop in the restart') app.applyModelByRestart = async (...a) => { await nap(20); return apply(...a); };
+    const over = give(() => app, 'E', { every: 5 }); await nap(15);
+    if (end === 'new engine') sessions.get('cannot').query = engine('next'); else over();
+    sessions.get('cannot').background = false; await nap(80); app.applyModelByRestart = apply;
+    assert.equal(calls.length, end === 'stop in the restart' ? 1 : 0, end); over();
+  }
+
   console.log('ok');
 })().catch(e => { console.error(e); process.exitCode = 1; });

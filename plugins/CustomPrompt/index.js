@@ -46,7 +46,7 @@ module.exports = definePlugin({
             const appendText = !desktopOn ? '' : (desktopOverride || !appAppend ? desktopText : appAppend);
             const prompt = await buildPrompt(ctx.venclave, SECTIONS, { skip: new Set(['desktop']) });
             const finalPrompt = appendText ? prompt.trimEnd() + '\n\n' + appendText.replace(/^\n+/, '') : prompt;
-            if (finalPrompt.length > 100) {
+            if (finalPrompt.trim()) {
               opts.systemPrompt = { type: 'custom', prompt: finalPrompt, snapshot: false };
               log(`changed session=${options && options.sessionId} chars=${finalPrompt.length} append=${appendText.length}`);
             }
@@ -59,7 +59,7 @@ module.exports = definePlugin({
       return true;
     }
 
-    let proto = findProto();
+    const proto = findProto();
     let timer = null;
     if (proto) {
       patch(proto);
@@ -69,10 +69,9 @@ module.exports = definePlugin({
         const p = findProto();
         if (p) {
           patch(p);
-          proto = p;
           log('armed after module load');
           clearInterval(timer);
-          timer = null;
+          active = { proto: p, timer: null };
         }
       }, 1000);
       if (timer.unref) timer.unref();

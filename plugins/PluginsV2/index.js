@@ -38,7 +38,8 @@ module.exports = definePlugin({
   start(ctx) {
     if (active) return;
     const { app, webContents } = ctx.electron;
-    const script = '(function () {' + ['mark.js', 'themes.js', 'providers.js', 'ui.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();';
+    const { electron, chrome, node } = process.versions, versions = { claude: app.getVersion?.(), electron, chromium: chrome, node };
+    const script = '(function () {' + ['mark.js', '../_core/stage.js', 'look/sprites.js', 'look/scene.js', 'look/icons.js', 'themes.js', 'providers.js', 'ui.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();';
     const st = { wcs: new Map(), onWcCreated: null, timer: null, busy: new Set(), told: new Map(), toldProviders: new Map() };
 
     const inject = wc => {
@@ -50,7 +51,7 @@ module.exports = definePlugin({
 
     const sendRender = (wc, list, err, answered) => {
       if (active !== st || wc.isDestroyed()) return;
-      const payload = JSON.stringify({ plugins: list || [], ...themesNow(), error: err || null, answered: answered || null });
+      const payload = JSON.stringify({ versions, plugins: list || [], ...themesNow(), error: err || null, answered: answered || null });
       const js = `(function(){ try { if (window.__ClaudePluginsV2 && window.__ClaudePluginsV2.render) window.__ClaudePluginsV2.render(${payload}); } catch (e) {} })()`;
       try { const p = wc.executeJavaScript(js, true); if (p && p.catch) p.catch(() => {}); } catch (e) {}
     };
@@ -86,6 +87,7 @@ module.exports = definePlugin({
         return;
       }
       if (cmd.type === 'refresh') { st.toldProviders.delete(wc); tellProviders(wc); }
+      if (cmd.type === 'github') { ctx.electron.shell.openExternal('https://github.com/6xvl/Venclave'); return; }
       if (cmd.type === 'folder') { ctx.electron.shell.openPath(path.dirname(ctx.pluginDir)); return; }
       const host = globalThis.__claudePlugins;
       if (!host) { sendRender(wc, [], 'Plugin host not running.'); return; }
