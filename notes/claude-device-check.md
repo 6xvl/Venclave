@@ -5,8 +5,9 @@ Claude Desktop runs a device check when you sign in. Inside the app it goes by t
 know what the app does on your machine. It does not tell you how to defeat it, and
 Venclave does not change it.
 
-The details here were checked against the current Windows build on 2026-12-27. This page
-is the short, plain-English version.
+The details here were checked against **Windows desktop build 20.3155.2** on 2026-12-27.
+Anthropic is said to have taken the check out in newer versions, so if you are on a later
+build you may not see it at all. This page is the short, plain-English version.
 
 ## What it is
 
@@ -57,5 +58,6 @@ answer is tied to that machine and cannot be copied to another one.
 
 ## A note on accuracy
 
-Checked against the current Windows desktop build. Names and details can change between
-versions; treat this as a picture of how it works, not a line-by-line spec.
+Checked against Windows desktop build 20.3155.2. Names and details can change between
+versions, and newer builds are reported to drop the check entirely; treat this as a
+picture of how one build works, not a line-by-line spec.
