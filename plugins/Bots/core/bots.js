@@ -67,12 +67,12 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
   try {
     const saved = JSON.parse(text);
     if (!Array.isArray(saved) || saved.length > 10) throw Error();
-    for (const { id, on, kind, trusted, ...data } of saved) {
+    for (const { id, on, kind, trusted, trustedPlace, ...data } of saved) {
       const config = fields(data);
       try { Object.assign(config, access(dir, data)); } catch {}
       if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(id) || id === 'bots' || typeof on !== 'boolean' || entries.has(id)) throw Error();
       if ([...entries.values()].some(e => e.bot.name.toLowerCase() === config.name.toLowerCase())) throw Error();
-      entries.set(id, entry({ id, on, kind: Number.isInteger(kind) ? kind : entries.size, ...config, ...(trusted === true && { trusted }) }));
+      entries.set(id, entry({ id, on, kind: Number.isInteger(kind) ? kind : entries.size, ...config, ...(trusted === true && { trusted }), ...(config.place && trustedPlace === config.place && { trustedPlace }) }));
     }
   } catch {
     entries.clear();
@@ -399,7 +399,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
   return {
     list, look, chats, places,
     chatTitle(id) { const chat = openChat(app(), id); return chat && title(chat); },
-    run(id, { job, model, effort, followUp = false, folders = [] } = {}, trusted = false) {
+    run(id, { job, model, effort, followUp = false, folders = [] } = {}, trusted = false, free = false) {
       const e = find(id);
       if (!e.bot.on) return 'Turn the bot on first.';
       if (e.writeBlocked) return SAVE_ERROR;
@@ -412,6 +412,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       if (typeof followUp !== 'boolean') return 'Use true or false for followUp.';
       try { if (allowance(e).wait) return 'The daily job limit is reached; no paid job was started.'; } catch { return SAVE_ERROR; }
       if (trusted && !e.bot.trusted) update(e, { ...e.bot, trusted: true });
+      if (free && e.bot.place && e.bot.trustedPlace !== e.bot.place) update(e, { ...e.bot, trustedPlace: e.bot.place });
       const busy = !!e.working;
       void wake(e, 'A caller asked you to do this job now.', { job: job.trim(), model, effort, followUp, folders });
       if (busy) return 'The bot is already working; at most one job waits.';
@@ -475,7 +476,8 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       return 'Memory proposals saved.';
     },
     rev: () => revision,
-    add(input, trusted = false) {
+    // `free`: a chat on bypass permissions gives the folder. It could trust it itself, so nobody is asked again.
+    add(input, trusted = false, free = false) {
       if (stopped || entries.size >= 10) throw Error('Use an active Bots plugin with fewer than 10 bots.');
       const data = { ...fields(input), ...access(dir, input) };
       if (data.wakes && !openChat(app(), data.wakes)) throw Error('Choose an open local chat.');
@@ -485,7 +487,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       while (id === 'bots' || entries.has(id) || configs().some(b => b.name.toLowerCase() === id) || fs.existsSync(stateFile(id)) || fs.existsSync(memoryFile(id)) || fs.existsSync(chatFile(id)) || fs.existsSync(path.join(dir, `${id}.log.jsonl`))) id = `${base}-${++i}`;
       let kind = 0;   // its colour, which it keeps when another bot goes
       while (configs().some(b => b.kind === kind)) kind++;
-      const bot = { id, ...data, on: true, kind, ...(trusted && { trusted: true }) };
+      const bot = { id, ...data, on: true, kind, ...(trusted && { trusted: true }), ...(free && data.place && { trustedPlace: data.place }) };
       persist([...configs(), bot]);
       const e = entry(bot);
       entries.set(id, e);
@@ -493,14 +495,14 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       scheduleWork(e);
       return list().find(b => b.id === id);
     },
-    change(id, input, trusted = false) {
+    change(id, input, trusted = false, free = false) {
       const e = find(id), data = fields({ ...e.bot, ...input }), more = data.projects.some(p => !e.bot.projects.includes(p)) || data.watch?.some(p => !e.bot.watch?.includes(p));
       unique(data.name, id);
       if (input.wakes && !openChat(app(), input.wakes)) throw Error('Choose an open local chat.');
       if (input.wakes !== undefined) e.workTrouble = undefined;
       const { may, place, ...rest } = e.bot;
       const rights = access(dir, { ...e.bot, ...input });
-      update(e, { ...rest, ...data, ...rights, ...(trusted && { trusted: true }) });
+      update(e, { ...rest, ...data, ...rights, ...(trusted && { trusted: true }), ...(free && rights.place && { trustedPlace: rights.place }) });
       if (may !== rights.may || place !== rights.place) e.working?.abort();
       schedule(e, more);
       scheduleWork(e);

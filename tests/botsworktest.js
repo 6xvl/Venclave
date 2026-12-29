@@ -791,6 +791,17 @@ async function act(root) {
   assert.match(await tool(api, null, { do: 'change', bot: 'reader', place }, undefined, 'auto'), /May: auto,/);
   assert.match(await tool(api, null, { do: 'change', bot: 'reader', place }, undefined, 'bypassPermissions'), /May: auto,/, 'one that has a mode keeps it');
   api.remove('reader');
+  // Whose folder is trusted without a question: only what a chat on bypass permissions gave.
+  const held = () => api.list().find(b => b.id === 'folder')?.trustedPlace, other = path.join(root, 'other');
+  const ask = (input, mode) => tool(api, null, { bot: 'folder', trustedPlace: place, free: true, mode: 'bypassPermissions', ...input }, undefined, mode);
+  fs.mkdirSync(other);
+  await ask({ ...plain, name: 'Folder' }, 'auto'); assert.equal(held(), undefined);
+  await ask({ do: 'change', perDay: 3 }, 'bypassPermissions'); assert.equal(held(), place);
+  await ask({ do: 'change', place: other }, 'auto');
+  assert.notEqual(held(), other, 'another folder is asked for');
+  await ask({ do: 'change', place: other }, 'bypassPermissions'); assert.equal(held(), other);
+  const kept = bots(options); assert.equal(kept.list().find(b => b.id === 'folder').trustedPlace, other); kept.stop();
+  api.remove('folder');
   assert.match(await call(add, 'auto'), /Added/);
   const loaded = bots(options);
   assert.equal(loaded.list()[0].place, place);
@@ -812,6 +823,12 @@ async function act(root) {
   const run = extra => work({ app, bot, why: 'Now', trust: async folder => folder === place, ...extra });
   assert.equal((await run()).result, 'Done');
   assert.equal(trusted, place);
+  trusted = undefined;
+  assert.equal((await run({ bot: { ...bot, trustedPlace: place }, trust: () => assert.fail('asked') })).result, 'Done');
+  assert.equal(trusted, place, 'given by a chat on bypass permissions: trusted without a question');
+  trusted = undefined;
+  assert.match((await run({ bot: { ...bot, trusted: true, trustedPlace: dir }, trust: async () => false })).trouble, /trust/, 'another folder is not');
+  trusted = place;
   assert.equal((await run({ followUp: true })).result, 'Done');
   assert.match((await run({ bot: { ...bot, may: 'auto' }, followUp: true })).trouble, /mode/);
   assert.equal(sessions.get('0').permissionMode, 'acceptEdits');

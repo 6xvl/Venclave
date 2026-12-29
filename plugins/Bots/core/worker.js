@@ -180,7 +180,7 @@ async function work({ app, waiting = () => {}, signal, outside, dossier, handove
       try {
         id = await start().catch(async err => {
           if (signal?.aborted || !untrusted(err)) throw err;
-          if (acting || bot.trusted !== true || !rules.alone()) {
+          if (acting ? bot.trustedPlace !== cwd : bot.trusted !== true || !rules.alone()) {
             const stopped = new Promise(resolve => signal?.addEventListener('abort', () => resolve(false), { once: true }));
             if (!await Promise.race([trust(cwd, bot.name), stopped])) throw err;
           }
