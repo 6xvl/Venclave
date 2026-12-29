@@ -13,6 +13,7 @@ fs.mkdirSync(at('loader'));
 let blood = null;
 try { blood = JSON.parse(fs.readFileSync(process.env.APPDATA + '/Venclave/config.json', 'utf8')).blood; } catch (e) {}
 put('config.json', JSON.stringify({ nodePath: process.execPath, blood }));
+fs.writeFileSync(at('developer.json'), JSON.stringify({ source: ROOT }));
 process.env.APPDATA = HOME;
 
 class Window extends EventEmitter {

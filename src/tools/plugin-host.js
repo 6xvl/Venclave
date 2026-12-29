@@ -5,7 +5,7 @@ const path = require('path');
 const nodeRequire = require;
 const USER_DIR = path.join(process.env.APPDATA || path.join(nodeRequire('os').homedir(), 'AppData', 'Roaming'), 'Venclave');
 const ROOT = (typeof __venclaveRoot === 'string' && __venclaveRoot) ? __venclaveRoot : USER_DIR;
-const PLUGIN_DIR = path.join(USER_DIR, 'plugins');
+
 const DATA_DIR = path.join(USER_DIR, 'data');
 const STATE_FILE = path.join(USER_DIR, 'plugins.json');
 const LOG_FILE = path.join(ROOT, 'loader', 'plugins.log');
@@ -98,6 +98,11 @@ function withTimeout(fn, ms, label) {
 
 let host = globalThis.__claudePlugins;
 if (!host) {
+  let release;
+  try { release = nodeRequire(path.join(ROOT, 'tools', 'released')).open(USER_DIR); }
+  catch (e) { log('Plugins disabled: ' + e.message); return; }
+  if (release.fallback) log(release.message);
+  const PLUGIN_DIR = release.dir;
   const languages = nodeRequire(path.join(ROOT, 'tools', 'languages'));
   const { Settings } = nodeRequire(path.join(ROOT, 'tools', 'languages', 'schema.js'));
   const { Gate } = nodeRequire(path.join(ROOT, 'tools', 'languages', 'gate.js'));
@@ -105,6 +110,15 @@ if (!host) {
   host = globalThis.__claudePlugins = {
     root: ROOT,
     dir: PLUGIN_DIR,
+    developer: release.developer,
+    needsReleaseList: !!release.fallback,
+    released: name => !!release.known?.(name),
+    get message() { return release.message; },
+    async restore(name) {
+      await release.restore(name);
+      scan();
+      return host.sync();
+    },
     stateFile: STATE_FILE,
     entries: new Map(),
     lastErrors: new Map(),
@@ -115,13 +129,49 @@ if (!host) {
     _watchStarted: false,
   };
 
+  let safe = false;
+  const repairing = new Set();
+  function scan() {
+    safe = false;
+    try { safe = release.developer || release.scan(); }
+    catch (e) { log('Plugin check: ' + e.message); return; }
+    if (release.developer) return;
+    for (const key of release.blocked.keys()) {
+      if (!(key.startsWith('_core/') || key === '_api.js') || repairing.has(key)) continue;
+      repairing.add(key);
+      log('Needs repair: ' + key);
+      host.restore(key).then(() => repairing.delete(key), e => {
+        log('Cannot restore ' + key + ': ' + e.message);
+        setTimeout(() => repairing.delete(key), 60000).unref();
+      });
+    }
+  }
+  host.notify = () => {
+    if (!safe || release.developer || !host.entries.get('Notices')?.started) return;
+    const text = [release.message, ...release.blocked.keys()].filter(Boolean).join('\n');
+    const file = path.join(USER_DIR, 'updates', 'last-notice.txt');
+    try {
+      if ((fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '') === text) return;
+      if (text) nodeRequire(path.join(PLUGIN_DIR, '_core/Notices/queue')).show({ type: 'note', title: 'Check the Plugins tab', text: text.slice(0, 400) }, { slot: 'plugins' });
+      fs.writeFileSync(file, text);
+    } catch (e) { log(e.message); }
+  };
+  scan();
   host._catalog = function () {
     const out = new Map();
+    if (!safe) return out;
     const addDir = (base, core) => {
       let names = [];
       try { names = fs.readdirSync(base, { withFileTypes: true }).filter(d => d.isDirectory() && (core || !d.name.startsWith('_'))).map(d => d.name).sort(); } catch (e) {}
       for (const name of names) {
-        const found = languages.find(path.join(base, name));
+        if (release.developer && core && name === 'Updates') continue;
+        const key = (core ? '_core/' : '') + name;
+        if (!release.developer && (!release.known(key) || release.blocked.has(key))) continue;
+        if (name === 'Updates' && release.blocked?.has('_core/Notices')) continue;
+        if (['Providers', 'SmartRouter'].includes(name) && release.blocked?.has('ChatSearch')) continue;
+        if (name === 'SmartRouter' && release.blocked?.has('Providers')) continue;
+        let found;
+        try { found = languages.find(path.join(base, name)); } catch { continue; }
         if (found && !out.has(name)) out.set(name, { file: found.file, language: found.lang.name, core });
       }
     };
@@ -142,6 +192,7 @@ if (!host) {
   // Each plugin's files as they were when it was loaded. The watcher reloads a plugin when they differ.
   host._seen = new Map();
   host._load = function (name, file, core) {
+    if (!release.developer && !release.check((core ? '_core/' : '') + name)) throw Error('Changed on this PC');
     host._clearPluginCache(file);
     const mod = languages.open(name, file, tools).module;
     return {
@@ -317,6 +368,11 @@ if (!host) {
     const catalog = host._catalog();
     const names = new Set([...catalog.keys(), ...host.entries.keys(), ...host.lastErrors.keys()]);
     const out = [];
+    for (const [key, reason] of release.blocked || []) {
+      const core = key.startsWith('_core/') || key === '_api.js';
+      out.push({ name: key, core, blocked: true, error: core ? key + ': ' + reason : reason, settings: [] });
+      names.delete(key);
+    }
     for (const name of [...names].sort()) {
       const entry = host.entries.get(name);
       const info = catalog.get(name);
@@ -407,6 +463,8 @@ if (!host) {
     const reloads = new Map();   // plugin -> when its last edits were seen
     host._watchTimer = setInterval(() => {
       try {
+        scan();
+        host.notify();
         const ss = host._stateSignature();
         if (ss !== stateSig) {
           stateSig = ss;
@@ -445,6 +503,7 @@ if (!host) {
 
 return (async () => {
   await host.sync();
+  host.notify();
   host._startWatch();
   return JSON.stringify(host.list());
 })();

@@ -21,12 +21,10 @@ const plugin = require('../plugins/_core/Introduce');
     entries.set(name, { started, error });
   };
   const Port = class { postMessage(message) { return message; } close() {} };
-  let setting;
   const ctx = {
     userDir: root, pluginDir, log: message => logs.push(message),
     modules: { app: { exports: { claudeCodeSessionManager: { sessions: new Map(), applyModelByRestart() {} } } } },
     electron: { MessageChannelMain: class { port1 = new Port(); port2 = new Port(); } },
-    venclave: { setting: async () => setting },
   };
   let scans = 0;
   globalThis.__claudePlugins = { entries, _catalog: () => { scans++; return catalog; } };
@@ -99,10 +97,7 @@ const plugin = require('../plugins/_core/Introduce');
     fs.writeFileSync(file, text);
     assert.equal(await missing.prompt(), event);
     assert.equal(missing.reads(), 1);
-    setting = false;
-    await plugin.start(ctx);
-    assert.equal(new Port().postMessage(spawn), spawn);
-    assert.equal(read(), '');
+    assert.equal(plugin.settings, undefined);
     assert.deepEqual(snapshot(), before, 'plugin folders are untouched');
     assert.equal(scans, 2);
     console.log('introducetest passed');

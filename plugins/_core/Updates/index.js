@@ -105,11 +105,8 @@ function schedule(st) {
 
 const WHY = {
   own: 'GitHub has a plugin with this name too. Yours stays as it is.',
-  gone: 'No longer on GitHub. It stays, because you changed or added files.',
   stuck: 'No longer on GitHub. Its folder is in use, so it goes at another start of Claude.',
-  changed: 'Left alone by the update, because its files are not the ones from GitHub.',
   link: 'Left alone by the update, because it is behind a link.',
-  held: 'Not updated: it may need the new version of files that you changed. They are named above.',
 };
 const PARTS = { runtime: 'Venclave itself', shared: 'the files plugins share', guide: 'the guide and examples' };
 
@@ -153,10 +150,10 @@ module.exports = definePlugin({
     await st.place.leave();
   },
   status() {
-    const st = needed(), { state: s, auto, quiet, failed, offer, unfinished } = st, { rev, later, done } = run(), notes = {}, parts = [], heldParts = [];
-    for (const [u, why] of Object.entries({ ...s.releaseKept, ...s.listKept })) if (PARTS[u]) (why === 'held' ? heldParts : parts).push(PARTS[u]); else notes[u.split('/').pop()] = WHY[why];
+    const st = needed(), { state: s, auto, quiet, failed, offer, unfinished } = st, { rev, later, done } = run(), notes = {}, parts = [];
+    for (const [u, why] of Object.entries({ ...s.releaseKept, ...s.listKept })) if (PARTS[u]) parts.push(PARTS[u]); else notes[u.split('/').pop()] = WHY[why];
     return {
-      rev, auto, install: st.install, checked: s.checked, quiet, busy: st.busy === 'alone' ? 'update' : st.busy, failed, offer, done, unfinished, notes, parts, heldParts,
+      rev, auto, install: st.install, checked: s.checked, quiet, busy: st.busy === 'alone' ? 'update' : st.busy, failed, offer, done, unfinished, notes, parts,
       version: versionOf(st), quietly: st.busy === 'alone' || !!st.soon,
       atStart: auto && st.install && !done && !failed && release.mayAlone(st),   // comes by itself, now or at the next start
       later: !!offer && later === offer.version,

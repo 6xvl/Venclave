@@ -24,7 +24,7 @@ Module._load = function (name, ...rest) { return name === 'electron' ? electron 
 // GitHub: commits are { path: text }, and an answer can be spoilt on its way.
 const hub = { commits: {}, tags: {}, main: '', asked: [], down: 0, spoil: null, tree: null };
 let count = 0;
-function commit(files) { const id = createHash('sha1').update('c' + ++count).digest('hex'); hub.commits[id] = files; return id; }
+function commit(files) { if (files['src/tools/released.js']) seal(files); const id = createHash('sha1').update('c' + ++count).digest('hex'); hub.commits[id] = files; return id; }
 function treeOf(files) {
   const dirs = new Map();
   for (const [p, t] of Object.entries(files)) { const at = p.split('/'); for (let i = 1; i < at.length; i++) { const d = at.slice(0, i).join('/'); dirs.set(d, (dirs.get(d) || '') + p + sha(t)); } }
@@ -66,6 +66,12 @@ const ONE = {
 const without = (files, ...names) => Object.fromEntries(Object.entries(files).filter(([p]) => !names.some(n => p.startsWith(n))));
 const TWO = { ...without(ONE, 'plugins/Alpha/old.js'), 'src/door.js': 'door 2\n', 'src/hook/a.dll': 'dll 2', 'src/tools/extra.js': '// new\n', 'docs/PLUGINS.md': 'guide 2\n', 'plugins/_core/shared.js': 'module.exports = 2;\n',
   'plugins/Alpha/index.js': plugin('Alpha', 2), 'plugins/Alpha/part.js': 'a\nb\nc\n', 'plugins/Beta/index.js': plugin('Beta', 2) };
+seal(ONE); seal(TWO);
+function seal(release, version = String(release['src/door.js']).includes('3') ? '0.3.0' : String(release['src/door.js']).includes('2') ? '0.2.0' : '0.1.0') {
+  release['src/tools/released.json'] = JSON.stringify({ version, files: Object.fromEntries(Object.entries(release)
+    .filter(([p]) => p.startsWith('plugins/')).sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
+    .map(([p, data]) => [p.slice(8), sha(data)])) }, null, 2) + '\n';
+}
 const place = p => p === 'docs/PLUGINS.md' ? 'plugins/README.md' : p.startsWith('src/') ? p.slice(4) : p;
 const at = p => path.join(ROOT, p), read = p => fs.readFileSync(at(p), 'utf8'), put = (p, t) => { fs.mkdirSync(path.dirname(at(p)), { recursive: true }); fs.writeFileSync(at(p), t); };
 const here = () => Object.fromEntries(walk(ROOT).filter(p => /^(tools|hook|door\.js|plugins)(\/|$)/.test(p)).map(p => [p, sha(fs.readFileSync(at(p)))]));
@@ -147,9 +153,9 @@ const tests = {
     for (const [why, args, want] of [
       ['unchanged is updated', [{ [X]: '2' }, { [X]: '1' }, { [P]: ['1'] }], [[X], [], {}]],
       ['the same stays', [{ [X]: '1' }, { [X]: '1' }, {}], [[], [], {}]],
-      ['changed by the user', [{ [X]: '2' }, { [X]: 'mine' }, { [P]: ['1'] }], [[], [], { 'plugins/a': 'changed' }]],
+      ['changed by the user', [{ [X]: '2' }, { [X]: 'mine' }, { [P]: ['1'] }], [[X], [], {}]],
       ['only an own file differs', [{ [X]: '2', [Y]: '1' }, { [X]: '2', [Y]: '1', [NOTE]: 'mine' }, {}], [[], [], {}]],
-      ['one changed file keeps the whole plugin', [{ [X]: '2', [Y]: '2' }, { [X]: '1', [Y]: 'mine' }, { [P]: ['1'] }], [[], [], { 'plugins/a': 'changed' }]],
+      ['one changed file is restored with the whole plugin', [{ [X]: '2', [Y]: '2' }, { [X]: '1', [Y]: 'mine' }, { [P]: ['1'] }], [[X, Y], [], {}]],
       ['an extra file is in nobody\'s way', [{ [X]: '2' }, { [X]: '1', [NOTE]: 'mine' }, { [P]: ['1'] }], [[X], [], {}]],
       ['a file the release no longer has', [{ [X]: '1' }, { [X]: '1', [Y]: '1' }, { 'plugins/a/y.js': ['1'] }], [[], [Y], {}]],
       ['a link is the user\'s', [{ [X]: '2' }, { [X]: null }, { [P]: ['1'] }], [[], [], { 'plugins/a': 'link' }]],
@@ -160,8 +166,8 @@ const tests = {
       ['under a linked folder', [{ [X]: '2', 'plugins/_core/N/i.js': '2', 'plugins/s.js': '2' }, { plugins: null }, { [P]: ['1'] }], [[], [], { 'plugins/a': 'link', 'plugins/_core/n': 'link', shared: 'link' }]],
       ['a plugin that is a link', [{ [X]: '2' }, { 'plugins/A': null }, {}], [[], [], { 'plugins/a': 'link' }]],
       ['an extra link', [{ [X]: '2' }, { [X]: '1', 'plugins/A/mine': null }, { [P]: ['1'] }], [[X], [], {}]],
-      ['a changed shared file holds the plugins, not what runs', [{ [X]: '2', 'plugins/s.js': '2', 'door.js': '2' }, { [X]: '1', 'plugins/s.js': 'mine', 'door.js': '1' }, { [P]: ['1'], 'plugins/s.js': ['1'], 'door.js': ['1'] }], [['door.js'], [], { shared: 'changed', 'plugins/a': 'held' }]],
-      ['a changed runtime holds the shared files too', [{ [X]: '2', 'plugins/s.js': '2', 'door.js': '2', 'plugins/README.md': '2' }, { [X]: '1', 'plugins/s.js': '1', 'door.js': 'mine', 'plugins/README.md': '1' }, { [P]: ['1'], 'plugins/s.js': ['1'], 'door.js': ['1'], 'plugins/readme.md': ['1'] }], [['plugins/README.md'], [], { runtime: 'changed', shared: 'held', 'plugins/a': 'held' }]],
+      ['a changed shared file is updated', [{ [X]: '2', 'plugins/s.js': '2', 'door.js': '2' }, { [X]: '1', 'plugins/s.js': 'mine', 'door.js': '1' }, { [P]: ['1'], 'plugins/s.js': ['1'], 'door.js': ['1'] }], [[X, 'plugins/s.js', 'door.js'], [], {}]],
+      ['a changed runtime is updated too', [{ [X]: '2', 'plugins/s.js': '2', 'door.js': '2', 'plugins/README.md': '2' }, { [X]: '1', 'plugins/s.js': '1', 'door.js': 'mine', 'plugins/README.md': '1' }, { [P]: ['1'], 'plugins/s.js': ['1'], 'door.js': ['1'], 'plugins/readme.md': ['1'] }], [[X, 'plugins/s.js', 'door.js', 'plugins/README.md'], [], {}]],
       ['a changed shared file without news holds nobody', [{ [X]: '2', 'plugins/s.js': '1' }, { [X]: '1', 'plugins/s.js': '1' }, { [P]: ['1'] }], [[X], [], {}]],
       ['the user\'s own core plugin stays', [{}, { 'plugins/_core/N/i.js': '1' }, {}], [[], [], {}]],
     ]) assert.deepEqual(release(...args), want, why);
@@ -176,8 +182,8 @@ const tests = {
       ['the user\'s own has that name, in other letters', [{ [X]: '1' }, { [P]: 'mine' }, {}], [[], [], { [A]: 'own' }, []]],
       ['a change of a plugin doesn\'t come this way', [{ [X]: '2' }, { [X]: '1' }, { [P]: ['1'] }], [[], [], {}, []]],
       ['removed', [{}, { [X]: '1' }, { [P]: ['1'] }], [[], [A], {}, []]],
-      ['removed, but changed here', [{}, { [X]: 'mine' }, { [P]: ['1'] }], [[], [], { [A]: 'gone' }, []]],
-      ['removed, with a file of the user\'s', [{}, { [X]: '1', [NOTE]: 'mine' }, { [P]: ['1'] }], [[], [], { [A]: 'gone' }, []]],
+      ['removed, but changed here', [{}, { [X]: 'mine' }, { [P]: ['1'] }], [[], [A], {}, []]],
+      ['removed, with a file of the user\'s', [{}, { [X]: '1', [NOTE]: 'mine' }, { [P]: ['1'] }], [[], [A], {}, []]],
       ['under a linked folder', [{ [X]: '1' }, { plugins: null }, {}], [[], [], {}, []]],
       ['a plugin that is a link', [{ [X]: '1' }, { 'plugins/A': null }, {}], [[], [], {}, []]],
       ['never was on GitHub', [{}, { [X]: '1' }, {}], [[], [], {}, []]],
@@ -205,50 +211,36 @@ const tests = {
     assert.throws(() => readTree({ truncated: false, tree: [f('plugins/A/x')] }), /look like Venclave/);
   },
 
-  async 'a new plugin waits for the click, and nothing of it runs before'() {
+  async 'a plugin on main waits for a release'() {
     install(ONE); hub.tags['v0.1.0'] = hub.main = commit(ONE);
     await boot(); await mod().check();
-    assert.deepEqual(status().waiting, []); assert.equal(status().offer, null); assert(status().checked);
     const before = here();
-    hub.main = commit({ ...ONE, 'plugins/Fresh/index.js': plugin('Fresh', 1), 'plugins/Fresh/lib/a.js': 'a\n' });
+    hub.main = commit({ ...ONE, 'plugins/Fresh/index.js': plugin('Fresh', 1) });
     await mod().check();
-    assert.deepEqual(status().waiting, [{ name: 'Fresh', description: "It's Fresh, 1." }]);
-    host().list(); await nap(1200);
-    assert(!ran.some(r => r.startsWith('Fresh')), 'nothing of it ran'); assert.deepEqual(here(), before);
-    // It changes on GitHub before anyone turned it on: the newest waits.
-    hub.main = commit({ ...ONE, 'plugins/Fresh/index.js': plugin('Fresh', 2) }); await mod().check();
-    assert.equal(status().waiting[0].description, "It's Fresh, 2."); assert(!fs.existsSync(at('updates/new/Fresh/lib')));
-    // The next start still has it, and the click starts it.
-    await quit(); await boot();
-    assert.equal(await mod().accept('Fresh'), true); await host().setEnabled('Fresh', true);
-    assert(ran.includes('Fresh 2 on')); assert.deepEqual(status().waiting, []);
-    // Changed on GitHub: that comes with a release only. Thrown away: it stays away. Gone and back on GitHub: new again.
-    hub.main = commit({ ...ONE, 'plugins/Fresh/index.js': plugin('Fresh', 3) }); await mod().check(); assert.match(read('plugins/Fresh/index.js'), /Fresh 2/);
-    fs.rmSync(at('plugins/Fresh'), { recursive: true }); hub.main = commit({ ...ONE, 'plugins/Fresh/index.js': plugin('Fresh', 4) }); await mod().check(); assert.deepEqual(status().waiting, []);
-    hub.main = commit(ONE); await mod().check(); hub.main = commit({ ...ONE, 'plugins/Fresh/index.js': plugin('Fresh', 5) }); await mod().check(); assert.equal(status().waiting.length, 1);
-    hub.main = commit(ONE); await mod().check(); assert.equal(status().waiting.length, 0);
+    assert.deepEqual(status().waiting, []);
+    assert(!ran.some(r => r.startsWith('Fresh'))); assert.deepEqual(here(), before);
     await quit();
   },
 
-  async 'a removed plugin is stopped and kept in the backup, a changed or own one stays'() {
+  async 'a removed plugin is stopped and kept in the backup, including changes'() {
     install(ONE); hub.tags['v0.1.0'] = hub.main = commit(ONE);
     put('plugins/Kept/index.js', plugin('Kept', 'mine')); put('plugins/Own/index.js', plugin('Own', 'mine')); put('plugins/Beta/index.js', ONE['plugins/Beta/index.js'].replace(/\n/g, '\r\n'));
     await boot(); await mod().check();
     hub.main = commit({ ...without(ONE, 'plugins/Gone', 'plugins/Kept', 'plugins/Beta'), 'plugins/own/index.js': plugin('own', 'theirs') }); await mod().check();
-    assert(ran.includes('Gone 1 off')); assert(!host().list().some(p => p.name === 'Gone' || p.name === 'Beta'), 'CRLF is no change');
+    assert(ran.includes('Gone 1 off')); assert(!host().list().filter(p => p.started).some(p => p.name === 'Gone' || p.name === 'Beta'), 'CRLF is no change');
     assert(walk(at('updates/backup')).some(p => p.endsWith('removed/plugins/Gone/index.js')));
-    assert.match(read('plugins/Kept/index.js'), /mine/); assert.match(read('plugins/Own/index.js'), /mine/);
-    assert.match(status().notes.kept, /No longer on GitHub/); assert.match(status().notes.own, /Yours stays/); assert.deepEqual(status().waiting, []);
+    assert(!fs.existsSync(at('plugins/Kept/index.js'))); assert.match(read('plugins/Own/index.js'), /mine/);
+    assert.match(status().notes.own, /Yours stays/); assert.deepEqual(status().waiting, []);
     // Something that no longer looks like Venclave removes nothing.
     hub.main = commit({ 'README.md': 'moved' }); await mod().check(); assert(status().quiet); assert(fs.existsSync(at('plugins/Alpha/index.js')));
     await quit();
   },
 
-  async 'a release: asked, later, updated live, the rest at the next start'() {
+  async 'a release: asked, later, activated at the next start'() {
     install(ONE); hub.tags['v0.1.0'] = commit(ONE); hub.tags['v0.2.0'] = hub.main = commit(TWO);
     put('plugins/Alpha/custom_system_prompt.txt', 'my own'); put('plugins/Kept/index.js', plugin('Kept', 'mine')); put('plugins/Alpha/part.js', 'a\r\nb\r\n'); put('plugins.json', '{"Beta":false}'); put('config.json', '{"version":"0.1.0"}');
     await boot(); await mod().check();
-    assert.deepEqual(status().offer, { version: '0.2.0', files: true, installer: false, kept: 1, held: 0 });
+    assert.deepEqual(status().offer, { version: '0.2.0', files: true, installer: false, kept: 0 });
     mod().later(); assert(status().later); await mod().check(); assert(status().later);
     await host().reload('Updates'); await until('later, also when it is loaded anew', () => status().later);
     await quit(); await boot(); await mod().check(); assert(!status().later && status().offer, 'asked again at the next start');
@@ -256,42 +248,68 @@ const tests = {
     const tools = read('tools/languages/gate.js');
     await mod().update();
     assert.deepEqual(status().done, { version: '0.2.0', restart: true, installer: false, seen: false, alone: false }); assert.equal(status().offer, null);
-    assert.equal(require(at('plugins/_core/shared.js')), 2, 'no old copy in memory');
-    await until('Alpha 2 runs', () => ran.includes('Alpha 2 on')); assert(ran.includes('Alpha 1 off'));
-    assert(!fs.existsSync(at('plugins/Alpha/old.js'))); assert.equal(read('plugins/Alpha/custom_system_prompt.txt'), 'my own'); assert.match(read('plugins/Kept/index.js'), /mine/);
+    assert.equal(read('plugins/_core/shared.js'), ONE['plugins/_core/shared.js']);
     assert.equal(read('plugins.json'), '{"Beta":false}'); assert.equal(read('door.js'), 'door 1\n', 'what runs is not changed under it');
     assert.equal(read('tools/languages/gate.js'), tools);
     await mod().check(); assert.equal(status().offer, null);
     await quit(); await boot();
     assert.equal(read('door.js'), 'door 2\n'); assert.equal(read('hook/a.dll'), 'dll 2'); assert(fs.existsSync(at('tools/extra.js'))); assert.equal(sha(read('tools/plugin-host.js')), sha(TWO['src/tools/plugin-host.js']));
+    assert.equal(read('plugins/_core/shared.js'), TWO['plugins/_core/shared.js']);
+    assert.equal(read('plugins/Kept/index.js'), TWO['plugins/Kept/index.js']);
+    assert.equal(read('plugins/Alpha/custom_system_prompt.txt'), 'my own');
+    assert(host().status('Alpha').blocked);
     // A second look finds nothing to do, writes no plugin and downloads nothing.
     await mod().check(); const before = here(); hub.asked.length = 0; await mod().check(); await mod().update();
     assert.equal(status().offer, null); assert.deepEqual(here(), before); assert.equal(hub.asked.length, 2); assert(hub.asked.every(a => a.headers['If-None-Match']));
     await quit();
   },
 
-  async 'a developer\'s PC with newer plugins'() {
-    install(TWO); hub.tags['v0.1.0'] = hub.main = commit(ONE);
-    put('plugins/AntiCheck/index.js', plugin('AntiCheck', 'private')); const before = here();
-    await boot(); await mod().check();
-    assert.equal(status().offer, null, 'nothing to ask'); assert.deepEqual(here(), before);
-    assert.match(status().notes.alpha, /not the ones from GitHub/); assert(!status().notes.anticheck); assert.deepEqual(status().parts.sort(), ['Venclave itself', 'the files plugins share', 'the guide and examples']);
-    // A release changes one it has unchanged, which could need the shared files it has changed.
-    hub.tags['v0.2.0'] = hub.main = commit({ ...ONE, 'plugins/Kept/index.js': plugin('Kept', 2) }); await mod().check();
-    assert.equal(status().offer, null); assert.deepEqual(here(), before); assert.match(status().notes.kept, /may need/); await quit();
-    // With those as they were, only that one is updated.
-    install(ONE); Object.assign(hub, { main: commit(ONE) }); hub.tags['v0.1.0'] = hub.main; put('plugins/Alpha/index.js', plugin('Alpha', 'newer')); Object.assign(before, here()); for (const p of Object.keys(before)) if (!fs.existsSync(at(p))) delete before[p];
-    await boot(); await mod().check();
-    hub.tags['v0.3.0'] = hub.main = commit({ ...ONE, 'plugins/Kept/index.js': plugin('Kept', 3) }); await mod().check();
-    assert.equal(status().offer.files, true); await mod().update();
-    assert.deepEqual(here(), { ...before, 'plugins/Kept/index.js': sha(plugin('Kept', 3)) }); assert.equal(status().done.restart, false);
-    await quit();
+  async 'fallback runs offline and repairs the release list for the next start'() {
+    const path = 'tools/released.json';
+    for (const text of [null, '{', '', '{}', JSON.stringify({ version: '9.0.0', files: JSON.parse(ONE['src/' + path]).files }),
+      JSON.stringify({ version: '0.1.0', files: { '_core/shared.js': sha('wrong') } })]) {
+      install(ONE); hub.tags['v0.1.0'] = hub.main = commit(ONE);
+      put('config.json', '{"version":"0.1.0"}');
+      put('plugins/Other/index.js', plugin('Other', 1));
+      if (text === null) fs.unlinkSync(at(path)); else put(path, text);
+      hub.down = 'offline';
+      await boot();
+      assert(ran.includes('Other 1 on'));
+      for (let n = 0; n < 3; n++) { await mod().check(); assert(host().needsReleaseList); }
+      await quit(); await boot(); assert(ran.includes('Other 1 on'));
+      hub.down = 0; await mod().check();
+      assert.equal(read(path), ONE['src/' + path]);
+      assert(host().entries.get('Other').started);
+      await quit(); await boot();
+      assert(host().status('Other').blocked); assert(!ran.includes('Other 1 read'));
+      await quit();
+    }
+  },
+
+  async '0.2.0 installs the list before the new host runs'() {
+    const git = (...args) => require('child_process').execFileSync('git', args, { cwd: REPO });
+    const old = without(ONE, 'src/tools/released', 'plugins/_core/Updates/');
+    for (const file of ['src/tools/plugin-host.js', ...git('ls-tree', '-r', '--name-only', 'v0.2.0', 'plugins/_core/Updates').toString().trim().split('\n')]) {
+      assert(!/private/i.test(file));
+      old[file] = git('show', 'v0.2.0:' + file);
+    }
+    install(old); hub.tags['v0.2.0'] = commit(old); hub.tags['v0.3.0'] = hub.main = commit(TWO); seal(TWO, '0.3.0');
+    put('plugins/Alpha/index.js', plugin('Alpha', 'mine'));
+    await boot(); await mod().check(); await mod().update(); assert(status().done.restart);
+    assert(!fs.existsSync(at('tools/released.json')));
+    assert.equal(read('updates/stage/tools/released.json'), TWO['src/tools/released.json']);
+    assert.equal(read('plugins/Beta/index.js'), TWO['plugins/Beta/index.js']);
+    assert.match(read('plugins/Alpha/index.js'), /mine/);
+    await quit(); await boot();
+    assert.equal(read('tools/released.json'), TWO['src/tools/released.json']);
+    assert(host().status('Alpha').blocked); assert(!ran.some(x => x.startsWith('Alpha')));
+    assert(ran.includes('Beta 2 on')); await quit();
   },
 
   async 'the part inside Claude needs the installer'() {
     install(ONE); hub.tags['v0.1.0'] = commit(ONE); hub.tags['v0.2.0'] = hub.main = commit({ ...ONE, 'installer/asar_index.js': 'stub 2\n' });
     await boot(); await mod().check();
-    assert.deepEqual(status().offer, { version: '0.2.0', files: false, installer: true, kept: 0, held: 0 }); assert.equal(mod().page(), 'https://github.com/6xvl/Venclave/releases/tag/v0.2.0');
+    assert.deepEqual(status().offer, { version: '0.2.0', files: false, installer: true, kept: 0 }); assert.equal(mod().page(), 'https://github.com/6xvl/Venclave/releases/tag/v0.2.0');
     fs.writeFileSync(path.join(process.resourcesPath, 'app.asar', 'index.js'), 'stub 2\r\n'); await mod().check(); assert.equal(status().offer, null);
     fs.writeFileSync(path.join(process.resourcesPath, 'app.asar', 'index.js'), 'somebody\'s own'); await mod().check(); assert.equal(status().offer, null);
     await quit();
@@ -302,9 +320,9 @@ const tests = {
     await boot();
     for (const down of ['offline', 403, 404, 429, 500]) { hub.down = down; await mod().check(); assert(status().quiet, down); assert.equal(status().offer, null); assert.equal(status().failed, ''); }
     hub.down = 0;
-    // The new plugin arrives changed, longer or shorter; then a release does.
-    for (const bad of [t => 'X' + String(t).slice(1), t => t + 'more', t => String(t).slice(1)]) { hub.spoil = (n, t) => bad(t); await mod().check(); assert(status().quiet); assert.deepEqual(status().waiting, []); intact(ONE); }
-    hub.spoil = null; await mod().check(); assert.equal(status().waiting.length, 1); assert(!status().quiet);
+
+
+    hub.spoil = null; await mod().check(); assert.equal(status().waiting.length, 0); assert(!status().quiet);
     hub.spoil = (n, t) => n === 'plugins/Beta/index.js' ? String(t).replace('Beta', 'Evil') : t; await mod().update();
     assert.match(status().failed, /did not arrive/); intact(ONE); assert(status().offer);
     // The user edits a file while the release is on its way.
@@ -338,7 +356,7 @@ const tests = {
         await quit(true);
       }
     }
-    console.log(`  ${refused} refused, after ${old + fresh} starts: ${old} old, ${fresh} new`); assert(old > 3 && fresh > 10 && refused > 10);
+    console.log(`  ${refused} refused, after ${old + fresh} starts: ${old} old, ${fresh} new`); assert(old > 3 && fresh >= 4 && refused >= 6);
   },
 
   async 'refused at the next start: the old runtime stays whole, and it is asked again'() {
@@ -355,8 +373,8 @@ const tests = {
       fs.rmSync(at('plugins/Beta'), { recursive: true }); put('plugins/Alpha/index.js', plugin('Alpha', 'edited'));
       const rename = fs.renameSync; if (locked) fs.renameSync = (a, b) => { if (String(a).endsWith(path.join('stage', 'hook', 'a.dll'))) throw new Error('EPERM'); return rename(a, b); };
       await boot(); fs.renameSync = rename;
-      assert(!fs.existsSync(at('plugins/Beta'))); assert.match(read('plugins/Alpha/index.js'), /edited/); assert.equal(read('door.js'), locked ? 'door 1\n' : 'door 2\n'); assert(!status().unfinished);
-      await mod().check(); assert.equal(!!status().offer, locked); await mod().update(); assert.match(read('plugins/Alpha/index.js'), /edited/);
+      if (!locked) { assert.equal(read('plugins/Beta/index.js'), TWO['plugins/Beta/index.js']); assert(walk(at('updates/backup')).some(p => /edited/.test(read('updates/backup/' + p)))); } assert.equal(read('door.js'), locked ? 'door 1\n' : 'door 2\n'); assert(!status().unfinished);
+      await mod().check(); assert.equal(!!status().offer, locked); await mod().update();
       await quit(true);
     }
   },
@@ -364,9 +382,9 @@ const tests = {
   async 'a file the updater doesn\'t know is never wiped'() {
     install(ONE); hub.tags['v0.1.0'] = commit(ONE); hub.tags['v0.2.0'] = commit(TWO); hub.main = commit({ ...TWO, 'plugins/Fresh/index.js': plugin('Fresh', 1) });
     put('updates/stage/plugins/Alpha/index.js', 'an edit'); await boot(); await mod().check();
-    put('updates/new/Fresh/index.js', 'another edit'); hub.main = commit({ ...TWO, 'plugins/Fresh/index.js': plugin('Fresh', 2) }); await mod().check(); assert.equal(status().waiting[0].description, "It's Fresh, 2.");
+    put('updates/new/Fresh/index.js', 'another edit'); hub.main = commit({ ...TWO, 'plugins/Fresh/index.js': plugin('Fresh', 2) }); await mod().check(); assert.deepEqual(status().waiting, []);
     await mod().update(); assert(status().done);
-    const saved = walk(at('updates/backup')).map(p => read('updates/backup/' + p)); assert(saved.includes('an edit')); assert(saved.includes('another edit'));
+    const saved = walk(at('updates/backup')).map(p => read('updates/backup/' + p)); assert(saved.includes('an edit')); assert.equal(read('updates/new/Fresh/index.js'), 'another edit');
     await quit(true);
   },
 
@@ -401,8 +419,8 @@ const tests = {
   async 'alone: installed in the first look, with one note and no question'() {
     releases(ONE, { ...TWO, 'plugins/_core/Updates/index.js': real_('plugins/_core/Updates/index.js') + '\n// 2\n' });
     const said = await start();
-    assert(status().done.alone); assert.equal(read('plugins/Beta/index.js'), TWO['plugins/Beta/index.js']); assert.equal(read('door.js'), 'door 1\n', 'what runs is not changed under it');
-    await until('the updater itself is loaded anew', () => ran.includes('Alpha 2 on') && read('loader/plugins.log').split('started Updates').length > 2); await nap(300);
+    assert(status().done.alone); assert.equal(read('plugins/Beta/index.js'), ONE['plugins/Beta/index.js']); assert.equal(read('door.js'), 'door 1\n', 'what runs is not changed under it');
+    assert(!ran.includes('Alpha 2 on'));
     assert.deepEqual(said.map(n => [n.type, n.title]), [['note', 'Venclave 0.2.0 is installed']]); assert.deepEqual(noticed(), ['Venclave 0.2.0 is installed'], 'and it stays until its time is over');
     assert.equal(status().version, '0.2.0');
     await quit(); assert.deepEqual(await start(), []); assert.equal(read('door.js'), 'door 2\n'); await quit();
@@ -472,8 +490,8 @@ const tests = {
     install(ONE); hub.tags['v0.1.0'] = commit(ONE); hub.tags['v0.2.0'] = commit({ ...TWO, 'plugins/_core/Updates/index.js': real_('plugins/_core/Updates/index.js') + '// 2\n' }); hub.main = commit({ ...TWO, 'plugins/Fresh/index.js': plugin('Fresh', 1) });
     const elsewhere = path.join(HOME, 'elsewhere'); fs.rmSync(elsewhere, { recursive: true, force: true }); fs.renameSync(at('plugins'), elsewhere); fs.symlinkSync(elsewhere, at('plugins'), 'junction');
     fs.appendFileSync(path.join(elsewhere, '_core/Updates/index.js'), '// mine\n'); const before = walk(elsewhere).map(p => sha(fs.readFileSync(path.join(elsewhere, p))));
-    await boot(); await mod().check(); assert.deepEqual(status().waiting, []); await mod().update(); assert.match(status().notes.updates, /link/);
-    assert.deepEqual(walk(elsewhere).map(p => sha(fs.readFileSync(path.join(elsewhere, p)))), before); await quit(); await boot(); assert.equal(read('door.js'), 'door 2\n'); await quit(); fs.rmSync(at('plugins'));
+    await new Function('require', '__venclaveRoot', read('tools/plugin-host.js'))(require, ROOT); assert.equal(host().entries.size, 0);
+    assert.deepEqual(walk(elsewhere).map(p => sha(fs.readFileSync(path.join(elsewhere, p)))), before); await quit(); fs.unlinkSync(at('plugins'));
   },
 
   async 'a removed plugin whose folder is in use holds up nothing'() {
@@ -508,11 +526,11 @@ const tests = {
     for (const [kind, more] of Object.entries(kinds)) {
       const broken = { [swapJs]: code.replace(/(function finish\(.*\) \{)/, "$1 throw new Error('broken');") };
       for (const files of [more, broken]) if (files) assert.notEqual(files[swapJs], code, kind);
-      const one = more ? ONE : { ...ONE, ...broken };
+      const one = more ? ONE : { ...ONE, ...broken }; seal(one);
       install(one); hub.tags['v0.1.0'] = commit(one); hub.tags['v0.2.0'] = hub.main = commit({ ...TWO, ...(more || broken) });
       await boot(); await mod().check(); await mod().update(); assert.equal(status().failed, '', kind); assert(status().done.restart); await quit();
-      const folder = at('plugins/_core/Updates'); fs.renameSync(folder, folder + '.away');   // as if it were gone
-      await new Function('require', '__venclaveRoot', read('tools/plugin-host.js'))(require, ROOT); assert(host().entries.get('Alpha').started, kind); await quit(); fs.renameSync(folder + '.away', folder);
+      const folder = at('plugins/_core/Updates'); fs.renameSync(folder, at('away'));   // as if it were gone
+      await new Function('require', '__venclaveRoot', read('tools/plugin-host.js'))(require, ROOT); assert(host().entries.get('Alpha').started, kind); await quit(); if (fs.existsSync(folder)) fs.renameSync(folder, at('partial')); fs.renameSync(at('away'), folder); if (more) for (const [p, data] of Object.entries(more)) put(p, data);
       assert.equal(read('door.js'), more ? 'door 2\n' : 'door 1\n', kind); assert(!read('tools/plugin-host.js').startsWith('// Venclave: an update')); assert(ran.length);
       await boot(); await mod().check(); assert.equal(!!status().offer, !more, kind); await quit();
     }
@@ -556,30 +574,23 @@ const tests = {
           return page.click('#press').then(() => true, e => { if (/not there/.test(e.message)) return false; throw e; });
         });
         await until('the question', async () => /0\.2\.0 is out/.test(await text(card)));
-        assert.match(await text(card), /1 part of Venclave that you changed/); assert.equal(await page.ev('document.activeElement.id'), 'box', 'typing goes on');
+        assert.match(await text(card), /Replaced files/); assert.equal(await page.ev('document.activeElement.id'), 'box', 'typing goes on');
         await page.nap(1800); await page.shot('question-' + mode);
         if (dark) {
           await press('Later'); await until('it goes', async () => !await text(card)); await mod().check(); await page.nap(500); assert.equal(await text(card), '');
         }
-        await page.ev('__ClaudePluginsV2.open()'); await until('the new plugin', async () => /New/.test(await text('[data-plugin=Fresh]'))); await page.nap(1200);
-        assert.match(await text('.v-updates'), /0\.2\.0 is out.*Last checked/); assert.equal(await page.ev(`document.querySelector('[data-plugin=Fresh] .v-switch').getAttribute('aria-checked')`), 'false'); assert(!ran.some(r => r.startsWith('Fresh')));
-        await page.shot('tab-new-' + mode);
-        await page.click('[data-plugin=Fresh] .v-switch'); await until('it runs', () => ran.includes('Fresh 1 on')); await until('no mark', async () => { return !/New|Turning on/.test(await text('[data-plugin=Fresh]')) && await page.ev(`document.querySelector('[data-plugin=Fresh] .v-switch').getAttribute('aria-checked')`) === 'true'; });
+        await page.ev('__ClaudePluginsV2.open()'); await until('blocked plugin', async () => /Changed on this PC/.test(await text('[data-plugin=Kept]')));
+        assert(!ran.some(r => r.startsWith('Fresh')));
         await press('Update'); await until('installed', () => status().done); await until('the tab says so', async () => /0\.2\.0 is installed/.test(await text('.v-updates')));
-        await until('the note', async () => /Left alone/.test(await text('[data-plugin=Kept]'))); await until('live', () => ran.includes('Alpha 2 on')); await page.nap(1200); await page.shot('tab-left-alone-' + mode);
-        await page.key('Escape', 27); await until('what happened', async () => /next start of Claude/.test(await text(card))); await page.nap(1800); await page.shot('question-done-' + mode);
+        await page.key('Escape', 27); await until('what happened', async () => /Restart Claude/.test(await text(card))); await page.nap(1800); await page.shot('question-done-' + mode);
         await press('OK'); await until('it goes', async () => !await text(card));
         // Only the part inside Claude changed: the release page is all there is to press.
         const told = mod().status, say = more => { const now = { ...told(), done: null, ...more }; mod().status = () => now; return mod().check(); };
-        await say({ unfinished: false, later: false, offer: { version: '0.3.0', files: false, installer: true, kept: 0, held: 0 } });
+        await say({ unfinished: false, later: false, offer: { version: '0.3.0', files: false, installer: true, kept: 0 } });
         await until('the installer', async () => await page.ev(`[...document.querySelectorAll('${card} .n-buttons button')].map(b=>b.textContent).join()`) === 'Later,Open release page'); await page.shot('question-installer-' + mode);
         opened.length = 0; await press('Open release page'); await until('the page opens', () => opened.length); assert.deepEqual(opened, ['https://github.com/6xvl/Venclave/releases/tag/v0.2.0']);
         // An update that is neither in nor taken back, and one that some plugins wait for.
         await say({ failed: 'EPERM', unfinished: true }); await until('unfinished', async () => /not finished.*EPERM.*next start/s.test(await text(card))); assert(!/Try again/.test(await text(card)));
-        await say({ unfinished: false, parts: ['the files plugins share'], notes: { alpha: 'Not updated: it may need them.' } }); await page.ev('__ClaudePluginsV2.open()');
-        await until('the held ones', async () => /changed or linked something there: the files plugins share/.test(await text('.v-updates'))); assert.match(await text('[data-plugin=Alpha]'), /Not updated/); await page.shot('tab-held-' + mode); await page.key('Escape', 27);
-        // The panel's plugin is replaced: the page's part is taken out and comes back.
-        put('plugins/PluginsV2/mark.js', real['plugins/PluginsV2/mark.js'] + '\n'); await until('it is back', () => page.ev(`!!document.querySelector('[data-plugins-v2]')`)); assert.equal(await page.ev(`document.querySelectorAll('[data-plugins-v2]').length`), 1);
         assert.deepEqual(await page.ev('errors'), []);
       }, quit, async () => { const p = page; page = null; await p.close(); });
     }

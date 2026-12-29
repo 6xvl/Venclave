@@ -1,5 +1,5 @@
 // The Venclave entry in Claude's settings and its page. Needs mark.js.
-//   __VenclaveTab.show(status, telling)   what Updates and Introduce say
+//   __VenclaveTab.show(status)   what Updates say
 //   __VenclaveTab.next()         a promise of the next thing the person pressed. leave() takes everything out again
 //
 // Claude's settings are a dialog: a list of rows on the left, or of tabs in a narrow window, and one panel. React draws them
@@ -43,7 +43,7 @@ if (!window.__VenclaveTab) {
     @media (prefers-reduced-motion:reduce){#venclave-tab *,#venclave-tab *::after{transition:none!important}}
   `;
 
-  let status = null, telling = null, open = null, told = false;   // open: { dialog, entry, current, pane, before, watch } while our page shows
+  let status = null, open = null, told = false;   // open: { dialog, entry, current, pane, before, watch } while our page shows
   const said = [];
   let give = null;
   const tell = what => { said.push(what); if (give) { give(said.shift()); give = null; } };
@@ -149,11 +149,10 @@ if (!window.__VenclaveTab) {
     state.about.setAttribute('role', 'status');
     const auto = toggle('auto', 'Look for updates', 'When Claude starts and every 30 minutes, on GitHub.');
     const install = toggle('install', 'Update automatically', 'Installs a new release when Claude starts. Off, it asks first.');
-    const chat = toggle('tell', 'Tell new chats about Venclave', 'New chats get a short note about plugins that are on.');
     const on = !!window.__ClaudePluginsV2;
-    box.append(name, section('Updates', state, auto, install), section('Chats', chat));
+    box.append(name, section('Updates', state, auto, install));
     if (on) box.append(section('Plugins and themes', opens('Venclave panel', 'Turn plugins on and off, change their settings and pick a theme.')));
-    return { box, state, buttons, auto, install, chat, drawn: '' };
+    return { box, state, buttons, auto, install, drawn: '' };
   }
 
   function when(at) {
@@ -179,7 +178,7 @@ if (!window.__VenclaveTab) {
 
   function draw() {
     if (!open) return;
-    const { state, buttons, auto, install, chat } = open.pane, u = status, [text, does] = news(u), key = JSON.stringify(does);
+    const { state, buttons, auto, install } = open.pane, u = status, [text, does] = news(u), key = JSON.stringify(does);
     state.name.textContent = [NAME, u && u.version].filter(Boolean).join(' ');
     if (state.about.textContent !== text) state.about.textContent = text;
     if (open.pane.drawn !== key) {   // or else a button keeps its focus
@@ -193,8 +192,6 @@ if (!window.__VenclaveTab) {
       if (inside) (buttons.lastChild || open.entry).focus({ preventScroll: true });
     }
     for (const b of buttons.children) b.setAttribute('aria-disabled', !!(u && u.busy));
-    chat.b.setAttribute('aria-checked', telling === true);
-    chat.b.setAttribute('aria-disabled', telling === null);
     auto.b.setAttribute('aria-checked', !!(u && u.auto));
     auto.b.setAttribute('aria-disabled', !u);
     install.b.setAttribute('aria-checked', !!(u && u.install));
@@ -227,7 +224,7 @@ if (!window.__VenclaveTab) {
   if (window.navigation) navigation.addEventListener('currententrychange', onAddress);
 
   window.__VenclaveTab = {
-    show(now, tell) { status = now; telling = tell; draw(); },
+    show(now) { status = now; draw(); },
     next() { if (give) give(null); return new Promise(yes => { give = null; if (said.length) yes(said.shift()); else give = yes; }); },
     leave() {
       close();

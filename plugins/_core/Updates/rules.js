@@ -69,7 +69,7 @@ function listPlan({ main, local, known, waiting = {}, had = [] }) {
   for (const u of Object.keys(waiting)) if (here.has(u) || !main.folders.has(u)) plan.withdraw.push(u);
   for (const [u, files] of here) {
     if (!isPlugin(u) || main.folders.has(u) || !files.some(f => known[key(f.to)])) continue;
-    if (files.every(f => came(known, f))) plan.remove.push(u); else plan.kept[u] = 'gone';
+    plan.remove.push(u);
   }
   return plan;
 }
@@ -85,16 +85,9 @@ function releasePlan({ target, version, local, known, fresh = {} }) {
     const put = want.filter(f => !same(local.get(key(f.to)), f));
     const drop = files.filter(f => !target.has(key(f.to)) && came(known, f));
     if (!put.length && !drop.length) continue;
-    // A file GitHub never had is the user's own, and in nobody's way.
-    const changed = files.some(f => (target.has(key(f.to)) || known[key(f.to)]) && !same(f, target.get(key(f.to))) && !came(known, f));
-    if (changed) { plan.kept[u] = 'changed'; continue; }
-    plan.put.push(...put.map(f => ({ ...f, had: local.has(key(f.to)) })));
+    plan.put.push(...put.map(f => ({ ...f, before: local.get(key(f.to))?.sha, had: local.has(key(f.to)) })));
     plan.drop.push(...drop.map(f => ({ to: f.to })));
   }
-  // New plugins can need the new shared files, and those the new runtime. Where the first stays old, the others do too.
-  const holds = plan.kept.runtime ? u => u !== 'runtime' && u !== 'guide' : plan.kept.shared ? u => u.startsWith('plugins/') : () => false;
-  for (const f of [...plan.put, ...plan.drop]) if (holds(unit(f.to))) plan.kept[unit(f.to)] = 'held';
-  for (const what of ['put', 'drop']) plan[what] = plan[what].filter(f => !holds(unit(f.to)));
   return plan;
 }
 

@@ -10,6 +10,12 @@ const { local, download } = require('./files');
 
 const STUB = 'installer/asar_index.js';
 
+function manifest(tag, files) {
+    const entries = files.filter(f => f.from.startsWith('plugins/')).map(f => [f.from.slice(8), f.sha]);
+    entries.sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+    return Buffer.from(JSON.stringify({ version: tag.replace(/^v/, ''), files: Object.fromEntries(entries) }, null, 2) + '\n');
+}
+
 async function look(st) {
   const s = st.state, signal = st.stop.signal, now = await github.releases(signal, s.releases.etag);
   if (now) s.releases = now;
@@ -26,6 +32,16 @@ async function look(st) {
     learn(tags[0], tree);
   }
   // Every release there was, once, to tell its files from the user's.
+  const host = globalThis.__claudePlugins;
+  if (host.needsReleaseList && s.latest) {
+    const version = rules.newer(s.version, st.installed) ? s.version : st.installed;
+    const tag = version ? 'v' + version.replace(/^v/, '') : s.latest.tag;
+    const files = tag === s.latest.tag ? s.latest.files : [...(await github.tree(signal, tag)).files.values()];
+    const target = path.join(st.root, 'tools', 'released.json');
+    await fs.promises.writeFile(target + '.next', manifest(tag, files));
+    await fs.promises.rename(target + '.next', target);
+    host.needsReleaseList = false;
+  }
   for (const tag of tags) if (!s.learned.includes(tag)) learn(tag, await github.tree(signal, tag));
 }
 
@@ -52,8 +68,7 @@ async function offer(st, done) {
   const plan = await makePlan(st), installer = await stubIsOld(st);
   // Old files under a version that was installed: its update was taken back at the start. Missing ones are the user's doing.
   const files = step === 'newer' ? plan.put.length + plan.drop.length > 0 : plan.put.some(f => f.had);
-  const held = Object.values(plan.kept).filter(why => why === 'held').length;
-  if (files || installer) st.offer = { version: tag.replace(/^v/, ''), files, installer, kept: Object.keys(plan.kept).length - held, held };
+  if (files || installer) st.offer = { version: tag.replace(/^v/, ''), files, installer, kept: Object.keys(plan.kept).length };
   if (!files) Object.assign(s, { version: tag, releaseKept: plan.kept });
   return plan;
 }
@@ -77,7 +92,15 @@ async function install(st, done, may = () => true) {
   if (swap.unfinished(st.root)) throw new Error('An update is waiting for the next start of Claude.');
   if (!st.offer || !st.offer.files) return null;
   await record.clear(st, stage);
-  await download(st, s.latest.commit, plan.put, f => path.join(stage, f.to));
+  const list = plan.put.find(f => f.to === 'tools/released.json');
+  if (list) {
+    // Rebuild the bundled first-start list from the tag, not the files on this PC.
+    const data = manifest(s.latest.tag, s.latest.files);
+    if (hash(data).sha !== list.sha) throw Error('The release list does not match its tag');
+    await fs.promises.mkdir(path.join(stage, 'tools'), { recursive: true });
+    await fs.promises.writeFile(path.join(stage, list.to), data);
+  }
+  await download(st, s.latest.commit, plan.put.filter(f => f !== list), f => path.join(stage, f.to));
   if (JSON.stringify(await makePlan(st)) !== JSON.stringify(plan)) throw new Error('Files changed in the meantime.');
   st.stop.signal.throwIfAborted();
   if (!await may()) return null;
@@ -85,6 +108,11 @@ async function install(st, done, may = () => true) {
   record.save(st);
 
   const groups = rules.units([...plan.put.map(f => ({ to: f.to, put: true, had: f.had })), ...plan.drop]);
+  if (list) {
+    // Activate the new list and all its files together at restart.
+    groups.set("runtime", [...groups.values()].flat());
+    for (const key of groups.keys()) if (key !== "runtime") groups.delete(key);
+  }
   const atStart = groups.get('runtime') || [];   // what runs already would find its other half changed
   groups.delete('runtime');
   const live = [...groups].sort(([a], [b]) => (b === 'shared') - (a === 'shared')), steps = live.flatMap(([, g]) => g);
