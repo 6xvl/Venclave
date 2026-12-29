@@ -74,6 +74,12 @@ Chats that need you come first. Snooze what can wait. Settle what is done.
 2. Open it, say yes to Windows, and press **Install**. Claude closes and comes back.
 3. Click **Venclave** in Claude's sidebar.
 
+**Rather have Claude do it?** Paste this into a chat:
+
+> Read https://github.com/6xvl/Venclave/blob/main/AGENTS.md and install Venclave for me, or update it if I have it.
+
+Venclave updates itself when Claude starts.
+
 You need Windows, Claude from the Microsoft Store and [Node.js](https://nodejs.org) 22 or newer.
 
 **Changed your mind?** Open the installer again and press **Uninstall**. Claude goes back to how it was, and your plugins stay in their folder.
@@ -86,7 +92,7 @@ Give any AI this link and say what you want:
 
 > Read https://github.com/6xvl/Venclave/blob/main/AGENTS.md and help me add Groq to Venclave.
 
-[AGENTS.md](AGENTS.md) tells it how to install, set up and fix Venclave with you.
+[AGENTS.md](AGENTS.md) tells it how to install, update, set up and fix Venclave with you.
 
 ## Make your own plugin
 
