@@ -11,7 +11,11 @@ const OFFER = { version: '0.2.0', files: true, installer: false, kept: 0, held: 
 let status, asked, page;
 const tell = more => { Object.assign(status, more); for (const fn of run().heard) fn({ ...status }); };
 const module_ = { status: () => ({ ...status }), check: async () => { asked.push('check'); }, update: async () => { asked.push('update'); }, page: () => 'https://github.com/x' };
-globalThis.__claudePlugins = { entries: new Map([['Updates', { started: true, module: module_ }]]), async setSetting(name, key, value) { asked.push([name, key, value]); tell({ [key]: value }); } };
+globalThis.__claudePlugins = { entries: new Map([['Updates', { started: true, module: module_ }]]), async setSetting(name, key, value) {
+  asked.push([name, key, value]);
+  if (name === 'Introduce') this.entries.get(name).gate.settings.get = () => value;
+  else tell({ [key]: value });
+} };
 
 async function on(mode, work, { width = 1100, height = 860, before = '' } = {}) {
   const log = [], events = {};
@@ -95,13 +99,37 @@ const tests = {
 
   async 'the switches are those of the plugin card, whoever turns them'() {
     await on('dark', async () => {
-      const is = async () => page.ev(`[...document.querySelectorAll('${TAB} [role=switch]')].map(b=>b.getAttribute('aria-checked')+(b.getAttribute('aria-disabled')==='true'?' rests':'')).join()`);
+      const is = async () => page.ev(`[...document.querySelectorAll('${TAB} section:first-of-type [role=switch]')].map(b=>b.getAttribute('aria-checked')+(b.getAttribute('aria-disabled')==='true'?' rests':'')).join()`);
       await opened(); await ours(); assert.equal(await is(), 'true,true');
       await press('Update automatically'); await until('saved', () => asked.length); assert.deepEqual(asked, [['Updates', 'install', false]]); await until('shown', async () => await is() === 'true,false');
       tell({ install: true }); await until('changed on the card', async () => await is() === 'true,true');
       await press('Look for updates'); await until('it keeps what was chosen, and rests', async () => await is() === 'false,true rests');
       asked.length = 0; await press('Update automatically'); await page.nap(100); assert.deepEqual(asked, []);
     });
+  },
+
+  async 'the chat switch follows Introduce'() {
+    const key = 'Tell new chats about Venclave';
+    const button = `${TAB} [role=switch][aria-label="${key}"]`;
+    const is = () => page.ev(`(b=>['aria-checked','aria-disabled'].map(k=>b.getAttribute(k)).join())(document.querySelector('${button}'))`);
+    const entries = globalThis.__claudePlugins.entries;
+    const entry = { started: true, gate: { settings: { get: () => true } } };
+    entries.set('Introduce', entry);
+    try {
+      await on('dark', async () => {
+        await opened(); await ours();
+        assert.equal(await count(button), 1);
+        assert.equal(await is(), 'true,false');
+        await press(key);
+        await until('saved', () => asked.length);
+        assert.deepEqual(asked, [['Introduce', 'tell', false]]);
+        await until('shown', async () => await is() === 'false,false');
+        entry.started = false; tell({});
+        await until('disabled', async () => await is() === 'false,true');
+        await press(key); await page.nap(100);
+        assert.equal(asked.length, 1);
+      });
+    } finally { entries.delete('Introduce'); }
   },
 
   async 'what it says about an update, and its buttons'() {
