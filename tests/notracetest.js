@@ -8,6 +8,7 @@ fs.mkdirSync(NT, { recursive: true }); fs.mkdirSync(path.join(base, 'root/loader
 fs.cpSync(path.join(REPO, 'src/tools'), path.join(base, 'root/tools'), { recursive: true });
 fs.copyFileSync(path.join(REPO, 'plugins/_api.js'), path.join(P, '_api.js'));
 fs.cpSync(process.argv[2] || path.join(REPO, 'plugins/_core/NoTrace'), NT, { recursive: true });
+fs.writeFileSync(path.join(base, 'Venclave', 'developer.json'), JSON.stringify({ source: path.join(base, 'Venclave') }));
 process.env.APPDATA = base;
 delete process.env.DISABLE_ERROR_REPORTING;
 

@@ -13,10 +13,9 @@ const plugins = [
     await page.ev(ui + ';0');
     await page.ev(`__ClaudePluginsV2.open();__ClaudePluginsV2.render({plugins:${JSON.stringify(plugins)}});0`);
     await page.nap(300);
-    const state = name => page.ev(`(()=>{const s=document.querySelector('[data-plugin=${name}] .v-state');return [s.textContent,s.classList.contains('v-bad')]})()`);
-    assert.deepEqual(await state('NoTrace'), [warning, true]);
-    assert.deepEqual(await state('Undo'), ['Built in, always on', false]);
+    assert.equal(await page.ev("document.querySelector('.v-error').textContent"), warning);
+    assert.equal(await page.ev("document.querySelectorAll('[data-plugin]').length"), 0);
     await page.shot('warning');
-    console.log('ok   the card warns'); return 0;
+    console.log('ok   the tab warns'); return 0;
   } catch (e) { console.log('FAIL ' + e.stack.slice(0, 500)); return 1; } finally { await page.close(); }
 })().then(code => process.exit(code));

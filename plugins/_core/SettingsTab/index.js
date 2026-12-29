@@ -17,11 +17,7 @@ function updates() {
 }
 // Updates can be stopping, when an update brings both: it tells its status once it runs again.
 const now = () => { const u = updates(); try { return u && u.status(); } catch (e) { return null; } };
-const telling = () => {
-  const entry = globalThis.__claudePlugins?.entries.get('Introduce');
-  return entry?.started ? (entry.gate?.settings.get('tell') ?? null) : null;
-};
-const show = status => `window.__VenclaveTab && window.__VenclaveTab.show(${JSON.stringify(status)},${JSON.stringify(telling())});0`;
+const show = status => `window.__VenclaveTab && window.__VenclaveTab.show(${JSON.stringify(status)});0`;
 
 async function press(st, wc, said) {
   if (said.missing) {
@@ -32,11 +28,7 @@ async function press(st, wc, said) {
   try {
     const u = updates();
     if (['auto', 'install'].includes(said.set)) await globalThis.__claudePlugins.setSetting('Updates', said.set, said.value === true);
-    else if (said.set === 'tell') {
-      await globalThis.__claudePlugins.setSetting('Introduce', 'tell', said.value === true);
-      for (const page of st.pages.keys()) run(page, show(now()));
-      return;
-    } else if (u && ['check', 'update'].includes(said.do)) await u[said.do]();
+    else if (u && ['check', 'update'].includes(said.do)) await u[said.do]();
     else if (u && said.do === 'page') { const url = u.page(); if (url) st.open(url); }
   } catch (e) { st.log(e.message); }
   run(wc, show(now()));

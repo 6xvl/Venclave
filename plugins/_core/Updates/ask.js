@@ -15,14 +15,14 @@ function question(u) {
   if (u.newer && !u.later) return { type: 'question', title: `Venclave ${u.newer} is out`, text: 'Restart Claude first, the last update waits for that.' + (u.auto && u.install ? ' Then this one installs itself.' : ''), buttons: ['OK'] };
   if (u.done) {
     if (u.done.seen) return null;
-    const text = u.done.restart ? 'Your plugins are up to date now. The rest works from the next start of Claude.' : 'Your plugins are up to date now.';
+    const text = u.done.restart ? 'Restart Claude to use the new files.' : 'Your plugins are up to date now.';
     if (u.done.alone && !u.done.installer) return { type: 'note', mood: 'cheer', title: `Venclave ${u.done.version} is installed`, text };
     return { type: 'question', mood: 'cheer', title: `Venclave ${u.done.version} is installed`, text: u.done.installer ? text + '\n' + INSTALLER : text, buttons: u.done.installer ? ['OK', 'Open release page'] : ['OK'] };
   }
   if (!u.offer || u.later || u.unfinished) return null;
-  const { version, files, installer, kept, held } = u.offer, says = [], buttons = ['Later'];
+  const { version, files, installer } = u.offer, says = [], buttons = ['Later'];
   if (files && u.atStart) says.push('It installs itself at the next start of Claude.');
-  else if (files) says.push('Do you want to update? Your settings and own files stay.' + (kept ? ` So ${kept === 1 ? 'does 1 part' : `do ${kept} parts`} of Venclave that you changed.` : '') + (held ? ` Because of that ${held === 1 ? '1 more waits.' : `${held} more wait.`}` : ''));
+  else if (files) says.push('Do you want to update? Replaced files go to updates/backup.');
   if (installer) { says.push(INSTALLER); buttons.push('Open release page'); }
   if (files) buttons.push(u.atStart ? 'Update now' : 'Update');
   return { type: 'question', title: `Venclave ${version} is out`, text: says.join('\n'), buttons };

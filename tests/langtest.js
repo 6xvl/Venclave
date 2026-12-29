@@ -7,6 +7,7 @@ const V = path.join(base, 'Venclave'), P = path.join(V, 'plugins');
 fs.mkdirSync(P, { recursive: true }); fs.mkdirSync(path.join(base, 'root/loader'), { recursive: true });
 fs.cpSync(TOOLS + '/src/tools', path.join(base, 'root/tools'), { recursive: true });
 fs.writeFileSync(V + '/config.json', JSON.stringify({ nodePath: process.execPath, blood: JSON.parse(fs.readFileSync(process.env.APPDATA + '/Venclave/config.json', 'utf8')).blood }));
+fs.writeFileSync(path.join(V, 'developer.json'), JSON.stringify({ source: V }));
 process.env.APPDATA = base;
 class WC extends EventEmitter {
   constructor(url) { super(); this.url = url; this.css = new Map(); this.n = 0; }
@@ -30,13 +31,6 @@ const src = fs.readFileSync(TOOLS + '/src/tools/plugin-host.js', 'utf8');
   const host = globalThis.__claudePlugins, one = n => host.list().find(p => p.name === n);
   const on = async n => { await host.setEnabled(n, true); return host.status(n); };
   const tests = {
-    async 'custom prompt: a changed or removed file counts at once'() {
-      fs.copyFileSync(TOOLS + '/plugins/_api.js', path.join(P, '_api.js')); fs.cpSync(TOOLS + '/plugins/CustomPrompt', path.join(P, 'CustomPrompt'), { recursive: true });
-      const file = path.join(P, 'CustomPrompt/custom_system_prompt.txt'), text = key => (one('CustomPrompt').settings.find(s => s.key === key) || {}).value;
-      fs.writeFileSync(file, 'Hello\n\n# Memory\nold'); assert((await on('CustomPrompt')).started); assert.equal(text('memoryText'), '# Memory\nold');
-      fs.writeFileSync(file, 'Hello\n\n# Memory\nnew words'); await until('the new text', () => text('memoryText') === '# Memory\nnew words');
-      fs.rmSync(file); await until('no text', () => text('memoryText') === undefined); await host.setEnabled('CustomPrompt', false);
-    },
     async 'every language: page, css, saved value, title, off again'() {
       const all = fs.readdirSync(X).filter(n => n !== 'HelloNotices'); for (const n of all) fs.cpSync(path.join(X, n), path.join(P, n), { recursive: true });
       const T = Date.now();

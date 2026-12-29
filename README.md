@@ -96,6 +96,8 @@ Give any AI this link and say what you want:
 
 ## Make your own plugin
 
+Send a pull request to Venclave on GitHub to share a plugin. To try your own, run `node src/developer.js on` in a checkout and restart Claude. Edit `plugins/` there. Run `node src/developer.js off` and restart to go back to released plugins.
+
 One folder, one file. This is a whole plugin:
 
 ```lua
@@ -103,7 +105,7 @@ venclave.css("body { accent-color: orange }")
 venclave.on("page", function() print("Claude is open") end)
 ```
 
-Save it and it runs, without restarting Claude. You can write in JavaScript, TypeScript, Lua, Python, Blood, CSS or WebAssembly. [Start here](docs/PLUGINS.md), or copy one of the [examples](examples).
+In developer mode, save it and it runs, without restarting Claude. You can write in JavaScript, TypeScript, Lua, Python, Blood, CSS or WebAssembly. [Start here](docs/PLUGINS.md), or copy one of the [examples](examples).
 
 ## Good to know
 

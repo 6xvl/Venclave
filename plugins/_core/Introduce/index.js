@@ -37,12 +37,9 @@ function write(file, text) {
 
 module.exports = definePlugin({
   name: 'Introduce',
-  settings: { tell: { type: 'switch', label: 'Tell new chats about Venclave', default: true } },
   async start(ctx) {
-    const on = await ctx.venclave.setting('tell') !== false;
     const folder = path.join(ctx.userDir, 'data', 'Introduce');
     const file = path.join(folder, 'tell.txt');
-    if (!on) return write(file, '');
     fs.cpSync(path.join(ctx.pluginDir, 'engine'), folder, { recursive: true });
     let previous;
     const check = () => {

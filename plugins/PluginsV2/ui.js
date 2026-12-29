@@ -214,6 +214,14 @@
     var name = shownName(p);
     var c = el('div', 'v-card');
     c.setAttribute('data-plugin', p.name);
+    if (p.blocked) {
+      c.appendChild(el('div', 'v-name', p.name));
+      c.appendChild(el('div', 'v-state v-bad', p.error));
+      var restore = el('button', 'v-small', p.error === 'Changed on this PC' ? 'Restore' : 'Move to backup');
+      restore.onclick = function () { restore.disabled = true; queue.push({ type: 'restore', name: p.name }); };
+      c.appendChild(restore);
+      return c;
+    }
     c.classList.toggle('v-on', !!p.enabled);
     if (typeof VenclaveIcons !== 'undefined') { var glyph = el('div', 'v-glyph'); glyph.appendChild(drawn(VenclaveIcons[p.name] || VenclaveIcons.other, 18)); c.appendChild(glyph); }
     var wait = pending[p.name];
@@ -365,8 +373,7 @@
       said.push((u.checked ? 'Last checked for updates ' + when(u.checked) + '.' : 'Not checked for updates yet.') + (u.quiet ? ' The last try did not get through.' : ''));
       buttons.push(['Check now', 'check']);
     }
-    if (u.parts.length) said.push('Left alone, because you changed or linked something there: ' + u.parts.join(', ') + '.');
-    if (u.heldParts.length) said.push('Not updated because of that: ' + u.heldParts.join(', ') + '.');
+    if (u.parts.length) said.push('Left alone, because you linked something there: ' + u.parts.join(', ') + '.');
     var now = JSON.stringify([said, buttons]);
     if (line.said === now) return;   // a button keeps its focus
     line.said = now;
@@ -433,10 +440,10 @@
     if (!focus && panel.lost && answered === panel.lost.plugin && active === document.body) focus = panel.lost;
     if (answered && panel.lost && answered === panel.lost.plugin) panel.lost = null;
 
-    panel.error.textContent = error || '';
+    panel.error.textContent = [error].concat(plugins.filter(function (p) { return p.core; }).map(function (p) { return p.warning || p.error; })).filter(Boolean).join(' ');
     drawUpdates();
     drawFacts();
-    var cards = withNew().filter(function (p) { return p.name !== THEMES; });
+    var cards = withNew().filter(function (p) { return !p.core && p.name !== THEMES; });
     panel.count.textContent = loaded && view === 'plugins' ? cards.filter(function (p) { return p.enabled; }).length + ' of ' + cards.length + ' on' : '';
     panel.views.forEach(function (t) { t.setAttribute('aria-pressed', String(t.value === view)); });
     panel.tools.hidden = view !== 'plugins';

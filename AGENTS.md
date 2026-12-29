@@ -7,7 +7,7 @@ You are helping someone use Venclave, a plugin manager for the Claude desktop ap
 - **Never ask for an API key in the chat, and never write one to a file.** The person pastes it into Venclave.
 - Ask before you close Claude, install, uninstall or delete anything. Closing Claude stops work in open chats.
 - Get the installer only from https://github.com/6xvl/Venclave/releases/latest.
-- Read a plugin's source before you suggest one that does not come with Venclave. Plugins run with the person's Windows permissions, and `uses` is a label, not a wall.
+- Use developer mode only with a checkout you trust. Plugins run with the person's Windows permissions, and `uses` is a label, not a wall.
 
 ## Find out what is there
 
@@ -55,7 +55,7 @@ Everything is in `%APPDATA%\Venclave`:
 
 | Path | What |
 |---|---|
-| `plugins\` | one folder per plugin; saving a file reloads the plugin |
+| `plugins\` | released plugins only |
 | `plugins.json` | which plugins are on |
 | `data\` | what plugins remember; can be private, so don't paste it into a chat |
 | `loader\plugins.log` | what started, stopped or failed. Read this first when something is wrong |
@@ -75,7 +75,7 @@ An optional skill for code changes: find the cause, change little, check once, r
 
 ## Write a plugin
 
-Make a folder in `%APPDATA%\Venclave\plugins` with one `index` file and switch it on in the panel. [docs/PLUGINS.md](docs/PLUGINS.md) has every call, [examples](examples) has the same plugin in several languages.
+Send a pull request to Venclave on GitHub to share a plugin. To try your own, run `node src/developer.js on` in a checkout and restart Claude. Edit `plugins/` there. Run `node src/developer.js off` and restart to go back to released plugins. [docs/PLUGINS.md](docs/PLUGINS.md) has every call, [examples](examples) has the same plugin in several languages.
 
 ## Work on Venclave itself
 

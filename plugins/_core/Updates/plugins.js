@@ -54,7 +54,9 @@ async function look(st, stuck) {
   }
   // A plugin's first lines already run when the host lists it, on or off. So a new one stays out of the plugins folder until
   // the user turns it on.
-  for (const u of plan.add) await add(st, main, now.sha, u);
+  for (const u of plan.add) {
+    if (globalThis.__claudePlugins.released(main.folders.get(u).name)) await add(st, main, now.sha, u);
+  }
   let all = true;
   for (const u of plan.remove) if (!await remove(st, stuck, rules.units(here).get(u)[0].to.split('/')[1])) { plan.kept[u] = 'stuck'; all = false; }
   Object.assign(s, { listKept: plan.kept, had: plan.had, main: all ? now : {} });

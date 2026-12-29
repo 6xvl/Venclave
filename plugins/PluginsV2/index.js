@@ -51,7 +51,7 @@ module.exports = definePlugin({
 
     const sendRender = (wc, list, err, answered) => {
       if (active !== st || wc.isDestroyed()) return;
-      const payload = JSON.stringify({ versions, plugins: list || [], ...themesNow(), error: err || null, answered: answered || null });
+      const payload = JSON.stringify({ versions, plugins: list || [], ...themesNow(), error: err || globalThis.__claudePlugins?.message || null, answered: answered || null });
       const js = `(function(){ try { if (window.__ClaudePluginsV2 && window.__ClaudePluginsV2.render) window.__ClaudePluginsV2.render(${payload}); } catch (e) {} })()`;
       try { const p = wc.executeJavaScript(js, true); if (p && p.catch) p.catch(() => {}); } catch (e) {}
     };
@@ -105,7 +105,8 @@ module.exports = definePlugin({
           else if (['check', 'update'].includes(cmd.what)) await updates[cmd.what]();
           return;
         }
-        if (cmd.type === 'set') {
+        if (cmd.type === 'restore') list = await host.restore(cmd.name);
+        else if (cmd.type === 'set') {
           if (cmd.enabled && !host._catalog().has(cmd.name)) await updatesPlugin().accept(cmd.name);
           list = await host.setEnabled(cmd.name, !!cmd.enabled);
         } else if (cmd.type === 'setting') {

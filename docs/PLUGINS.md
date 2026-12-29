@@ -3,7 +3,13 @@
 Venclave plugins are local extensions for the Claude desktop app. They are distributed as part of Venclave, remain
 local to your PC, and are not affiliated with or supported by Anthropic.
 
-A plugin is a folder in here with one `index` file. The ending picks the language:
+Send a pull request to Venclave on GitHub to share a plugin. To try your own, run `node src/developer.js on` in a checkout and restart Claude. Edit `plugins/` there. Run `node src/developer.js off` and restart to go back to released plugins.
+
+Normal mode checks plugin files against the release list that comes with the host. This is a support rule, not a security boundary. Anyone who can change the host can change the check. Themes are JSON data in `%APPDATA%\Venclave\themes`. You can add your own.
+
+Developer mode uses the checkout in `%APPDATA%\Venclave\developer.json` (`{"source":"C:/work/Venclave"}`). It skips checks and plugin updates. Only in the release pull request, run `node src/release-list.js` after committing all plugin changes. Include `src/tools/released.json`. The test reads the version from `installer/update.go`.
+
+A plugin is a folder with one `index` file. The ending picks the language:
 
 | File | Language | Runs |
 |---|---|---|
@@ -16,9 +22,9 @@ A plugin is a folder in here with one `index` file. The ending picks the languag
 | `index.wasm` | WebAssembly from any compiler | separate local process |
 | `index.exe` | any program: Rust, Go, C#, C++ | separate local process |
 
-There is an example of each in `_examples`. Copy one next to this file to try it. Folders starting with `_` are not loaded.
+There is an example of each in `examples/`. Copy one into the checkout’s `plugins/` to try it. Folders starting with `_` are not loaded.
 
-Saving a file reloads the plugin after about a second. A plugin with its own process can crash or hang without holding
+In developer mode, saving a file reloads the plugin after about a second. A plugin with its own process can crash or hang without holding
 up Claude; it is stopped and the reason appears on its card. Plugins are trusted local code: JavaScript, TypeScript,
 Python and external programs run with your Windows user permissions, so only use ones you trust.
 
@@ -168,16 +174,12 @@ The Themes tab sets Claude's mode, a colour theme for light and one for dark mod
 `_core/Updates` looks on GitHub 5 seconds after Claude's start and then every 10 minutes, without a login and without a word about
 you. Turn "Look for updates" off on its card or under Venclave in Claude's settings to stop that; **Check now** in the tab still works.
 
-- **A new plugin** shows in the tab with "New", switched off. It lies in `%APPDATA%\Venclave\updates\new` until you turn it on, because a
-  plugin's first lines run as soon as it is in the plugins folder, on or off. One that GitHub no longer has is stopped and moved to
-  `updates\backup`. One you deleted yourself doesn't come back.
+- A new plugin must be in a release before it can run. Removed plugins go to `updates\backup`.
 - **A new release** is installed by itself in the first look after Claude's start, with a note afterwards. One found later waits for the
   next start, and so does one while a chat is answering or a second Claude runs. Each release is tried once: if that fails or is taken
-  back, you are asked. With "Update automatically" off you are asked at each start. Update downloads and checks everything first. Plugins work at once, Venclave's own
-  part from Claude's next start. The part inside Claude's app needs the installer, and you get a button to the release page.
-- **Yours stays**: your own plugins, extra files, settings, and every plugin with a file that no release had. The card says so.
-  Plugins change only with a release. What was replaced is in `updates\backup`. If you changed a file that plugins share, or
-  Venclave's own part, the plugins wait too, because the new ones may need it.
+  back, you are asked. With "Update automatically" off you are asked at each start. Update downloads and checks everything first. Restart Claude to use the new files.
+- If the release list is missing or looks wrong, all plugins run without checks, even offline. Updates rebuilds the list from GitHub. Checks resume on restart.
+- With a valid list, changed plugins stay off. Restore them in the Plugins tab. Replaced files go to `updates\backup`.
 - `plugins.js` and `release.js` do the work, `rules.js` decides, `ask.js` asks through a notice, `shapes.js` checks what comes in, `lock.js` lets one Claude work at a time.
   `swap.js` puts files in place. While it does, and until the next start for Venclave's own part, `tools\plugin-host.js` is a small
   script that finishes the rest, or takes it back, at that start. `node tests/updatestest.js` cuts it off at every step.
