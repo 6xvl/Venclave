@@ -9,6 +9,7 @@
   }
 
   var old = window.__VenclaveVoice;
+  if (old && old.leave) { old.leave(); old = null; }
   if (old) {
     old.route = old.capture = false;
     if (old.current && old.current.readyState === 1) old.buffered.forEach(function (m) { emitNative(old.current, m); });
@@ -86,7 +87,18 @@
         }
         emitNative(ws, events[i]);
       }
-      speakNative(answer);
+      this.answerText = null;
+      var org;
+      try { org = new URL(ws.url).searchParams.get('organization_uuid'); } catch (error) {}
+      var turn = this.turn;
+      this.tts = window.__VenclaveSpeech?.speak(answer, {
+        organization: org,
+        onstate: function (status, reason) {
+          if (status === 'error' && state.current === ws && state.turn === turn) {
+            emitNative(ws, { type: 'agent_chat_line', data: { speaker: 'assistant', text: reason, tool_used: true } });
+          }
+        },
+      });
     },
     testNative: function (events, text) {
       this.capture = true;
@@ -130,7 +142,7 @@
     state.buffered = [];
     state.history = [];
     state.seen.clear();
-    stopNative();
+    stopSpeech();
   }
 
   function messageType(message) { return message && message.type; }
@@ -199,102 +211,9 @@
     ws.dispatchEvent(event);
   }
 
-  function ttsUrl() {
-    var org = '';
-    try { org = localStorage.getItem('shell:org') || ''; } catch (error) {}
-    if (!org && state.current && state.current.url) {
-      var match = /[?&]organization_uuid=([^&]+)/.exec(state.current.url);
-      if (match) org = decodeURIComponent(match[1]);
-    }
-    if (!org) return null;
-    return 'wss://claude.ai/api/ws/text_to_speech/text_stream?output_format=opus_48000_32&voice=buttery&tts_speed=1.00&client_platform=desktop_app&organization_uuid=' + encodeURIComponent(org) + '&speech_backend=claudeai-speech';
-  }
-
-  function stopNative() {
-    var tts = state.tts;
-    if (!tts) return;
+  function stopSpeech() {
+    state.tts?.stop();
     state.tts = null;
-    try { if (tts.ws && tts.ws.readyState < 2) tts.ws.close(); } catch (error) {}
-    try { if (tts.decoder && tts.decoder.state !== 'closed') tts.decoder.close(); } catch (error) {}
-    for (var i = 0; i < tts.nodes.length; i++) {
-      try { tts.nodes[i].stop(); } catch (error) {}
-    }
-    try { if (tts.ctx && tts.ctx.state !== 'closed') tts.ctx.close(); } catch (error) {}
-  }
-
-  function speakNative(text) {
-    stopNative();
-    if (!text || typeof AudioDecoder !== 'function') return;
-    var url = ttsUrl();
-    if (!url) return;
-    var Socket = NativeWS || window.WebSocket;
-    var tts = { ws: null, decoder: null, ctx: null, nodes: [], nextAt: 0 };
-    state.tts = tts;
-    try {
-      tts.ctx = new (window.AudioContext || window.webkitAudioContext)();
-      tts.decoder = new AudioDecoder({
-        output: function (audio) {
-          try {
-            if (!tts.ctx || tts.ctx.state === 'closed') { audio.close(); return; }
-            var buffer = tts.ctx.createBuffer(audio.numberOfChannels, audio.numberOfFrames, audio.sampleRate);
-            for (var channel = 0; channel < audio.numberOfChannels; channel++) {
-              audio.copyTo(buffer.getChannelData(channel), { planeIndex: channel, format: 'f32-planar' });
-            }
-            var source = tts.ctx.createBufferSource();
-            source.buffer = buffer;
-            source.connect(tts.ctx.destination);
-            var at = Math.max(tts.ctx.currentTime, tts.nextAt);
-            source.start(at);
-            tts.nextAt = at + buffer.duration;
-            tts.nodes.push(source);
-            source.onended = function () {
-              var index = tts.nodes.indexOf(source);
-              if (index >= 0) tts.nodes.splice(index, 1);
-            };
-            audio.close();
-          } catch (error) {
-            try { audio.close(); } catch (ignored) {}
-          }
-        },
-        error: function () {},
-      });
-      tts.decoder.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 1 });
-      tts.ws = new Socket(url);
-      tts.ws.binaryType = 'arraybuffer';
-      var timestamp = 0;
-      tts.ws.onopen = function () {
-        if (state.tts !== tts) return;
-        try {
-          tts.ws.send(JSON.stringify({ type: 'text_chunk', text: text }));
-          tts.ws.send(JSON.stringify({ type: 'close_stream' }));
-        } catch (error) {}
-        try { tts.ctx.resume(); } catch (error) {}
-      };
-      tts.ws.onmessage = function (event) {
-        if (state.tts !== tts) return;
-        if (typeof event.data === 'string') {
-          try {
-            if (JSON.parse(event.data).type === 'SpeechComplete') {
-              try { tts.decoder.flush().catch(function () {}); } catch (error) {}
-              try { tts.ws.close(); } catch (error) {}
-            }
-          } catch (error) {}
-          return;
-        }
-        try {
-          tts.decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp: timestamp, duration: 20000, data: event.data }));
-          timestamp += 20000;
-        } catch (error) {}
-      };
-      tts.ws.onclose = function () {
-        try { tts.decoder.flush().catch(function () {}); } catch (error) {}
-      };
-      tts.ws.onerror = function () {
-        if (state.tts === tts) stopNative();
-      };
-    } catch (error) {
-      stopNative();
-    }
   }
 
   function interceptMessage(ws, event) {
@@ -329,6 +248,7 @@
       var text = typeof message.data.text === 'string' && message.data.text.trim();
       var uuid = message.data.message_uuid;
       if (!text || (uuid && state.seen.has(uuid))) return;
+      stopSpeech();
       if (uuid) state.seen.add(uuid);
       remember('user', text);
       if (state.draining) return;
@@ -364,6 +284,7 @@
     constructor() {
       super(...arguments);
       var ws = this;
+      if (ws.url?.startsWith('wss://claude.ai/api/ws/text_to_speech/')) return;
       var message = function (event) { interceptMessage(ws, event); };
       ws.addEventListener('message', message, { signal: listeners.signal });
       ws.addEventListener('close', function () {

@@ -365,7 +365,7 @@ const plugin = definePlugin({
 });
 
 function pages(ctx, turn, shown, ask, chatSize, want) {
-  const code = ['../_core/motion.js', '../_core/icons.js', 'switchline.js', 'menu.js', 'pings.js', 'pingpanel.js', 'slashmenu.js', 'page.js', 'voice.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
+  const code = ['../_core/motion.js', '../_core/icons.js', '../_core/speech.js', 'switchline.js', 'menu.js', 'pings.js', 'pingpanel.js', 'slashmenu.js', 'page.js', 'voice.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
   let now = shown();
   const script = () => `(function(all){var MODELS=all[0],PROVIDERS=[{name:'Anthropic'}].concat(all[1]),TOP=all[2],AGENTS=all[3],SENDERS=all[4],SAFE=all[5];\n${code}\n})(${now});0`;
   const { app, webContents } = ctx.electron, tracked = new Map();
@@ -419,7 +419,7 @@ function pages(ctx, turn, shown, ask, chatSize, want) {
       page.loop?.abort();
       const { signal } = page.loop = new AbortController();
       try {
-        await run(wc, 'window.__VenclaveVoice?.leave?.();0');
+        await run(wc, 'window.__VenclaveVoice?.leave?.();window.__VenclaveSpeech?.leave?.();0');
         if (!signal.aborted) await run(wc, script());
         if (!signal.aborted) { sizeLoop(wc, signal).catch(() => {}); await voiceLoop(wc, signal); }
       } catch {}
@@ -437,7 +437,7 @@ function pages(ctx, turn, shown, ask, chatSize, want) {
       if (wc.isDestroyed()) continue;
       wc.removeListener('dom-ready', ready);
       wc.removeListener('destroyed', gone);
-      run(wc, 'window.__VenclaveVoice?.leave?.();window.__VenclaveProviders?.leave();0').catch(() => {});
+      run(wc, 'window.__VenclaveVoice?.leave?.();window.__VenclaveSpeech?.leave?.();window.__VenclaveProviders?.leave();0').catch(() => {});
     }
   });
   const room = (model, room) => { for (const wc of tracked.keys()) run(wc, `window.__VenclaveProviders?.room(${JSON.stringify(model)}, ${room});0`).catch(() => {}); };

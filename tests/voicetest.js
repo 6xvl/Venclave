@@ -18,7 +18,8 @@ function page() {
     close() { this.readyState = 3; this.dispatchEvent(new Event('close')); }
     sendEvent(data) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data) })); }
   }
-  const document = new EventTarget(), window = { WebSocket: Socket };
+  const spoken = [];
+  const document = new EventTarget(), window = { WebSocket: Socket, spoken };
   const env = vm.createContext({ document, window, MessageEvent, AbortController });
   const wc = Object.assign(new EventEmitter(), {
     isDestroyed: () => false, getURL: () => 'https://claude.ai/',
@@ -41,7 +42,7 @@ function page() {
     return { socket, heard, init, say: (text, id) => socket.sendEvent(user(text, id)), end: () => socket.sendEvent(assistant('native')) };
   };
   const call = async name => { click(name); await settle(); return open(); };
-  return { wc, window, Socket, click, open, call };
+  return { wc, window, Socket, click, open, call, spoken };
 }
 
 async function test() {
@@ -49,7 +50,11 @@ async function test() {
   const start = index.indexOf('function pages('), end = index.indexOf('\nmodule.exports', start);
   let deadline = 20000;
   const signals = { any: AbortSignal.any, timeout: ms => { assert.equal(ms, 20000); return AbortSignal.timeout(deadline); } };
-  const pages = new Function('fs', 'path', 'AbortSignal', `${index.slice(start, end)}; return pages;`)({ readFileSync: f => f.endsWith('voice.js') ? voice : '' }, require('node:path'), signals);
+  const speaker = `window.__VenclaveSpeech ||= {
+    speak(text, { onstate }) { window.speechState = onstate; const entry = { text, stopped: false }; window.spoken.push(entry); return { stop() { entry.stopped = true; } }; },
+    leave() { if (window.spoken.length) window.spoken.at(-1).stopped = true; delete window.__VenclaveSpeech; }
+  };`;
+  const pages = new Function('fs', 'path', 'AbortSignal', `${index.slice(start, end)}; return pages;`)({ readFileSync: f => f.endsWith('voice.js') ? voice : f.endsWith('speech.js') ? speaker : '' }, require('node:path'), signals);
   const ctx = { pluginDir: '', electron: { app, webContents: { getAllWebContents: () => [a.wc, b.wc] } } };
   let models = [{ name: 'One', id: 'one' }, { name: 'Two', id: 'two' }];
   const ask = (model, messages, signal) => new Promise((resolve, reject) => asks.push({ model, messages: JSON.parse(JSON.stringify(messages)), signal, resolve, reject }));
@@ -87,11 +92,17 @@ async function test() {
   asks[0].resolve('hi'); await settle();
   assert.equal(first.heard.at(-1).data.text, 'hi');
   assert.equal(first.heard.at(-2).event.data.delta.text, 'hi');
+  if (legacy) assert.deepEqual({ ...a.spoken.at(-1) }, { text: 'hi', stopped: false });
   first.say('again'); first.end(); await settle();
+  if (legacy) assert.equal(a.spoken.at(-1).stopped, true);
   assert.deepEqual(asks[1].messages, [msg('user', 'hello'), msg('assistant', 'hi'), msg('user', 'again')], 'second request includes the first exchange');
   first.say('again'); await settle(); assert.equal(asks.length, 2);
   asks[1].reject(new Error('offline')); await settle();
   assert.equal(first.heard.at(-1).data.text, 'Voice routing failed: offline');
+  if (legacy) {
+    a.window.speechState('error', 'Claude speech was refused.');
+    assert.equal(first.heard.at(-1).data.text, 'Claude speech was refused.');
+  }
   first.say('   '); await settle(); assert.equal(asks.length, 2);
   first.say('third'); first.end(); await settle();
   assert.deepEqual(asks[2].messages.at(-1), msg('user', 'again\nthird'));
@@ -142,6 +153,7 @@ async function test() {
   native.say('native question'); native.end(); await settle();
   assert.equal(native.heard.at(-1).data.text, 'native'); assert.equal(asks.length, count);
   turn.undo[0](); await settle();
+  assert.equal(a.window.__VenclaveSpeech, undefined);
   assert.equal(a.window.WebSocket, a.Socket); assert.equal(a.wc.listenerCount('dom-ready'), 0);
   assert.equal(a.wc.listenerCount('destroyed'), 0); assert.equal(app.listenerCount('web-contents-created'), 0);
   pages(ctx, turn, shown, ask); await settle();
