@@ -370,3 +370,7 @@ Qwen is only suggested for large reads with spare GPU capacity; DeepSeek shows i
 At 80% Claude and 90% Codex usage, SmartRouter advises waiting, regardless of your settings.
 
 The core Control plugin adds one `venclave` tool for listing plugins and themes, inspecting supported settings, switching plugins on or off, and choosing a theme for light mode, dark mode or both. It uses the same saved choices as the panel. Settings stay in the panel unless explicitly listed for chat or marked `public: true` in their definition; never mark sensitive settings public. Unrestricted text stays panel-only. Claude applies the calling chat’s permission mode; Control does not ask for a second confirmation. Core plugins cannot be changed by chat except for theme selection. Its `version` and `update` commands use Venclave’s updater; the tool never runs an installer or restarts Claude.
+
+## Chat introduction
+
+Introduce gives new chats the names of enabled features and their `tell.md` instructions (up to 700 characters, no title). Disabled or failed features get only a short description. Later switch changes are noted on the next accepted message, without changing the original context.

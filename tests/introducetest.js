@@ -11,14 +11,16 @@ const plugin = require('../plugins/_core/Introduce');
   const pluginDir = path.join(root, 'Introduce');
   const folder = path.join(root, 'data', 'Introduce');
   const file = path.join(folder, 'tell.txt');
+  const stateFile = path.join(folder, 'state.json');
+  const chats = path.join(root, 'data', 'IntroduceChats');
   const read = () => fs.readFileSync(file, 'utf8');
   const catalog = new Map(), entries = new Map(), logs = [];
-  const add = (name, note, started = true, error = null) => {
+  const add = (name, note, enabled = true, error = null, core = false, description = 'Does one thing. Does another.') => {
     const dir = path.join(root, name);
     fs.mkdirSync(dir);
     if (note !== null) fs.writeFileSync(path.join(dir, 'tell.md'), note);
-    catalog.set(name, { file: path.join(dir, 'index.js') });
-    entries.set(name, { started, error });
+    catalog.set(name, { file: path.join(dir, 'index.js'), core });
+    entries.set(name, { name, enabled, started: enabled, error, description });
   };
   const Port = class { postMessage(message) { return message; } close() {} };
   const ctx = {
@@ -26,17 +28,25 @@ const plugin = require('../plugins/_core/Introduce');
     modules: { app: { exports: { claudeCodeSessionManager: { sessions: new Map(), applyModelByRestart() {} } } } },
     electron: { MessageChannelMain: class { port1 = new Port(); port2 = new Port(); } },
   };
-  let scans = 0;
-  globalThis.__claudePlugins = { entries, _catalog: () => { scans++; return catalog; } };
+  let scans = 0, revision = 0;
+  globalThis.__claudePlugins = { entries, _stateSignature: () => revision, list: () => [...entries.values()], _catalog: () => { scans++; return catalog; } };
   try {
     fs.cpSync(source, pluginDir, { recursive: true });
     add('ZOn', 'Last');
     add('AOn', 'First');
-    add('Off', 'Off feature', false);
+    add('Off', 'Off feature', false, null, false, 'Does\n one\x00thing. Does another.');
+    add('Core', null, true, null, true);
+    add('Wordy', null, false, null, false, 'w'.repeat(150));
+    fs.mkdirSync(chats, { recursive: true });
+    for (let i = 0; i <= 300; i++) {
+      const at = path.join(chats, `old-${i}.json`);
+      fs.writeFileSync(at, '{}');
+      fs.utimesSync(at, i + 1000, i + 1000);
+    }
     add('Failed', 'Failed feature', true, 'error');
     add('Missing', null);
     add('Oversized', 'x'.repeat(701));
-    const parts = Array.from({ length: 6 }, (_, i) => String(i).repeat(700));
+    const parts = Array.from({ length: 7 }, (_, i) => String(i).repeat(700));
     parts.forEach((note, i) => add(`Long${i}`, note));
     const snapshot = () => [...catalog.values(), { file: path.join(pluginDir, 'index.js') }].map(({ file }) => {
       const dir = path.dirname(file);
@@ -51,23 +61,40 @@ const plugin = require('../plugins/_core/Introduce');
     assert.deepEqual(new Port().postMessage(spawn).args, ['stream-json', '--plugin-dir', folder]);
     const text = read();
     assert(text.startsWith('This Claude app has Venclave,'));
-    const [intro, ...notes] = text.split('\n\n');
-    assert.deepEqual(notes, ['First', ...parts.slice(0, 5), 'Last']);
-    assert(text.length <= 4000 && text.length + 702 > 4000);
-    assert.deepEqual(logs, ['Long5: tell.md does not fit', 'Oversized: tell.md does not fit']);
+    assert(text.includes('## AOn (on)\nFirst'));
+    assert(text.includes('Also on: Missing.'));
+    assert(text.includes('- Off: Does one thing.'));
+    assert(text.includes('- Failed (on, but it did not start): Does one thing.'));
+    assert(text.includes('- Wordy: ' + 'w'.repeat(120) + '\n') || text.endsWith('- Wordy: ' + 'w'.repeat(120)));
+    assert(!/Core|Off feature|Failed feature|Does another/.test(text));
+    assert(text.length <= 5000);
+    assert(logs.includes('Oversized: tell.md does not fit'));
+    assert(logs.some(line => /^Long\d:/.test(line)), 'how-tos yield to the off list');
+    assert.equal(fs.readdirSync(chats).length, 300);
+    assert(!fs.existsSync(path.join(chats, 'old-0.json')));
     fs.utimesSync(file, 1000, 1000);
     const stamp = fs.statSync(file).mtimeMs;
-    await wait(2100);
+    await wait(650);
     assert.equal(fs.statSync(file).mtimeMs, stamp, 'unchanged text is not rewritten');
     assert.equal(scans, 1, 'unchanged running plugins are not rescanned');
     const { register } = await import(pathToFileURL(path.join(folder, 'hooks/introduce.ts')).href);
     const event = { blocks: [{ name: 'Other', text: 'Keep this' }] };
+    let slow = false;
     const session = () => {
       const handlers = {};
       register((name, handler) => { handlers[name] = handler; return { catch() {} }; });
       let reads = 0;
-      const $ = { plugin: { root: folder }, fs: { read: async name => { reads++; return fs.readFileSync(name, 'utf8'); } } };
-      return { start: () => handlers['session.start']($, {}, e => e), prompt: (e = event) => handlers['prompt.context']($, e, e => e), reads: () => reads };
+      const $ = { plugin: { root: folder }, session: { id: async () => 'chat-1' }, fs: {
+        read: async name => {
+          reads++;
+          const value = fs.readFileSync(name, 'utf8');
+          if (slow && name.includes('IntroduceChats')) await wait(reads * 40);
+          return value;
+        },
+        write: async (name, text) => fs.writeFileSync(name, text),
+      } };
+      const submit = (e = { text: 'Hello' }, next = value => value) => handlers['prompt.submit']($, e, next);
+      return { submit, start: () => handlers['session.start']($, {}, e => e), prompt: (e = event) => handlers['prompt.context']($, e, e => e), reads: () => reads };
     };
     const existing = session();
     assert.equal(await existing.prompt(), event, 'an engine already running keeps its old context');
@@ -75,18 +102,69 @@ const plugin = require('../plugins/_core/Introduce');
     const first = session();
     await first.start();
     assert.equal(first.reads(), 0, 'waits until the first prompt');
-    entries.get('Off').started = true;
-    entries.get('AOn').started = false;
-    for (let i = 0; i < 30 && read() === text; i++) await wait(100);
-    const changed = [intro, ...parts.slice(0, 5), 'Off feature', 'Last'].join('\n\n');
-    assert.equal(read(), changed);
     const prompt = await first.prompt();
-    assert.deepEqual(prompt.blocks, [...event.blocks, { name: 'Venclave', text: changed }]);
+    assert.deepEqual(prompt.blocks, [...event.blocks, { name: 'Venclave', text }]);
     assert.equal(await first.prompt(prompt), prompt, 'does not add a duplicate');
+    const turn = { text: 'Hello', context: ['Other'] };
+    assert.equal(await first.submit(turn), turn);
+    const toggle = async enabled => {
+      entries.get('Off').enabled = enabled;
+      const scan = scans;
+      revision++;
+      for (let i = 0; i < 30 && scans === scan; i++) await wait(100);
+      assert(scans > scan);
+    };
+    await toggle(true);
+    const slash = { ...turn, command: {} };
+    assert.equal(await first.submit(slash), slash);
+    let calls = 0;
+    assert.deepEqual(await first.submit(turn, e => {
+      calls++;
+      assert.deepEqual(e.context, ['Other', 'Venclave: Off was turned on.\nOff feature']);
+      return { drop: 'not sent' };
+    }), { drop: 'not sent' });
+    assert.equal(calls, 1);
+    assert.deepEqual((await first.submit(turn, e => ({ ...e, drop: undefined }))).context, ['Other', 'Venclave: Off was turned on.\nOff feature']);
+    assert.equal(await first.submit(turn), turn);
+    assert.deepEqual(await first.prompt(), prompt, 'initial context is frozen');
+    await toggle(false);
+    const restarted = session();
+    assert.deepEqual((await restarted.submit(turn)).context, ['Other', 'Venclave: Off was turned off.\n- Off: Does one thing.']);
+    await toggle(true);
+    await toggle(false);
+    assert.equal(await restarted.submit(turn), turn);
+    entries.set('AOn', { ...entries.get('AOn'), started: false });
+    revision++;
+    await wait(350);
+    assert.equal(await restarted.submit(turn), turn);
+    await toggle(true);
+    const saved = fs.readFileSync(stateFile, 'utf8'), chatFile = path.join(chats, 'chat-1.json'), told = fs.readFileSync(chatFile, 'utf8');
+    const woken = session();
+    slow = true;   // the second one reads what was told before the first is done, and gets it later
+    const both = await Promise.all([woken.submit(turn), woken.submit(turn)]);
+    slow = false;
+    assert.deepEqual(both.map(e => e.context.length).sort(), [1, 2], 'two messages at once: told once');
+    fs.writeFileSync(chatFile, told);
+    for (const bad of ['', '{}', '{', null]) {
+      if (bad === null) fs.unlinkSync(stateFile);
+      else fs.writeFileSync(stateFile, bad);
+      assert.equal(await restarted.submit(turn), turn);
+    }
+    fs.writeFileSync(stateFile, saved);
+    assert.match((await restarted.submit(turn)).context[1], /was turned on/);
+    assert.deepEqual(snapshot(), before, 'plugin folders are untouched');
+    add('NewOn', 'New how-to');
+    add('NewOff', 'Not shown', false);
+    entries.delete('AOn');
+    catalog.delete('AOn');
+    await toggle(true);
+    assert.deepEqual((await restarted.submit(turn)).context, ['Other',
+      'Venclave: NewOn was turned on.\nNew how-to\n\nVenclave: AOn was turned off.']);
+    assert.equal(await restarted.submit(turn), turn);
     plugin.stop();
     assert.equal(read(), '');
     assert.deepEqual(await first.prompt(), prompt);
-    assert.equal(first.reads(), 1);
+    assert.equal(fs.readFileSync(stateFile, 'utf8'), '');
     const empty = session();
     await empty.start();
     assert.equal(await empty.prompt(), event);
@@ -98,8 +176,7 @@ const plugin = require('../plugins/_core/Introduce');
     assert.equal(await missing.prompt(), event);
     assert.equal(missing.reads(), 1);
     assert.equal(plugin.settings, undefined);
-    assert.deepEqual(snapshot(), before, 'plugin folders are untouched');
-    assert.equal(scans, 2);
+
     console.log('introducetest passed');
   } finally {
     plugin.stop();

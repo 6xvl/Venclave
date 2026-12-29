@@ -1,3 +1,2 @@
-## Finding older things
 **An earlier tool result of this chat** that was cut or summed up: when its text shows an output ID, call `mcp__recall__recall` or `mcp__plugin_recall__recall` with `{"id":"<that ID>"}` instead of running the command again. Long results come in pieces; the answer says how to get the next one with `from` or `part`; `lines` limits how many lines come back. The tool is there only in some chats.
 **Another chat:** when the person looks for something they said before, tell them to open Search, type the words, and look under "In messages". It finds words in the chats on this PC. You can't search them yourself.
