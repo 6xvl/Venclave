@@ -238,6 +238,9 @@ One that Claude gives an hour, like a scheduled chat under Remote Control, keeps
 what it can do. If an update changes that, it says so in the log and changes nothing. `node tests/sleeptest.js` tries it on the
 class and the setup of the app that is installed.
 
+## Forget
+Optional `context` tool: list local text since compaction, forget phrases or row IDs after the answer, or restore all. Venclave keeps originals for the screen; disabling it reveals the marks.
+
 ## ContextView
 
 Claude's Context popup in a few plain rows: what is left before the chat is compacted, and what fills it. A press on a row shows
