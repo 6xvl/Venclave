@@ -1,116 +1,118 @@
-<img src="assets/venclave.png" width="72" align="right" alt="">
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/header-dark.webp">
+    <img src="assets/header-light.webp" width="900" alt="Venclave. Make Claude yours. The logo between cherry branches, with falling petals.">
+  </picture>
+</p>
 
-# Venclave
+<p align="center">
+  Plugins, themes and other AIs inside the Claude desktop app for Windows.<br>
+  Free and open source.
+</p>
 
-Venclave is an open-source community plugin manager for the Claude desktop app on Windows. It adds a curated set of optional plugins and themes to your local app.
+<p align="center">
+  <a href="https://github.com/6xvl/Venclave/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="docs/PLUGINS.md">Write a plugin</a> &nbsp;·&nbsp;
+  <a href="https://github.com/6xvl/Venclave/issues">Report a problem</a>
+</p>
 
-## Disclaimer
+<p align="center">
+  <img src="assets/panel.webp" width="900" alt="The Venclave panel leans out of the blossoms: a list of plugins with a switch for each">
+</p>
 
-Venclave is a community project. It is not affiliated with, endorsed by, or sponsored by Anthropic. Claude is a trademark of Anthropic. Use Venclave at your own risk.
+<h3 align="center">Switch on what you like.<br>Leave the rest.</h3>
 
-![The installer](assets/reactions-preview.gif)
+<br>
 
-- Plugins in JavaScript, TypeScript, Lua, Python, Blood, CSS, WebAssembly, or any program
-- A panel in Claude's sidebar to switch them on and off
-- Saving a plugin reloads it, without restarting Claude
-- A plugin in its own process can crash or hang without taking Claude with it
-- Privacy friendly: built-in NoTrace turns off Claude telemetry out of the box and blocks privacy-sensitive requests
+<img src="assets/undo.webp" width="440" align="right" alt="A chat. You: Hmm, that broke the login. Take it back. Undo: 2 files go back to how they were. Claude: Done.">
 
-**Coming soon: a standalone harness.** A desktop app of its own for coding agents. It runs Claude Code, Codex, DeepSeek
-or a model on your PC, and has its own plugins.
+### Say it. It's undone.
+
+Claude changed files and it went wrong? Tell it to take that back. You see what changes before it happens.
+
+<br clear="both">
+
+<img src="assets/other-ais.webp" width="460" align="left" alt="The list of other AIs: Codex, DeepSeek, a local Qwen, Ollama, Groq and your own server, each with a switch">
+
+### Every AI at one table.
+
+Codex, DeepSeek, Gemini, Groq, or a model on your own PC. Chat with them in Claude, or let Claude ask them for help.
+
+<br clear="both">
+
+<img src="assets/inbox.webp" width="440" align="right" alt="Three chats: one waits for your answer, one is snoozed until tomorrow, one is settled">
+
+### Know who's waiting.
+
+Chats that need you come first. Snooze what can wait. Settle what is done.
+
+<br clear="both">
+
+<h3 align="center">Your color. Your tree.</h3>
+
+<p align="center">Pick a theme, and the blossoms change with it. Or mix your own.</p>
+
+<p align="center">
+  <img src="assets/looks.webp" width="900" alt="The panel in five themes side by side: Neon, Royal, Iris, Halo and Blaze">
+</p>
+
+<br>
+
+<p align="center">
+  <img src="assets/private.webp" width="620" alt="A small round spirit peeks out of a bush of blossoms">
+</p>
+
+<h3 align="center">Shy by nature.</h3>
+
+<p align="center">Claude's telemetry is off from the start.<br>Venclave has no account and no servers of its own.</p>
+
+<br>
 
 ## Install
 
-Venclave requires Windows, Claude from the Microsoft Store and [Node.js](https://nodejs.org) 22 or newer. Run
-`VenclaveInstaller.exe`, approve the administrator prompt and choose Install. The installer closes Claude, installs
-Venclave and opens Claude again; if it stays closed, open it yourself. Venclave does not install a background service
-or scheduled task.
+1. Get **VenclaveInstaller.exe** from the [latest release](https://github.com/6xvl/Venclave/releases/latest).
+2. Open it, say yes to Windows, and press **Install**. Claude closes and comes back.
+3. Click **Venclave** in Claude's sidebar.
 
-On an account without administrator rights, open the installer with a double-click and type an administrator's password when
-Windows asks. Don't use **Run as administrator** there: setup would then run for the other account.
+You need Windows, Claude from the Microsoft Store and [Node.js](https://nodejs.org) 22 or newer.
 
-If Claude updates, open the installer again to reapply Venclave. Uninstall restores Claude and removes Venclave; your
-plugins stay. This project is not affiliated with Anthropic, Claude, or Claude Code.
+**Changed your mind?** Open the installer again and press **Uninstall**. Claude goes back to how it was, and your plugins stay in their folder.
 
+**Claude got an update and Venclave is gone?** Open the installer again and press **Install**.
 
-## Add another AI
+## Let your AI help
 
-Open Venclave in Claude's sidebar, then **Providers** and **Add provider**. Pick OpenAI, OpenRouter, Gemini, Grok, Groq,
-Mistral or your own service, and paste the key you got there. The test costs nothing. Using the service costs money, and
-what you write in a chat with it goes to that service.
+Give any AI this link and say what you want:
 
-**Claude can prepare it for you.** Say: "Add Groq to Venclave, as its README says." For Claude:
+> Read https://github.com/6xvl/Venclave/blob/main/AGENTS.md and help me add Groq to Venclave.
 
-1. Write `%APPDATA%\Venclave\data\ProviderList\<id>.json`, if it isn't there yet. The id is `openai`, `openrouter`, `gemini`, `grok`,
-   `groq` or `mistral`, and the file is `{ "service": "groq" }` with that id. For another service choose an id of small
-   letters and write `{ "name": "My server", "url": "https://example.com/v1" }`.
-2. Never ask for the key in the chat and never write it to a file. Tell the user to open the new row under **Providers**, paste the
-   key there and switch it on.
+[AGENTS.md](AGENTS.md) tells it how to install, set up and fix Venclave with you.
 
-**Use it as a subagent.** In a new chat say "let Groq review this", or start a message with `@groq` to ask only that one. Its
-**Main model** in the Providers tab is the one that answers. With SmartRouter on, Claude may pick it by itself once you
-give it a **Share of side jobs** above 0.
+## Make your own plugin
 
-## Optional: a way of working for your Claude
-
-Turn on **MomusLite** in Venclave and open a new chat. Claude then has a skill for code changes: find the cause, change
-little, check once, review where it could hurt. It decides itself when it fits, or you say "use momus". It is off until
-you turn it on. Turn it off and new chats start without it. [Read the skill](plugins/MomusLite/addon/skills/momus-lite/SKILL.md).
-
-## Write a plugin
-
-Make a folder in `%APPDATA%\Venclave\plugins` with one `index` file. This is a whole plugin, `index.lua`:
+One folder, one file. This is a whole plugin:
 
 ```lua
 venclave.css("body { accent-color: orange }")
 venclave.on("page", function() print("Claude is open") end)
 ```
 
-Open Venclave in Claude's sidebar and switch it on. [docs/PLUGINS.md](docs/PLUGINS.md) has every call, and
-[examples](examples) has the same plugin in six languages.
+Save it and it runs, without restarting Claude. You can write in JavaScript, TypeScript, Lua, Python, Blood, CSS or WebAssembly. [Start here](docs/PLUGINS.md), or copy one of the [examples](examples).
 
-## Where things are
+## Good to know
 
-| Folder | What is in it |
-|---|---|
-| `plugins/` | the plugins that come with Venclave, one folder each. `_core` ones are always on |
-| `examples/` | a small plugin to copy, per language |
-| `src/tools/plugin-host.js` | runs inside Claude: finds, starts, stops and reloads plugins |
-| `src/tools/languages/` | one file per language, and `gate.js`, which everything a plugin does goes through |
-| `launcher/`, `src/hook/`, `src/door.js`, `src/tools/t.js` | developer tools for local testing of the Claude window; the installer does not use them |
-| `installer/` | the installer's window and the moving logo |
-| `docs/` | how to write plugins, and plans |
-| `tests/`, `scripts/` | checks, and the two commands below |
+- Plugins run with your Windows permissions. **Only install ones you trust.**
+- Other AIs can cost money at their own service, and they see what you send them.
+- Venclave is made by its community. It is not affiliated with, endorsed by or sponsored by Anthropic, and an update of Claude can break it. Claude is a trademark of Anthropic. You use Venclave at your own risk.
 
-`src/` is copied to `%APPDATA%\Venclave` exactly as it is here.
+<br>
 
-## Work on it
+<h3 align="center">A tree that grows with you.</h3>
 
-```powershell
-powershell -File scripts\copy.ps1     # copy your changes into the Venclave you use
-powershell -File scripts\build.ps1    # build installer\VenclaveInstaller.exe (needs Go and w64devkit)
-node tests\langtest.js                # try every language, crash, hang and reload, without Claude
-cd harness; cargo test                # the harness (Rust), see harness\README.md
-```
+<p align="center">
+  <a href="https://github.com/6xvl/Venclave/stargazers"><img src="assets/tree.svg" width="900" alt="Our tree on GitHub: stars are blossoms, forks are twigs, watchers are fireflies, and the people who build it are lanterns"></a>
+</p>
 
-## Plugin safety
-
-Only install plugins you trust. Venclave plugins run locally in Claude with your Windows user permissions. For
-JavaScript, TypeScript, Python and external programs, the `uses` field is a capability label, not a security
-boundary; review the plugin source before installing. Venclave is not made or supported by Anthropic, and Claude updates may
-break it.
-
-## License
-
-Venclave is free software, licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE). The source is
-open in this repository.
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=6xvl%2FVenclave&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=6xvl/venclave&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=6xvl/venclave&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=6xvl/venclave&type=date&legend=top-left" />
- </picture>
-</a>
+<p align="center">
+  <a href="https://www.star-history.com/?repos=6xvl%2FVenclave&type=date">Star history</a> &nbsp;·&nbsp; <a href="LICENSE">GPL-3.0</a>
+</p>
