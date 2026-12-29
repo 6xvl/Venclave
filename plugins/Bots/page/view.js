@@ -20,6 +20,8 @@ const VenclaveBots = (() => {
   .b-line{position:relative;display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:12px;padding:0 0 18px} .b-line:not(:last-child):before{content:"";position:absolute;left:14.5px;top:33px;bottom:3px;width:1px;background:var(--v-line)}
   .b-dot{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--v-accent) 22%,transparent);color:color-mix(in srgb,var(--v-accent) 60%,var(--v-text))} .b-dot.b-quiet{background:var(--v-hover);color:var(--v-dim)} .b-dot.b-bad{background:#e5484d2e;color:#ff8f8f}
   .b-line b{display:block;font-weight:600} .b-line p{margin:0;font-size:13px;line-height:19px;color:var(--v-dim);overflow-wrap:anywhere} .b-line time{font-size:12.5px;color:var(--v-dim)} .b-line .b-do{display:flex;gap:8px;margin-top:8px} .b-do .b-btn{height:29px;padding:0 12px;font-size:13px!important}
+  .b-said{margin:3px 0 0;font-size:14px;line-height:21px;overflow-wrap:anywhere} .b-said>*{margin:0 0 9px!important;color:var(--v-text)!important;font-size:inherit!important;line-height:inherit!important} .b-said>:last-child{margin:0!important} .b-said ul{padding-left:18px;list-style:disc}
+  .b-said b{display:inline!important} .b-said code{padding:1px 5px;border-radius:5px;background:var(--v-hover);font:12.5px/18px ui-monospace,Consolas,monospace} .b-said.b-long{max-height:189px;overflow:hidden;-webkit-mask:linear-gradient(#000 60%,transparent);mask:linear-gradient(#000 60%,transparent)}
   .b-hint{margin:6px 0 0;padding:11px 14px;border-radius:12px;background:#ffffff08;font-size:13px;line-height:19px;color:var(--v-dim)} .b-hint q{color:var(--v-text)}
   .b-first{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;max-width:480px;margin:0 auto;text-align:center} .b-first .b-face{width:250px;height:250px} .b-first h2{margin:0;font-size:25px;line-height:32px;font-weight:650} .b-first>p{margin:6px 0 0;color:var(--v-dim)} .b-first .b-in{flex:none} .b-first form{display:flex;flex-direction:column;gap:8px;width:100%;margin-top:18px;text-align:left} .b-first label{font-size:13px;color:var(--v-dim)}
   .b-pick{display:flex;flex-wrap:wrap;gap:6px} .b-chip{height:29px;padding:0 12px;border:0;border-radius:15px;background:var(--v-hover);font-size:13px!important} .b-chip[aria-pressed=true]{background:var(--v-accent);color:var(--b-ink)!important} .b-first .b-go{height:38px;margin-top:6px} .b-oops{color:#ff9d9d;font-size:13px;margin:6px 0 0!important} .b-oops:empty{display:none}
@@ -28,7 +30,7 @@ const VenclaveBots = (() => {
   @media(max-width:760px){.b-page{grid-template-columns:1fr}} @media(prefers-reduced-motion:reduce){.b-switch i,.b-switch i:before{transition:none}} }`;   // inside an id, or the panel's rule for plain buttons wins
   const PATHS = { pr: 'M6 9v12M18 15V9a3 3 0 0 0-3-3h-4m0 0 3-3m-3 3 3 3M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm12 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', bad: 'M18 6 6 18M6 6l12 12', ok: 'M20 6 9 17l-5-5', issue: 'M12 8v4m0 4h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', plus: 'M5 12h14M12 5v14' };
   const KINDS = { 'New PR': ['pr', '', 'New pull request'], 'New issue': ['issue', '', 'New issue'], 'Failed run': ['bad', 'b-bad', 'A check failed'] };
-  const faces = new Map(); let frame = 0, open = '', sure = '', making = false, picked = new Set(), typed = '', draft = '', wrong = '';
+  const faces = new Map(); let frame = 0, open = '', sure = '', making = false, picked = new Set(), typed = '', draft = '', wrong = '', whole = '';
 
   const h = (tag, cls, text, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; e.append(...kids); return e; };
   const press = (cls, text, run, more) => { const b = h('button', cls, text); b.type = 'button'; b.addEventListener('click', run); for (const k in more || {}) b.setAttribute(k, more[k]); return b; };
@@ -92,6 +94,38 @@ const VenclaveBots = (() => {
     box.addEventListener('submit', e => { e.preventDefault(); const projects = [...picked, ...typed.split(/[\s,]+/)].map(p => p.replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '')).filter(Boolean); if (!projects.length) { wrong = 'Pick a project, or type one like owner/name.'; kit.redraw(); return; } kit.send({ do: 'add', name: name.value.trim() || 'Scout', projects, minutes: 10 }, id => { done(); open = id; }); });
     return box;
   }
+  // A bot's answer as an AI writes it: paragraphs, lists, bold and code. Only text is ever put into the page.
+  const inline = (e, text) => { for (const part of text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/)) { const [, bold, code] = /^(?:\*\*(.+)\*\*|`(.+)`)$/.exec(part) || []; e.append(bold ? h('b', '', bold) : code ? h('code', '', code) : part); } return e; };
+  function said(text) {
+    const box = h('div', 'b-said'); let list;
+    for (const block of text.trim().split(/\n\s*\n/)) {
+      let p; list = null;
+      for (const line of block.split('\n')) {
+        const item = /^\s*(?:[-*]|\d+\.)\s+(.*)/.exec(line), head = /^\s*#{1,6}\s+(.*)/.exec(line);
+        if (item) { if (!list) box.append(list = h('ul')); list.append(inline(h('li'), item[1])); p = null; continue; }
+        list = null;
+        if (head) { box.append(h('p', '', '', h('b', '', head[1].replace(/\*\*/g, '')))); p = null; continue; }
+        if (p) p.append(h('br')); else box.append(p = h('p'));
+        inline(p, line);
+      }
+    }
+    return box;
+  }
+  const briefed = text => /^[^\S\r\n]*(?:#{1,6}[^\S\r\n]*)?(?:\*\*)?work brief\b/im.test(text || '');
+  // What is for the person comes first, and what other AIs need stands under "## Details".
+  function parts(text) {
+    const at = /^[^\S\r\n]*#{1,6}[^\S\r\n]*\**details:?\**:?[^\S\r\n]*$/im.exec(text), first = at ? text.slice(0, at.index).trim() : text;
+    return first && at ? { first, more: text.slice(at.index + at[0].length).trim() } : { first: at ? text.slice(at[0].length).trim() : text, more: '' };
+  }
+  function answer(kit, b) {
+    const { first, more } = parts(b.result), all = whole === b.id, text = said(first), acts = [];
+    const long = first.length > 560 || first.split('\n').length > 10;
+    if (long && !all) text.classList.add('b-long');
+    if (all && more) text.append(...said(more).childNodes);
+    if (long || more) acts.push(press('b-btn', more ? all ? 'Hide details' : 'Details' : all ? 'Show less' : 'Show all', () => { whole = all ? '' : b.id; kit.redraw(); }, { 'data-control': 'answer ' + b.id }));
+    if (briefed(b.result)) acts.push(press('b-btn', 'Use brief in chat', () => kit.send({ do: 'ask', id: b.id, brief: true })));
+    return h('div', 'b-line', '', h('div', 'b-dot', '', icon('ok')), h('div', '', '', h('b', '', `${b.name}'s last answer`), text, ...(acts.length ? [h('div', 'b-do', '', ...acts)] : [])));
+  }
   const done = () => { making = false; picked = new Set(); typed = ''; wrong = ''; };
 
   function page(kit, status) {
@@ -106,12 +140,13 @@ const VenclaveBots = (() => {
     const project = h('input', 'b-in'); project.placeholder = 'Add owner/name'; project.value = draft; project.addEventListener('input', () => { draft = project.value; }); project.setAttribute('aria-label', 'Add a project'); project.dataset.control = 'more ' + b.id;
     const add = h('form', 'b-add', '', project, h('button', 'b-btn', 'Add')); add.addEventListener('submit', e => { e.preventDefault(); const p = project.value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, ''); if (p) kit.send({ do: 'change', id: b.id, projects: [...b.projects, p] }, () => { draft = ''; }); });
     const often = h('select'); often.setAttribute('aria-label', 'How often'); for (const [m, t] of [[5, 'every 5 min'], [10, 'every 10 min'], [30, 'every 30 min'], [60, 'every hour'], [360, 'every 6 hours'], [1440, 'once a day']]) often.append(new Option(t, m, false, m === b.minutes)); if (![...often.options].some(o => o.selected && +o.value === b.minutes)) often.prepend(new Option(`every ${b.minutes} min`, b.minutes, true, true)); often.addEventListener('change', () => kit.send({ do: 'change', id: b.id, minutes: +often.value }));
-    const home = h('section', 'b-home', '', face(kit, b, 206, 'page', true), h('h2', '', b.name), ...(b.result ? [h('pre', 'b-result', b.result), ...(/(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?work brief\b/i.test(b.result) ? [press('b-btn', 'Use brief in chat', () => kit.send({ do: 'ask', id: b.id, brief: true }))] : [])] : []), h('p', 'b-now' + (b.trouble ? ' b-bad' : ''), saying(b)), h('div', 'b-acts', '', lookNow(kit, b, 'b-btn b-go'), toggle(kit, b)),
-      h('div', 'b-set', '', h('h3', '', 'Watches'), ...b.projects.map(p => { const s = h('span', '', p), x = press('b-x', '', () => kit.send({ do: 'change', id: b.id, projects: b.projects.filter(q => q !== p) }), { 'aria-label': `Stop watching ${p}`, title: 'Stop watching' }); x.append(icon('bad', 13)); s.title = p; return h('div', 'b-proj', '', s, ...(b.projects.length > 1 ? [x] : [])); }), add, h('p', 'b-oops', kit.error || ''), h('div', 'b-often', '', h('span', '', 'Looks'), often)),
+    const size = h('select'); size.setAttribute('aria-label', 'How long the answers are'); for (const [v, t] of [['short', 'short'], ['detailed', 'a bit more']]) size.append(new Option(t, v, false, v === (b.answers || 'short'))); size.addEventListener('change', () => kit.send({ do: 'change', id: b.id, answers: size.value }));
+    const home = h('section', 'b-home', '', face(kit, b, 206, 'page', true), h('h2', '', b.name), h('p', 'b-now' + (b.trouble ? ' b-bad' : ''), saying(b)), h('div', 'b-acts', '', lookNow(kit, b, 'b-btn b-go'), toggle(kit, b)),
+      h('div', 'b-set', '', h('h3', '', 'Watches'), ...b.projects.map(p => { const s = h('span', '', p), x = press('b-x', '', () => kit.send({ do: 'change', id: b.id, projects: b.projects.filter(q => q !== p) }), { 'aria-label': `Stop watching ${p}`, title: 'Stop watching' }); x.append(icon('bad', 13)); s.title = p; return h('div', 'b-proj', '', s, ...(b.projects.length > 1 ? [x] : [])); }), add, h('p', 'b-oops', kit.error || ''), h('div', 'b-often', '', h('span', '', 'Looks'), often), h('div', 'b-often', '', h('span', '', 'Answers'), size)),
       sure === b.id ? h('div', 'b-sure', '', h('span', '', `Remove ${b.name} and its finds?`), press('b-btn', 'Keep', () => { sure = ''; kit.redraw(); }), press('b-btn', 'Remove', () => { sure = ''; kit.send({ do: 'remove', id: b.id }); }, { 'data-control': 'remove ' + b.id })) : press('b-del', 'Remove this bot', () => { sure = b.id; kit.redraw(); }));
     const who = h('div', 'b-who', '', ...bots.map(x => { const t = press('b-tab' + (x.on ? '' : ' b-off'), '', () => { open = x.id; sure = ''; kit.redraw(); }, { 'aria-pressed': String(x === b), 'data-control': 'bot ' + x.id }); t.append(face(kit, x, 40, 'tab', false), x.name); if (x.news && x !== b) t.append(h('span', 'b-count', String(x.news))); return t; }),
       (() => { const t = press('b-tab b-new', '', () => { making = true; wrong = ''; kit.redraw(); }, { 'data-control': 'new' }); t.append(icon('plus'), 'New bot'); return t; })());
-    const lines = []; let when = '';
+    const lines = b.result ? [answer(kit, b)] : []; let when = '';
     for (const f of b.found) { const [sign, tone, words] = KINDS[f.kind] || ['issue', '', f.kind]; if (day(f.time) !== when) lines.push(h('p', 'b-day', when = day(f.time))); lines.push(h('div', 'b-line', '', h('div', 'b-dot ' + tone, '', icon(sign)), h('div', '', '', h('b', '', `${words} in ${f.repo}`), h('p', '', f.title), ...(f.reason ? [h('p', '', f.reason)] : []), h('div', 'b-do', '', press('b-btn', 'Open', () => kit.send({ do: 'open', id: b.id, url: f.url }), { title: 'Opens GitHub in your browser' }), press('b-btn', 'Ask Claude', () => kit.send({ do: 'ask', id: b.id, url: f.url }), { title: 'Puts it into the message box of your chat. Nothing is sent yet.' }))), h('time', '', clock(f.time)))); }
     if (!b.found.length) lines.push(h('div', 'b-line', '', h('div', 'b-dot b-quiet', '', icon('ok')), h('div', '', '', h('b', '', 'Nothing yet'), h('p', '', `${b.name} remembers what is there now, and tells you when something new comes.`))));
     else if (b.quiet) lines.push(h('div', 'b-line', '', h('div', 'b-dot b-quiet', '', icon('ok')), h('div', '', '', h('b', '', `${b.quiet} quiet ${b.quiet === 1 ? 'look' : 'looks'} today`), h('p', '', 'Nothing new. No tokens used.'))));
@@ -131,5 +166,5 @@ const VenclaveBots = (() => {
       h('div', 'b-feet', '', lookNow(kit, b, 'b-btn b-go'), press('b-btn', status.bots.length > 1 ? 'All bots' : 'Show all', () => kit.send({ do: 'show' }))));
     run(kit); return it;
   }
-  return { CSS, page, card, mini, first, saying, shown: () => open };
+  return { CSS, briefed, parts, page, card, mini, first, saying, shown: () => open };
 })();

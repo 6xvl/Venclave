@@ -80,6 +80,25 @@ class Port { postMessage() {} close() {} }
     await page.key('Escape', 27); await until('closed', async () => !await ev(`!!document.querySelector('#ven-bots')`));
     await click('[data-ven-bots]'); await press('Show all'); await until('the page', async () => /Scout/.test(await text('.b-home h2') || ''));
 
+    // An answer as an AI writes it: text to read, inside its column, and never markup of its own.
+    const reply = '**What it does:** opens the `gate.js` file.\n\n- one\n- two <img src=x onerror=errors.push(1)>\n\n' + 'A long line about the pond and the gate. '.repeat(24);
+    await ev(`__VenclaveBots.take(${JSON.stringify({ bots: [{ ...bot(), result: reply }], mine: [], sounds: false })})`);
+    await until('the answer', async () => /What it does: opens the gate.js file/.test(await text('.b-said') || '')); await shot('5-answer');
+    assert.deepEqual(await ev(`[document.querySelectorAll('.b-said li').length, document.querySelectorAll('.b-said img').length, !!document.querySelector('.b-page pre'), [...document.querySelectorAll('.b-page *')].filter(e => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' && getComputedStyle(e).textOverflow !== 'ellipsis').map(e => e.className).join()]`), [2, 0, false, '']);
+    const high = () => ev(`document.querySelector('.b-said').clientHeight`), less = await high(); await press('Show all'); await until('all of it', async () => await high() > less); await shot('6-all'); await press('Show less');
+    const { briefed, parts } = new Function(fs.readFileSync(path.join(__dirname, '../plugins/Bots/page/view.js'), 'utf8') + '; return VenclaveBots;')(), started = Date.now();
+    assert.deepEqual(['## **Work brief**\nFix it', 'a\n  Work brief: x', 'no work brief here', undefined].map(briefed), [true, true, false, false]);
+    assert.deepEqual(['Two PRs wait.\n\n## Details\nPR 46', '## Details\nOnly this', 'All the details are fine', 'A\n**Details**', 'A\n## Details: urgent', 'A\n## **Details:**\nB'].map(parts),
+      [{ first: 'Two PRs wait.', more: 'PR 46' }, { first: 'Only this', more: '' }, { first: 'All the details are fine', more: '' }, { first: 'A\n**Details**', more: '' }, { first: 'A\n## Details: urgent', more: '' }, { first: 'A', more: 'B' }]);
+    parts('\n'.repeat(50000)); briefed('\n'.repeat(50000)); assert(Date.now() - started < 200, 'empty lines don\'t stall the page');
+
+    // The person sees the short part, and the rest on a press. How long it is can be chosen for each bot.
+    await ev(`__VenclaveBots.take(${JSON.stringify({ bots: [{ ...bot(), result: 'Two pull requests wait for your yes. Nothing is broken.\n\n## Details\nPR 46: `renew.js:21`, proof in **updatestest**.' }], mine: [], sounds: false })})`);
+    await until('the short part', async () => await text('.b-said') === 'Two pull requests wait for your yes. Nothing is broken.'); await shot('7-short');
+    await press('Details'); await until('the rest', async () => /PR 46: renew\.js:21/.test(await text('.b-said'))); await press('Hide details'); await until('gone again', async () => !/PR 46/.test(await text('.b-said')));
+    assert.equal(bot().answers, undefined); await ev(`(() => { const s = document.querySelector('select[aria-label="How long the answers are"]'); s.value = 'detailed'; s.dispatchEvent(new Event('change')); })()`); await until('the choice', () => bot().answers === 'detailed');
+    assert.match(await ask({ do: 'change', bot: 'scout', answers: 'novel' }), /could not/); assert.equal(bot().answers, 'detailed');
+
     mode = 'login'; await press('Look now'); await until('trouble', async () => /sign in/.test(await text('.b-now'))); await shot('4-trouble'); mode = '';
     await press('Remove this bot'); await press('Remove'); await until('no bot', () => !plugin.commands.list().length);
 

@@ -9,6 +9,7 @@ const { bridge, attach } = require('../_core/bridge');
 const { onPages } = require('../_core/pages');
 const { manager } = require('../_core/chats');
 const { bots } = require('./core/bots');
+const asker = require('./core/trust');
 const { tool, off } = require('./core/tool');
 
 const PAGE = ['../_core/chatof.js', '../_core/icons.js', '../_core/titlebar.js', 'page/spirits.js', 'page/sounds.js', 'page/view.js', 'page/main.js'];
@@ -73,7 +74,14 @@ function plugin(exec = execFile, timers = globalThis) {
           if (!signal.aborted) warned.set(id, problem.code);
         } else if (!problem && !errors.length) warned.delete(id);
       };
-      const api = bots({ dir, get, refresh, tell, timers, soon: SOON, app: () => manager(ctx.modules || require('module')._cache) });
+      // Claude asks before it works in a new folder. The bots' own one is asked about once, for all of them.
+      const trust = asker((folder, name) => new Promise((resolve, reject) => {
+        ctx.venclave.notice({ type: 'question', title: `Let ${name.slice(0, 40)} work in its own folder?`,
+          text: `Claude asks once for a new folder. This one has a small script in it that limits what the bot can read. Only this folder is trusted:\n${folder.slice(-240)}`, buttons: ['Trust folder'],
+        }, answer => { ctx.log(`the question about ${name}'s folder: ${answer}`); resolve(answer === 'Trust folder'); })
+          .catch(e => { ctx.log('could not ask about a folder: ' + e.message); reject(e); });
+      }));
+      const api = bots({ dir, get, refresh, trust, tell, timers, soon: SOON, app: () => manager(ctx.modules || require('module')._cache) });
       const open = url => { const it = githubUrl(url); if (it && api.list().some(b => b.found.some(f => f.url === url))) ctx.electron.shell.openExternal(it); };
       const onShow = async () => !!await state.pages?.one("(__ClaudePluginsV2.open('bots'), true)");
       const gateway = bridge(async (url, res) => {
@@ -90,9 +98,9 @@ function plugin(exec = execFile, timers = globalThis) {
       });
       const state = active = { api, gateway, mine: [] };
       // What the page asks for. Every answer goes back to the window that asked.
-      const run = async ({ do: what, id, on, url, name, projects, minutes, code, mine, perDay, ids }) => {
+      const run = async ({ do: what, id, on, url, name, projects, minutes, code, mine, perDay, answers, ids }) => {
         if (what === 'add') return api.add({ name, projects, minutes, code, mine, perDay }).id;
-        if (what === 'change') return void api.change(id, { ...(name && { name }), ...(projects && { projects }), ...(minutes && { minutes }), ...(code !== undefined && { code }), ...(mine !== undefined && { mine }), ...(perDay !== undefined && { perDay }) });
+        if (what === 'change') return void api.change(id, { ...(answers && { answers }), ...(name && { name }), ...(projects && { projects }), ...(minutes && { minutes }), ...(code !== undefined && { code }), ...(mine !== undefined && { mine }), ...(perDay !== undefined && { perDay }) });
         if (what === 'turn') return void api.turn(id, on === true);
         if (what === 'look') return void api.look(id);
         if (what === 'remove') return void api.remove(id);
