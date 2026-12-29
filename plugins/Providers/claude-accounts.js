@@ -25,7 +25,7 @@ function accounts(home, records, command, reserved = () => false, report, handed
   // It counts only while that call runs, for its own chat and account, and once.
   let call;
   function watch(app) {
-    return wrap(app.sessionQuerySpawner || {}, 'spawnSessionQuery', was => function (...all) {
+    const undo = [wrap(app.sessionQuerySpawner || {}, 'spawnSessionQuery', was => function (...all) {
       const options = all[2] || {}, outer = call, mine = call = { options };
       const ask = options.getOAuthToken;
       // Remote Control stays with the desktop's account, so the phone keeps the chat. Its login never answers for messages.
@@ -34,7 +34,15 @@ function accounts(home, records, command, reserved = () => false, report, handed
         mine.remote = true;
       }
       try { return mine.query = was.apply(this, all); } finally { call = outer; }
-    });
+    })];
+    // The app takes a refused login for its own and throws that away, and then the person has to sign in again. In these chats it was never its own.
+    const keeper = app.cliOAuthTokenKeeper;
+    try {
+      if (typeof keeper?.invalidateRejectedCcdToken === 'function') undo.push(wrap(keeper, 'invalidateRejectedCcdToken', was => function (chat, ...rest) {
+        return account.test(String(chat?.model).split(':')[0]) ? Promise.resolve() : was.call(this, chat, ...rest);
+      }));
+    } catch (e) { undo.forEach(f => f()); throw e; }
+    return () => undo.forEach(f => f());
   }
   function claim(id, session) {
     const { model, sessionId, resume } = call?.options || {};

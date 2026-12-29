@@ -114,6 +114,15 @@ for (const name of names) Object.defineProperty(env, name, { enumerable: true, g
     const usual = { model: 'sonnet', getOAuthToken: ask };
     spawner.spawnSessionQuery(() => {}, null, usual); assert.equal(usual.getOAuthToken, ask, 'chats on the first account stay as they are');
     leave();
+    // A refused login of a further account leaves the desktop's own alone.
+    const thrown = [], keeper = { async invalidateRejectedCcdToken(chat, why) { thrown.push([chat.model, why]); return 'gone'; } };
+    const off = one.watch({ sessionQuerySpawner: spawner, cliOAuthTokenKeeper: keeper });
+    assert.equal(await keeper.invalidateRejectedCcdToken({ model: id + ':sonnet' }, 'x'), undefined); assert.deepEqual(thrown, []);
+    assert.equal(await keeper.invalidateRejectedCcdToken({ model: 'sonnet' }, 'x'), 'gone'); assert.deepEqual(thrown, [['sonnet', 'x']]);
+    off(); await keeper.invalidateRejectedCcdToken({ model: id + ':sonnet' }, 'y'); assert.equal(thrown.length, 2);
+    const before = spawner.spawnSessionQuery, locked = Object.freeze({ invalidateRejectedCcdToken() {} });
+    (() => { 'use strict'; try { one.watch({ sessionQuerySpawner: spawner, cliOAuthTokenKeeper: new Proxy(locked, { set() { throw Error('locked'); } }) }); assert.fail('it should say so'); } catch (e) { assert.equal(e.message, 'locked'); } })();
+    assert.equal(spawner.spawnSessionQuery, before, 'half of it never stays');
   }
   // A new chat: until its first message is answered the app lists it without its connection.
   const told = [];
