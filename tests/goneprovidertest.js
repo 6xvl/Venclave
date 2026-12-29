@@ -146,6 +146,14 @@ const files = (at = data) => fs.readdirSync(at, { withFileTypes: true }).flatMap
     // 4. Another address: the key doesn't go there.
     const other = http.createServer((q, a) => { heard.push(JSON.stringify(q.headers)); a.writeHead(401); a.end('{}'); }), heard = [];
     await new Promise(r => other.listen(0, '127.0.0.1', r));
+    // The key goes before the address changes, so no stop in between leaves it beside the new one; a failed save brings it back.
+    const { rmSync, renameSync } = fs, order = []; let keyFile, broken = true;
+    fs.rmSync = (f, ...more) => { if (String(f).endsWith('fake-one-2.key')) { keyFile = f; order.push('key gone'); } return rmSync(f, ...more); };
+    fs.renameSync = (from, to) => { if (String(to).endsWith('fake-one-2.json')) { order.push(keyFile && !fs.existsSync(keyFile) ? 'address' : 'address beside the key'); if (broken) throw new Error('fixture fault'); } return renameSync(from, to); };
+    try {
+      const failed = await tab.run({ what: 'set', id: 'fake-one-2', field: 'url', value: 'http://127.0.0.1:' + other.address().port });
+      assert(!failed.ok); assert.deepEqual(order, ['key gone', 'address']); assert.equal(fs.readFileSync(keyFile, 'utf8'), KEY);
+    } finally { broken = false; fs.rmSync = rmSync; fs.renameSync = renameSync; }
     const moved = await tab.run({ what: 'set', id: 'fake-one-2', field: 'url', value: 'http://127.0.0.1:' + other.address().port });
     assert(moved.ok); assert.match(moved.text, /key was deleted/); await nap(200);
     assert(heard.length && !heard.join('').includes(KEY)); assert.equal(tab.status().list.find(p => p.id === 'fake-one-2').word, 'Key needed');

@@ -10,8 +10,10 @@ const { attach, inventory } = require('./engine');
 
 function walletKey(home) {
   const { keyIn, settings } = require('../Providers');
-  const { key } = require('../Providers/providers/deepseek');
-  const typed = require('../Providers/keys').keys(path.join(home, 'ProviderKeys')).get('deepseek');   // in the Providers tab
+  const { key, url } = require('../Providers/providers/deepseek');
+  if (new URL(url).origin !== 'https://api.deepseek.com') return '';
+  const { keys, binding } = require('../Providers/keys');
+  const typed = keys(path.join(home, 'ProviderKeys')).get('deepseek', binding('deepseek', url));   // in the Providers tab
   if (typed) return typed;
   let file;
   try { file = JSON.parse(fs.readFileSync(path.join(home, 'Providers.settings.json'), 'utf8'))?.keys; } catch {}

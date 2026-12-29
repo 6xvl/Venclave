@@ -100,6 +100,23 @@ function page() {
   stop.speaker.stop(); await stale({ data: '{"type":"SpeechComplete"}' });
   assert.equal(stop.speaker.state, 'stopped'); assert(stop.nodes[0].stopped); stop.clean();
 
+  const remote = page(), remoteLevels = [];
+  const discarded = remote.speaker.speak('Not this text.', { voice: 'added' });
+  remote.speaker.speak('First. Second.', { voice: 'added', onlevel: n => remoteLevels.push(n) });
+  discarded.stop();
+  const cmd = await remote.speaker.next();
+  assert.deepEqual(JSON.parse(JSON.stringify(cmd.parts)), ['First.', 'Second.']);
+  assert.equal((await remote.speaker.next()).op, 'pull');
+  remote.speaker.receive(cmd.id, { rate: 24000, channels: 1, pcm: new Array(2400).fill(4096) });
+  remote.advance(60);
+  assert.equal(remote.speaker.state, 'playing'); assert(remoteLevels.length);
+  remote.speaker.receive(cmd.id, { boundary: true });
+  remote.speaker.receive(cmd.id, { error: 'The speech service stopped.' });
+  assert.equal(remote.speaker.state, 'error');
+  remote.speaker.retry(cmd.id, 'system');
+  assert.equal(remote.utterances[0].text, 'Second.');
+  remote.speaker.stop(); remote.clean();
+
   const quick = page();
   const first = quick.speaker.speak('Discard this.'); quick.speaker.speak('Keep this.'); first.stop();
   await quick.piece(); assert.deepEqual(quick.heard(), ['Keep this.']); quick.speaker.stop(); quick.clean();

@@ -2,7 +2,7 @@
 // done, stopped or error; onstate(state, reason) and onlevel(rms) are optional.
 (function () {
   var VERSION = 1, old = window.__VenclaveSpeech;
-  if (old && old.version === VERSION) return;
+  if (old && old.version === VERSION && old.next) return;
   if (old) old.leave();
 
   const voices = Object.freeze([
@@ -11,12 +11,30 @@
   ]);
   const limit = 240, silence = 8000;
   let active, serial = 0, state = 'idle', left = false;
+  let pending = [], wake, receive, retry, failedId;
+  const command = value => {
+    if (wake) { const done = wake; wake = null; done(value); }
+    else if (value.op === 'pull') pending.push(value);
+    else pending = [value];
+  };
   const speaker = window.__VenclaveSpeech = {
-    version: VERSION, voices, speak, stop: () => active?.stop(), get state() { return state; },
+    version: VERSION, voices, speak,
+    next() {
+      if (left) return null;
+      if (pending.length) return pending.shift();
+      return new Promise(resolve => { wake?.(null); wake = resolve; });
+    },
+    retry: (id, voice) => retry?.(id, voice),
+    receive: (id, packet) => receive?.(id, packet), stop: () => {
+      retry = null;
+      if (failedId !== undefined) { command({ op: 'stop', id: failedId }); failedId = undefined; }
+      active?.stop();
+    }, get state() { return state; },
     leave() {
       left = true;
       if (window.__VenclaveSpeech === speaker) delete window.__VenclaveSpeech;
       speaker.stop();
+      wake?.(null); wake = null; pending = [];
     },
   };
 
@@ -106,7 +124,7 @@
   // Callbacks must not interrupt cleanup, even if a caller throws or starts another speak.
   function tell(fn, ...args) { try { fn?.(...args); } catch (error) {} }
   function speak(text, { voice = 'buttery', speed = 1, onstate, onlevel, organization } = {}) {
-    const id = ++serial, handle = { stop: () => finish('stopped') };
+    const id = ++serial, handle = { stop() { if (serial === id && failedId === id) speaker.stop(); else finish('stopped'); } };
     speaker.stop();
     if (left || serial !== id) return handle;
     active = handle;
@@ -136,7 +154,8 @@
     const refused = () => fail(offline() ? 'Claude speech is offline.' : 'Claude speech was refused or could not connect.');
     const wait = reason => { clearTimeout(timer); timer = setTimeout(() => fail(reason), silence); };
     const noAudio = 'Claude speech sent no audio for 8 seconds.';
-    const selected = voices.find(item => item.id === voice);
+    const remote = voice === 'added' || !!(voice && typeof voice === 'object' && typeof voice.service === 'string' && typeof voice.id === 'string');
+    const selected = remote ? { service: 'added' } : voices.find(item => item.id === voice);
     speed = Number.isFinite(speed) ? Math.max(0.5, Math.min(2, speed)) : 1;
     if (!selected) { fail('Unknown speech voice.'); return handle; }
     queue = pieces(words(typeof text === 'string' ? text : ''));
@@ -160,9 +179,9 @@
       }
       return handle;
     }
-    if (offline()) { refused(); return handle; }
-    const url = ttsUrl(voice, speed, organization);
-    if (!url) { fail('Claude speech needs a signed-in organization.'); return handle; }
+    if (!remote && offline()) { refused(); return handle; }
+    const url = !remote && ttsUrl(voice, speed, organization);
+    if (!remote && !url) { fail('Claude speech needs a signed-in organization.'); return handle; }
     try {
       ctx = new (window.AudioContext || window.webkitAudioContext)();
       analyser = ctx.createAnalyser();
@@ -170,9 +189,52 @@
       analyser.connect(ctx.destination);
       ctx.resume().catch(() => fail('Audio playback could not start.'));
       meter = setInterval(tick, 1000 / 30);
-      fetchPiece();
+      if (remote) stream(); else fetchPiece();
     } catch (error) { fail('Claude audio could not start.'); }
     return handle;
+
+    function stream() {
+      let pulling = false, ended = false, boundary = false, first = true;
+      const part = request = {
+        close() { receive = null; if (!retry) command({ op: 'stop', id }); },
+        pull() {
+          if (pulling || ended || nextAt > ctx.currentTime + 0.5 || (boundary && ctx.currentTime < pieceAt)) return;
+          pulling = true;
+          clearTimeout(timer);
+          timer = setTimeout(() => fail('The speech server did not send audio in time.'), 10000);
+          command({ op: 'pull', id });
+        },
+      };
+      let piece = 0;
+      receive = (sequence, packet) => {
+        if (!live() || sequence !== id) return;
+        pulling = false; clearTimeout(timer);
+        if (packet.error) {
+          failedId = id;
+          const rest = parts.slice(piece).join('\n');
+          retry = (sequence, voice) => { if (sequence === id && serial === id) speak(rest, { voice, speed, onstate, onlevel, organization }); };
+          fail(packet.error); return;
+        }
+        if (packet.done) { ended = true; return; }
+        if (packet.boundary) { piece++; boundary = first = true; part.pull(); return; }
+        try {
+          const channels = Array.from({ length: packet.channels }, (_, ch) => {
+            const data = new Float32Array(packet.pcm.length / packet.channels);
+            for (let i = 0; i < data.length; i++) data[i] = packet.pcm[i * packet.channels + ch] / 32768;
+            return data;
+          });
+          const at = schedule(channels, packet.rate, first);
+          if (first) pieceAt = at;
+          first = boundary = false;
+          part.pull();
+        } catch { fail('Speech audio could not be played.'); }
+      };
+      part.tick = () => { if (ended && ctx.currentTime >= nextAt) finish('done'); else part.pull(); };
+      let remaining = 32000;
+      const parts = queue.map(p => { const text = p.slice(0, remaining); remaining -= text.length; return text; }).filter(Boolean);
+      command({ op: 'start', id, parts, voice: voice === 'added' ? voice : { service: voice.service, id: voice.id } });
+      part.pull();
+    }
 
     function unwatchVoices() {
       if (voicesChanged) synth.removeEventListener?.('voiceschanged', voicesChanged);
@@ -209,7 +271,9 @@
           tell(onlevel, Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length));
         }
       }
-      if (!live() || request) return;
+      if (!live()) return;
+      if (remote) { request?.tick(); return; }
+      if (request) return;
       // Fetch on completion, unless the completed piece is still ahead of playback.
       if (index < queue.length && (index === 1 || now >= pieceAt)) fetchPiece();
       else if (index === queue.length && now >= nextAt) finish('done');

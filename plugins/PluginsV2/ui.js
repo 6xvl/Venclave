@@ -195,7 +195,7 @@
 
   function ensureStyle() {
     if (document.getElementById('venclave-style')) return;
-    var style = el('style', '', CSS + VenclaveThemes.css + VenclaveProviders.css);
+    var style = el('style', '', CSS + VenclaveThemes.css + VenclaveProviders.css + (typeof VenclaveVoiceTab === 'undefined' ? '' : VenclaveVoiceTab.css));
     style.id = 'venclave-style';
     document.head.appendChild(style);
   }
@@ -454,6 +454,7 @@
     redrawing = false;
     if (view === 'themes') drawThemes(list);
     else if (view === 'providers') drawProviders(list);
+    else if (view === 'voice') VenclaveVoiceTab.fill(list, { el: el, icon: icon, draw: draw, push: function (cmd) { queue.push(cmd); react('nod'); } });
     else shown.forEach(function (p) { list.appendChild(card(p)); });
     if (view === 'plugins' && !shown.length) list.appendChild(el('div', 'v-empty', !loaded ? 'Loading plugins' : plugins.length ? 'No plugins match.' : 'No plugins found.'));
 
@@ -533,6 +534,7 @@
   function closePanel() {
     if (!panel) return;
     VenclaveProviders.reset();
+    if (typeof VenclaveVoiceTab !== 'undefined') VenclaveVoiceTab.stop();
     if (panel.scene) panel.scene.stop();
     panel.overlay.remove();
     panel = null;
@@ -613,7 +615,7 @@
     title.appendChild(el('div', 'v-sub', 'Plugins for the Claude desktop app'));
     head.appendChild(title);
     var views = el('div', 'v-views');
-    var viewButtons = [['plugins', 'Plugins'], ['providers', 'Providers'], ['themes', 'Themes']].map(function (t) {
+    var viewButtons = [['plugins', 'Plugins'], ['providers', 'Providers'], ['voice', 'Voice'], ['themes', 'Themes']].map(function (t) {
       var b = el('button', '', t[1]);
       b.value = t[0];
       b.addEventListener('click', function () {
@@ -621,7 +623,8 @@
         panel.list.scrollTop = 0;
         react('blink');
         draw();
-        if (view !== 'plugins') queue.push({ type: 'refresh' });   // their files may have changed
+        if (view === 'voice') queue.push({ type: 'voice', what: 'list' });
+        else if (view !== 'plugins') queue.push({ type: 'refresh' });   // their files may have changed
       });
       views.appendChild(b);
       return b;
@@ -760,6 +763,11 @@
   window.__ClaudePluginsV2 = {
     ensure: ensure,
     open: openPanel,
+    openVoice: function () {
+      openPanel();
+      document.querySelector('#venclave .v-views button[value="voice"]')?.click();
+    },
+    voice: function (state, answer) { VenclaveVoiceTab.take(state, answer); if (panel && view === 'voice') draw(); },
     render: render,
     updates: function (now) {
       updates = now;

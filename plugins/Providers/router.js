@@ -277,7 +277,7 @@ async function handle(req, res, providers, secret, keyOf, limits, log, pool, gon
     if (count) return send(res, 200, { input_tokens: done.size });
     headers ||= { ...(provider.key && { 'x-api-key': login }), ...(provider.headers && provider.headers()) };
     reply = await fetch(provider.url, {
-      method: 'POST', signal: left.signal, ...(provider.own && { redirect: 'error' }),
+      method: 'POST', signal: left.signal, ...((provider.own || provider.key) && { redirect: 'error' }),
       headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', ...headers },
       body: done.body,
     }).catch(e => { throw left.signal.aborted ? e : new Refused(502, `${provider.name} doesn't answer. Is it running?`); });
