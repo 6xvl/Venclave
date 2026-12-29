@@ -55,6 +55,10 @@
     #venclave button,#venclave input{font:inherit;color:inherit;margin:0}
     #venclave button{border:0;background:none;padding:0;cursor:pointer}
     #venclave button:disabled{cursor:default}
+    /* The one hover for buttons: they turn inside out, so they stand out on glass, on blossoms and in every theme. */
+    #venclave :is(.v-icon,.v-small,.v-tabs button,.v-views button,.v-updates>button){transition:background-color .16s ease-out,color .16s ease-out,opacity .16s ease-out,scale .16s ease-out}
+    #venclave :is(.v-icon,.v-small,.v-tabs button:not([aria-pressed=true]),.v-views button:not([aria-pressed=true]),.v-updates>button):hover:not(:disabled){background:var(--v-text);color:var(--v-card);opacity:1}
+    #venclave :is(.v-icon,.v-small,.v-tabs button,.v-views button,.v-updates>button):active:not(:disabled){scale:.94}
     #venclave :is(button,input,textarea):focus-visible{outline:2px solid var(--v-accent);outline-offset:2px}
     #venclave .v-box{width:min(920px,100%);height:min(760px,100%);display:flex;flex-direction:column;overflow:hidden;position:relative;isolation:isolate;gap:12px;padding:16px;--v-back:var(--cds-surface-1,#151515);--v-card:var(--cds-surface-2,#1f1f1f);--v-clay:var(--cds-clay,#d97757);background:radial-gradient(90% 70% at 85% 0,color-mix(in srgb,var(--v-clay) 26%,var(--v-back)),var(--v-back));border-radius:14px;box-shadow:0 0 0 1px var(--v-line),0 24px 64px rgba(0,0,0,.35)}
     #venclave .v-stage{position:absolute;inset:0;width:100%;height:100%;z-index:-1;animation:v-appear .5s ease-out}
@@ -69,7 +73,6 @@
     #venclave .v-version:empty{display:none}
     #venclave .v-sub{color:var(--v-dim)}
     #venclave .v-head .v-icon{background:color-mix(in srgb,var(--v-card) 78%,transparent);color:var(--v-text)}
-    #venclave .v-head .v-icon:hover{background:var(--v-card)}
     #venclave .v-head .v-icon.v-off{color:var(--v-dim);opacity:.7}
     #venclave .v-facts{position:relative;margin:0;padding:10px 0;display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--v-line)}
     #venclave .v-facts div{min-width:0;padding:0 16px;border-left:1px solid var(--v-line)}
@@ -82,7 +85,6 @@
     #venclave .v-count{margin-left:auto;color:var(--v-dim);font-size:13px}
     #venclave .v-tools[hidden]{display:none}
     #venclave .v-icon{width:32px;height:32px;display:grid;place-items:center;border-radius:8px;color:var(--v-dim)}
-    #venclave .v-icon:hover:not(:disabled){background:var(--v-hover);color:var(--v-text)}
     #venclave .v-tools{display:flex;align-items:center;gap:12px;padding:0 16px 12px}
     #venclave .v-search{position:relative;flex:1;min-width:0}
     #venclave .v-search svg{position:absolute;left:11px;top:10px;color:var(--v-dim);pointer-events:none}
@@ -91,7 +93,6 @@
     #venclave .v-search input::placeholder{color:var(--v-dim)}
     #venclave .v-tabs{display:flex;gap:2px}
     #venclave .v-tabs button{height:32px;padding:0 12px;border-radius:8px;color:var(--v-dim)}
-    #venclave .v-tabs button:hover{color:var(--v-text)}
     #venclave .v-tabs button[aria-pressed="true"]{background:var(--v-hover);color:var(--v-text);font-weight:500}
     #venclave .v-updates{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin:-4px 16px 12px;min-height:28px;font-size:13px;color:var(--v-dim)}
     #venclave .v-updates[hidden]{display:none}
