@@ -58,6 +58,7 @@ function endpointOK(endpoint) {
   const root = new RegExp(`^repos/${project}$`, 'i');
   if (endpoint === 'user' || endpoint === 'user/repos?affiliation=owner&sort=pushed&per_page=6' || root.test(endpoint)) return true;
   if (/^search\/issues\?q=is%3Apr%20is%3Aopen%20author%3A[a-z0-9-]{1,39}&per_page=100&page=(?:[1-9]|10)$/.test(endpoint)) return true;
+  if (/^search\/issues\?q=is%3Apr%20is%3Aclosed%20author%3A[a-z0-9-]{1,39}%20updated%3A%3E%3D\d{4}-\d{2}-\d{2}&sort=updated&order=desc&per_page=100&page=(?:[1-9]|10)$/.test(endpoint)) return true;
   const q = endpoint.indexOf('?');
   const base = q < 0 ? endpoint : endpoint.slice(0, q), query = q < 0 ? '' : endpoint.slice(q + 1);
   if (!base.startsWith('repos/')) return false;
@@ -66,7 +67,7 @@ function endpointOK(endpoint) {
   const tail = base.slice(repo.length);
   if (tail === '/issues') return query === 'state=open&sort=created&per_page=100';
   if (tail === '/actions/runs') return /^per_page=10&branch=[a-z0-9_.!~*'%()-]+$/i.test(query);
-  if (tail === '/pulls') return /^state=open&per_page=100&page=(?:[1-9]|10)$/.test(query);
+  if (tail === '/pulls') return /^state=(?:open|closed&sort=updated&direction=desc)&per_page=100&page=(?:[1-9]|10)$/.test(query);
   if (/^\/pulls\/[1-9]\d*$/.test(tail)) return !query;
   if (/^\/pulls\/[1-9]\d*\/reviews$/.test(tail)) return /^per_page=100&page=(?:[1-9]|10)$/.test(query);
   if (/^\/pulls\/[1-9]\d*\/(commits|files)$/.test(tail) || /^\/commits\/[a-f0-9]{40}\/status$/i.test(tail)) return query === 'per_page=100';

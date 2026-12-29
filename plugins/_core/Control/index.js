@@ -31,7 +31,7 @@ module.exports = definePlugin({
         if (notices.ask(text, slot, done)) return;
       } catch {}
       done('no Claude window available for confirmation');
-    }), () => active === state);
+    }), () => active === state, ctx.userDir);
     const server = state.server = bridge(async (url, res) => {
       if (url.pathname !== '/run' || active !== state) { res.writeHead(503).end(); return; }
       const text = url.searchParams.get('input');

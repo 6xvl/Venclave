@@ -28,7 +28,7 @@ const fits = shape({
   inFlight: both(list(text), value => value.length > 0),
   stats: shape({ last: Number.isFinite, quiet: count, news: count, found: list(map), trouble: text }),
   finished: shape({ ...job, result: text }),
-  received: map, repos: map, pulls: map, login: value => value === null || text(value), compacted: count,
+  received: map, repos: map, pulls: map, pullSince: Number.isFinite, login: value => value === null || text(value), compacted: count,
 });
 // inFlight names queued items: without them there would be nothing to dismiss, and the bot could never go on.
 const sound = state => fits(state) && (state.inFlight || []).every(id => state.outbox?.some(item => item.id === id));

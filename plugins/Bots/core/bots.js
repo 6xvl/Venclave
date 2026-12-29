@@ -235,16 +235,16 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
     if (bot.mine || bot.job && bot.projects.length) {
       e.pending = (async () => {
         let result;
-        const { pulls: cursor } = store.load(id);
-        const prior = { pulls: cursor };
-        try { result = await pulls(bot.projects, bot.mine, prior, fetch); }
+        const { pulls: cursor, pullSince } = store.load(id);
+        const prior = { pulls: cursor, pullSince };
+        try { result = await pulls(bot.projects, bot.mine, prior, fetch, now()); }
         catch (err) { result = { errors: [{ code: err.code }], events: [], skipped: [], after: prior }; }
         if (cancelled()) return;
         const { after, events, skipped, errors } = result;
         const time = now(), found = [...events.map(({ dossier, ...row }) => row), ...skipped];
         const stats = { ...e.stats, last: time, trouble: fix(errors), news: e.stats.news + events.length,
-          found: [...found.map(row => ({ ...row, time })), ...e.stats.found].slice(0, 30) };
-        store.change(id, latest => ({ ...append(latest, events.map(row => ({ id: randomUUID(), dossier: row.dossier, url: row.url, ready: time + 120000 }))), pulls: after.pulls, stats }));
+          found: [...found, ...e.stats.found].slice(0, 30) };
+        store.change(id, latest => ({ ...append(latest, events.map(row => ({ id: randomUUID(), dossier: row.dossier, url: row.url, ready: time + 120000 }))), pulls: after.pulls, pullSince: after.pullSince, stats }));
         e.stats = stats;
         scheduleBatch(e);
         if (errors.length) await tell(bot, [], errors, signal);

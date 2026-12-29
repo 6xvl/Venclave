@@ -19,7 +19,7 @@ function identity(host, plugin) {
   return [entry, file, dev, ino, size, mtimeNs, ctimeNs];
 }
 
-function commands(host, confirm, live) {
+function commands(host, confirm, live, root) {
   let busy = false;
   const themes = () => actions.running(host, 'Themes').status().themes.filter(t => !t.error);
   const current = () => {
@@ -38,7 +38,7 @@ function commands(host, confirm, live) {
     if (busy) return 'Another Venclave change is pending. Try again when it finishes.';
     busy = true;
     try {
-      if (op === 'version' || op === 'update') return await updates(host, op, confirm, live);
+      if (op === 'version' || op === 'update') return await updates(host, op, confirm, live, root);
       if (op === 'themes') return themes().map(t => ({ id: t.id, name: line(t.name) }));
       if (op === 'theme') {
         const mode = lower(input.mode);

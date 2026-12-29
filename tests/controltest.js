@@ -197,7 +197,9 @@ async function main() {
     assert.deepEqual(read('data', 'Themes.settings.json'), { light, dark });
     assert.deepEqual(JSON.parse(await call('list')).themes, { light, dark });
   }
-  assert.match(await call('version'), /updater is not running/);
+  assert.deepEqual(JSON.parse(await call('version')), { installed: null, newestKnown: null, next: 'The updater is off.' });
+  fs.writeFileSync(at('config.json'), JSON.stringify({ version: '1.2.3' }));
+  assert.deepEqual(JSON.parse(await call('version')), { installed: '1.2.3', newestKnown: null, next: 'The updater is off.' });
   let update = { version: '1.0.0', latest: '1.1.0', offer: { version: '1.1.0', files: true } }, checks = 0, installs = 0;
   const entry = { started: true, module: {
     status: () => update,

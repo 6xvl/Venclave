@@ -253,7 +253,7 @@ async function test(dir) {
   api.stop();
 
   const watchDir = path.join(dir, 'watch');
-  const { classify } = require('../plugins/Bots/core/pulls');
+  const { classify, pulls } = require('../plugins/Bots/core/pulls');
   const { endpointOK } = require('../plugins/Bots/core/github');
   const { refresh } = require('../plugins/Bots/core/code');
   const item = (login, body, extra = {}) => ({ user: { login }, body, ...extra });
@@ -292,6 +292,87 @@ async function test(dir) {
     if (endpoint.includes('/commits?')) return [{ sha: newer, commit: { message: 'New commit' } }];
     return [];
   } };
+  {
+    const opened = new Date(tick + 1000).toISOString(), closed = new Date(tick + 2000).toISOString();
+    let row = { number: 1, title: 'Fix', head: { sha }, user: { login: 'test' }, state: 'open' };
+    let body = '', changedAt = opened, fail = false;
+    const get = async route => {
+      assert(endpointOK(route), route);
+      if (route === 'user') return { login: 'test' };
+      if (route.includes('/pulls?')) return route.includes(`state=${row.state}`) ? [row] : [];
+      if (route.endsWith('/pulls/1')) return row;
+      if (fail && route.includes('/files?')) throw Object.assign(Error(), { code: 'GH_FAIL' });
+      if (route.includes('/issues/1/comments')) return body ? [{ id: 1, updated_at: changedAt, ...item('review[bot]', body, { author_association: 'MEMBER' }) }] : [];
+      return [];
+    };
+    const look = (before, time = tick + 3000) => pulls(['x/demo'], false, before, get, time);
+    const first = await look({}, tick);
+    body = '@test please look';
+    const needsYou = await look({});
+    const fresh = await look(first.after);
+    body += ' again';
+    fail = true;
+    const failed = await look(fresh.after);
+    fail = false;
+    const edit = await look(JSON.parse(JSON.stringify(failed.after)));
+    changedAt = closed;
+    const unchanged = await look(edit.after);
+    row = { ...row, state: 'closed', merged: true, created_at: opened, updated_at: closed, merged_at: closed, merged_by: { login: 'test' } };
+    const missed = await look({ pulls: {}, pullSince: tick });
+    const again = await look(JSON.parse(JSON.stringify(missed.after)));
+    const crowded = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`x/demo#${i + 2}`, { closed: true, closedAt: tick + i }]));
+    const pruned = await look({ pulls: crowded, pullSince: tick });
+    const ahead = await look({ pulls: {}, pullSince: tick }, tick + 60000);
+    const skewed = await look({ pulls: {}, pullSince: ahead.after.pullSince });
+    const isolated = await pulls(['x/demo'], false, { pulls: { 'x/demo#2': { own: true } }, pullSince: tick }, async route => {
+      if (route.endsWith('/pulls/2')) throw Object.assign(Error(), { code: 'GH_404' });
+      return get(route);
+    }, tick + 3000);
+    const unread = await pulls(['x/demo'], false, { pulls: {}, pullSince: tick }, async route => {
+      if (route.includes('/pulls?state=closed')) return [row, { ...row, number: 2 }];
+      if (route.endsWith('/pulls/2')) throw Object.assign(Error(), { code: 'GH_404' });
+      return get(route);
+    }, tick + 3000);
+    const savedRow = row;
+    const earlier = new Date(tick - 60000).toISOString();
+    row = { ...row, merged: false, merged_at: null, created_at: earlier, closed_at: earlier, updated_at: earlier };
+    const blank = await look({}, tick);
+    const second = await look(blank.after), third = await look(second.after, tick + 6000);
+    row = { ...row, closed_at: closed, updated_at: closed };
+    const closedOnce = await look(blank.after);
+    const later = new Date(tick + 4000).toISOString();
+    row = { ...row, closed_at: later, updated_at: later };
+    const reclosed = await look(closedOnce.after, tick + 5000);
+    row = { ...savedRow, state: 'open' };
+    body = '@test ' + 'x'.repeat(1000);
+    const long = await look(first.after);
+    body += ' new text';
+    const longEdit = await look(long.after);
+    row = savedRow;
+    const checks = [
+      () => assert.deepEqual([second.skipped.length, third.skipped.length], [0, 0], 'closed before the first look'),
+      () => assert.deepEqual(reclosed.skipped.map(x => x.reason), ['PR closed']),
+      () => assert.match(longEdit.events[0]?.reason ?? '', /edited/),
+      () => assert.equal(Object.values(pruned.after.pulls).filter(x => x.closed).length, 202),
+      () => assert.deepEqual([isolated.errors[0]?.code, isolated.skipped.length, isolated.after.pullSince], ['GH_404', 2, tick]),
+      () => assert.equal(needsYou.events.length, 1),
+      () => assert.deepEqual(skewed.skipped.map(x => x.reason), ['PR opened', 'PR merged']),
+      () => {
+        assert.equal(fresh.events[0].time, Date.parse(opened));
+        assert.match(fresh.events[0].dossier, new RegExp(opened));
+      },
+      () => assert.match(edit.events[0].reason, /edited/),
+      () => assert.deepEqual([missed.events.length, missed.skipped.map(x => x.reason)], [0, ['PR opened', 'PR merged']]),
+    ];
+    const failures = [];
+    for (const check of checks) try { check(); } catch (error) { failures.push(error); }
+    assert.deepEqual(failures.map(error => error.message), []);
+    assert.deepEqual([unread.errors[0]?.code, unread.skipped.length, unread.after.pullSince], ['GH_404', 2, tick]);
+    assert.deepEqual(failed.after.pulls, fresh.after.pulls);
+    assert.equal(failed.events.length + failed.skipped.length + unchanged.events.length + unchanged.skipped.length, 0);
+    assert.equal(again.events.length + again.skipped.length, 0);
+    assert.equal((await look({})).skipped.length, 0);
+  }
   let watcher = bots(watchOptions);
   const watcherId = watcher.add({ name: 'Scout', mine: true, job: 'Read PRs' }).id;
   await watcher.look(watcherId);
