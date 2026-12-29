@@ -30,7 +30,8 @@ async function main() {
   const childProcess = { spawn(file, args, { env }) { return { args, env }; } };
   const native = { startProcess(start) { return start; } };
   const port = { postMessage(message) { return message; } };
-  const detach = engines({ childProcess, native, ports: [port] }, model => model === 'deepseek-flash', () => ({}), 'agents');
+  const agents = require('path').join(__dirname, '../plugins/SmartRouter/engine');   // any folder Claude would take
+  const detach = engines({ childProcess, native, ports: [port] }, model => model === 'deepseek-flash', () => ({}), agents);
   const start = model => childProcess.spawn('claude-code/test/claude.exe', ['--output-format', 'stream-json', '--model', model, '--session-id', own], { env: {} });
   const launch = start('deepseek-flash');
   const ask = (route, session = own, token = launch.env.VENCLAVE_RECALL_TOKEN) => fetch(
@@ -94,7 +95,7 @@ async function main() {
       const commandLine = '"claude-code\\test\\claude.exe" --output-format stream-json --model deepseek-flash';
       const result = native.startProcess({ program: 'claude-code/test/claude.exe', commandLine, environment: [] });
       const args = [...result.commandLine.slice(commandLine.length).matchAll(/"([^"]*)"|(\S+)/g)].map(m => m[1] ?? m[2]);
-      assert.deepEqual(args, ['--plugin-dir', 'agents', '--plugin-dir', nativeFolder]);
+      assert.deepEqual(args, ['--plugin-dir', agents, '--plugin-dir', nativeFolder]);
       for (const [name, value] of Object.entries(bridge.env(own))) assert(result.environment.includes(`${name}=${value}`));
     } finally { offNative(); }
     console.log('recalltooltest passed');

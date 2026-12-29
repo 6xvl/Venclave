@@ -89,7 +89,7 @@ async function pulls(repos, mine, before, get) {
         const repeated = bot && state.bots.includes(fingerprint);
         if (bot && !repeated) state.bots = [...state.bots.slice(-49), fingerprint];
         const [wake, reason] = classify(row, { login, own, reviewers: people, repeated });
-        if (wake) causes.push(`${type} ${text(row.id, 24)} — ${text(loginOf(row), 50)} / ${text(row.author_association || 'unknown', 30)}: ${text(row.body, 700)}`);
+        if (wake) causes.push(`${type} ${text(row.id, 24)} - ${text(loginOf(row), 50)} / ${text(row.author_association || 'unknown', 30)}: ${text(row.body, 700)}`);
         item(reason, `#${number} ${loginOf(row)}: ${text(row.body, 120)}`, wake);
       }
       state.checks = {};

@@ -31,7 +31,7 @@ function tell(command) { if (waiting) { waiting(command); waiting = null; } else
 function askClaude({ id, url, brief }) {
   const bot = status.bots.find(b => b.id === id);
   const f = bot?.found.find(x => x.url === url);
-  const body = brief && /(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?work brief\b/i.test(bot?.result || '') ? bot.result : f ? `${f.kind} in ${f.repo}: "${f.title}" ${f.url} ` : '';
+  const body = brief && VenclaveBots.briefed(bot?.result) ? bot.result : f ? `${f.kind} in ${f.repo}: "${f.title}" ${f.url} ` : '';
   if (!body) return;
   close(); host()?.close();
   const box = document.querySelector('.ProseMirror[contenteditable=true]'); if (!box) { kit.error = 'Open a chat first.'; draw(); return; }

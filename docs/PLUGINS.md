@@ -22,7 +22,7 @@ A plugin is a folder with one `index` file. The ending picks the language:
 | `index.wasm` | WebAssembly from any compiler | separate local process |
 | `index.exe` | any program: Rust, Go, C#, C++ | separate local process |
 
-There is an example of each in `examples/`. Copy one into the checkout�s `plugins/` to try it. Folders starting with `_` are not loaded.
+There is an example of each in `examples/`. Copy one into the checkout's `plugins/` to try it. Folders starting with `_` are not loaded.
 
 In developer mode, saving a file reloads the plugin after about a second. A plugin with its own process can crash or hang without holding
 up Claude; it is stopped and the reason appears on its card. Plugins are trusted local code: JavaScript, TypeScript,

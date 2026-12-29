@@ -297,26 +297,27 @@ async function app() {
     router.close(); const squatter = http.createServer(); await new Promise(r => squatter.listen(kept.port, '127.0.0.1', r));
     router = await open(providers, () => 'the-key', kept, t => logs.push(t));
     assert.notEqual(kept.port, squatter.address().port); squatter.close();
+    const spaced = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'ven-')), 'My Data'), G = path.join(spaced, 'G'); fs.mkdirSync(path.join(G, '.claude-plugin'), { recursive: true }); fs.writeFileSync(path.join(G, '.claude-plugin/plugin.json'), '{}');
     // Turned off below another plugin's hook, ours does nothing any more.
-    const under = { spawn: (f, args) => args }, off = engines({ childProcess: under }, () => null, null, 'G'), ours = under.spawn; under.spawn = (...a) => ours(...a);
+    const under = { spawn: (f, args) => args }, off = engines({ childProcess: under }, () => null, null, G), ours = under.spawn; under.spawn = (...a) => ours(...a);
     const asked = ['C:\\claude-code\\x\\claude.exe', ['stream-json'], {}];
     assert.equal(under.spawn(...asked).length, 3); off(); assert.equal(under.spawn(...asked).length, 1);
     // Started through the app's helper, by a message: the same, once, and other messages are left alone.
     class Port { postMessage(...all) { this.got = all; } }
-    const port = new Port(), offPort = engines({ childProcess: { spawn() {} }, ports: [Port.prototype] }, m => m === 'gpt-6-sol' ? 'codex' : null, () => ({ ANTHROPIC_BASE_URL: 'router' }), 'G');
+    const port = new Port(), offPort = engines({ childProcess: { spawn() {} }, ports: [Port.prototype] }, m => m === 'gpt-6-sol' ? 'codex' : null, () => ({ ANTHROPIC_BASE_URL: 'router' }), G);
     const start = model => ({ type: 'spawn', id: 7, command: 'C:\\claude-code\\x\\claude.exe', args: ['--output-format', 'stream-json', '--model=' + model], cwd: 'D', env: { ANTHROPIC_API_KEY: 'mine', PATH: 'p' } });
     port.postMessage(start('gpt-6-sol'), ['t']);
-    assert.deepEqual(port.got[0].args.slice(-2), ['--plugin-dir', 'G']); assert.equal(port.got[0].env.ANTHROPIC_BASE_URL, 'router'); assert(!('ANTHROPIC_API_KEY' in port.got[0].env)); assert.equal(port.got[0].id, 7); assert.deepEqual(port.got[1], ['t']);
-    port.postMessage(port.got[0]); assert.equal(port.got[0].args.filter(x => x === 'G').length, 1);
-    port.postMessage(start('claude-opus-5-6')); assert.equal(port.got[0].env.ANTHROPIC_API_KEY, 'mine'); assert.deepEqual(port.got[0].args.slice(-2), ['--plugin-dir', 'G']);
+    assert.deepEqual(port.got[0].args.slice(-2), ['--plugin-dir', G]); assert.equal(port.got[0].env.ANTHROPIC_BASE_URL, 'router'); assert(!('ANTHROPIC_API_KEY' in port.got[0].env)); assert.equal(port.got[0].id, 7); assert.deepEqual(port.got[1], ['t']);
+    port.postMessage(port.got[0]); assert.equal(port.got[0].args.filter(x => x === G).length, 1);
+    port.postMessage(start('claude-opus-5-6')); assert.equal(port.got[0].env.ANTHROPIC_API_KEY, 'mine'); assert.deepEqual(port.got[0].args.slice(-2), ['--plugin-dir', G]);
     for (const other of [{ type: 'ping', seq: 1 }, 'text', undefined, { type: 'spawn', command: 'git.exe', args: [], env: {} }]) { port.postMessage(other); assert.equal(port.got[0], other); }
     offPort(); const plainStart = start('gpt-6-sol'); port.postMessage(plainStart); assert.equal(port.got[0], plainStart);
     // Started by the app's own code for Windows: one line and a list.
-    const native = { startProcess(...all) { this.got = all; return 'started'; } }, offNative = engines({ childProcess: { spawn() {} }, native }, m => m === 'gpt-6-sol' ? 'codex' : null, () => ({ ANTHROPIC_BASE_URL: 'router' }), 'C:\\My Data\\G');
+    const native = { startProcess(...all) { this.got = all; return 'started'; } }, offNative = engines({ childProcess: { spawn() {} }, native }, m => m === 'gpt-6-sol' ? 'codex' : null, () => ({ ANTHROPIC_BASE_URL: 'router' }), G);
     const line = model => `"C:\\Program Files\\claude-code\\2 1\\claude.exe" --output-format stream-json --append-system-prompt "say \\"--model=fake\\" C:\\\\" --model=${model}`, program = 'C:\\Program Files\\claude-code\\2 1\\claude.exe';
     const winStart = model => ({ program, commandLine: line(model), folder: 'D', environment: ['=C:=C:\\x', 'ANTHROPIC_API_KEY=mine', 'PATH=a=b', 'zed=1'], detached: true }), back = () => {};
     assert.equal(native.startProcess(winStart('gpt-6-sol'), back), 'started');
-    assert.equal(native.got[0].commandLine, line('gpt-6-sol') + ' --plugin-dir "C:\\My Data\\G"'); assert.equal(native.got[1], back); assert.equal(native.got[0].detached, true);
+    assert.equal(native.got[0].commandLine, line('gpt-6-sol') + ` --plugin-dir "${G}"`); assert.equal(native.got[1], back); assert.equal(native.got[0].detached, true);
     assert.deepEqual(native.got[0].environment, ['=C:=C:\\x', 'ANTHROPIC_BASE_URL=router', 'CLAUDE_CODE_ENTRYPOINT=claude-desktop-3p', 'ENABLE_TOOL_SEARCH=true', 'PATH=a=b', 'VENCLAVE_ENGINE=' + program, 'zed=1']);
     native.startProcess(winStart('claude-opus-5-6'), back); assert(native.got[0].environment.includes('ANTHROPIC_API_KEY=mine') && native.got[0].commandLine.endsWith('G"'));
     const git = { program: 'C:\\git.exe', commandLine: 'git status', environment: [] }; native.startProcess(git, back); assert.equal(native.got[0], git);

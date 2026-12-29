@@ -13,13 +13,13 @@ function details(bot) {
 
 async function tool(api, onShow, input, timers = globalThis, approve) {
   if (!api) return off;
-  const { do: action, bot, name, projects, minutes, every, job, model, effort, who, code, mine, perDay, followUp, folders } = input || {};
+  const { do: action, bot, name, projects, minutes, every, job, model, effort, who, code, mine, perDay, answers, followUp, folders } = input || {};
   if (!actions.includes(action)) return 'Use list, on, off, look, run, add, change or show; remove bots on the Bots page.';
   try {
     if (action === 'show' && bot === undefined) { return await onShow() ? 'The Bots page is open.' : 'Open the Venclave panel from the sidebar and choose Bots.'; }
     const all = api.list();
     if (action === 'list' && bot === undefined) return all.map(summary).join('\n') || 'No bots yet.';
-    const fields = Object.fromEntries(Object.entries({ name, projects, minutes, every, job, model, effort, who, code, mine, perDay }).filter(([, value]) => value !== undefined));
+    const fields = Object.fromEntries(Object.entries({ name, projects, minutes, every, job, model, effort, who, code, mine, perDay, answers }).filter(([, value]) => value !== undefined));
     if (action === 'add') {
       if (!(perDay > 6)) return `Added ${summary(api.add(fields))}`;
       if (!approve) return 'Person approval is unavailable.';

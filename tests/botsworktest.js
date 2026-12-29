@@ -47,13 +47,15 @@ async function test(dir) {
   assert.deepEqual(await run('Clock tick'), { result: 'Ready for review.' });
   assert(last.includes('You are a researcher.'));
   assert.deepEqual(settings, { model: 'test-model', effort: 'low' });
+  assert.match(last, /only glances at it/); assert.match(last, /## Details/);
   const index = path.join(bot.memory, 'index.md');
   assert(fs.existsSync(index));
   fs.writeFileSync(index, 'Look for drafts. [Drafts](drafts.md)\n' + 'x'.repeat(4000) + 'OVER_LIMIT');
   fs.writeFileSync(path.join(bot.memory, 'drafts.md'), 'TOPIC_BODY');
   fs.writeFileSync(persona, 'You research designs.');
-  assert.deepEqual(await run('New GitHub issue', { model: 'one-off', effort: 'high' }), { result: 'Ready for review.' });
+  assert.deepEqual(await run('New GitHub issue', { model: 'one-off', effort: 'high', bot: { ...bot, answers: 'detailed' } }), { result: 'Ready for review.' });
   assert.deepEqual(settings, { model: 'one-off', effort: 'high' });
+  assert.match(last, /a bit more than the bare result/);
   for (const text of [bot.job, 'Look for drafts.', 'New GitHub issue', 'You research designs.']) assert(last.includes(text));
   assert(!last.includes('OVER_LIMIT') && !last.includes('TOPIC_BODY'));
   assert.equal(starts, 2);
@@ -67,17 +69,18 @@ async function test(dir) {
   const config = path.join(saved.cwd, '.claude', 'settings.json');
   const expected = fs.readFileSync(config, 'utf8');
   const unchecked = sends;
-  fs.unlinkSync(config);
-  assert.match((await run('Missing settings', { followUp: true })).trouble, /missing or changed/);
-  fs.writeFileSync(config, '{}');
-  assert.match((await run('Changed settings', { followUp: true })).trouble, /missing or changed/);
-  fs.writeFileSync(config, expected);
+  // A newer job left its own rules there: before a follow-up those of its job are back.
+  for (const text of [undefined, '{}']) {
+    if (text) fs.writeFileSync(config, text); else fs.unlinkSync(config);
+    assert.deepEqual(await run('Other settings', { followUp: true }), { result: 'Ready for review.' });
+    assert.equal(fs.readFileSync(config, 'utf8'), expected);
+  }
   const chat = sessions.get(saved.id);
   const cwd = chat.cwd;
   chat.cwd = dir;
   assert.match((await run('Moved chat', { followUp: true })).trouble, /own folder/);
   chat.cwd = cwd;
-  assert.equal(sends, unchecked);
+  assert.equal(sends, unchecked + 2);
   const isIdle = app.canRestartForModelNow;
   app.canRestartForModelNow = current => {
     fs.writeFileSync(config, '{}');
@@ -85,7 +88,7 @@ async function test(dir) {
   };
   assert.match((await run('Swapped settings', { followUp: true })).trouble, /missing or changed.*Nothing was sent/);
   app.canRestartForModelNow = isIdle;
-  assert.equal(sends, unchecked);
+  assert.equal(sends, unchecked + 2);
   fs.writeFileSync(config, expected);
   const script = path.join(saved.cwd, '.claude', 'bot-read.cjs');
   const source = fs.readFileSync(script, 'utf8');
@@ -116,6 +119,17 @@ async function test(dir) {
   assert.match((await run('Follow up', { followUp: true })).trouble, /chat is gone/);
   assert.equal(starts, 3);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'scout.chat.json'))), saved);
+  // The chat of the last job still has the file open: Windows says no for a moment, and the job starts all the same.
+  const rename = fs.renameSync; let held = 3;
+  fs.renameSync = (from, to) => { if (/settings\.json$/.test(to) && held-- > 0) throw Object.assign(Error('open'), { code: 'EPERM' }); return rename(from, to); };
+  const kept = fs.readFileSync(path.join(dir, 'scout.chat.json'), 'utf8');
+  try { assert.deepEqual(await run('Held for a moment'), { result: 'Ready for review.' }); assert(held < 0); } finally { fs.renameSync = rename; }
+  // Stopped while it waits for the file: no chat is opened.
+  const over = new AbortController(), opened = starts;
+  fs.renameSync = (from, to) => { if (!/settings\.json$/.test(to)) return rename(from, to); setImmediate(() => over.abort()); throw Object.assign(Error('open'), { code: 'EPERM' }); };
+  try { assert.deepEqual(await run('Stopped', { signal: over.signal }), {}); assert.equal(starts, opened); } finally { fs.renameSync = rename; }
+  await run('After that');
+  assert(!fs.existsSync(path.join(saved.cwd, 'next.tmp'))); fs.writeFileSync(path.join(dir, 'scout.chat.json'), kept);
   let done;
   release = new Promise(resolve => { done = resolve; });
   const pending = run('First request');
@@ -305,7 +319,7 @@ async function test(dir) {
   await batch();
   assert.equal(sends, sendCount + 1);
   const watchJob = JSON.parse(fs.readFileSync(path.join(watchDir, `${watcherId}.chat.json`), 'utf8'));
-  const dossier = fs.readFileSync(path.join(watchJob.cwd, 'github.md'), 'utf8');
+  const dossier = fs.readFileSync(path.join(watchJob.job, 'github.md'), 'utf8');
   for (const reason of ['Merge conflict', 'PR merged', 'newest commit', 'You were mentioned', 'Unique review on page two']) assert(dossier.includes(reason));
   assert(!dossier.includes(token));
   assert(!dossier.includes('x'.repeat(40001)));
@@ -344,7 +358,7 @@ async function test(dir) {
   await clock.batch();
   const received = JSON.parse(fs.readFileSync(path.join(watchDir, `${receiver}.chat.json`), 'utf8'));
   assert.equal(received.outside, true);
-  const handFile = fs.readFileSync(path.join(received.cwd, 'handover.md'), 'utf8');
+  const handFile = fs.readFileSync(path.join(received.job, 'handover.md'), 'utf8');
   assert.match(handFile, /From: Scout[\s\S]+To: Receiver[\s\S]+First job: [a-f0-9-]+[\s\S]+Step: 1[\s\S]+Proof: The work brief/);
   assert.match(watcher.handover(receiver, watcherId, hand), /already had/);
   const { windowAt } = require('../plugins/Bots/core/budget');
@@ -382,7 +396,7 @@ async function test(dir) {
   const rules = JSON.parse(expected);
   assert.equal(rules.permissions.defaultMode, 'dontAsk');
   const rulePath = folder => folder.replace(/\\/g, '/').replace(/^([A-Z]):\//i, (_, drive) => `${drive.toLowerCase()}/`).replace(/^\//, '');
-  assert.deepEqual(rules.permissions.allow, [saved.cwd, bot.memory].map(folder => `Read(//${rulePath(folder)}/**)`));
+  assert.deepEqual(rules.permissions.allow, [saved.job, bot.memory].map(folder => `Read(//${rulePath(folder)}/**)`));
   assert(rules.permissions.deny.includes('Agent') && rules.permissions.deny.includes('mcp__*'));
   const command = rules.hooks.PreToolUse[0].hooks[0].command;
   const args = [path.join(saved.cwd, '.claude', 'bot-read.cjs'), command.split(' ').at(-1)];
@@ -392,12 +406,17 @@ async function test(dir) {
   assert.equal(check('Read', index).status, 0);
   assert.equal(check('Bash', index).status, 2);
   for (const name of ['.env.local', 'login.json', 'api-key.md']) {
-    const file = path.join(saved.cwd, name);
+    const file = path.join(saved.job, name);
     fs.writeFileSync(file, 'test');
     assert.equal(check('Read', file).status, 2);
   }
-  assert.equal(check('Read', path.join(saved.cwd, 'Private', 'notes.md')).status, 2);
+  assert.equal(check('Read', path.join(saved.job, 'Private', 'notes.md')).status, 2);
   assert.equal(check('Read', persona).status, 2);
+  const notes = path.join(saved.job, 'github.md'), others = path.join(saved.cwd, 'job-other');
+  fs.writeFileSync(notes, 'Mine'); fs.mkdirSync(others); fs.writeFileSync(path.join(others, 'github.md'), 'Theirs');
+  assert.equal(check('Read', notes).status, 0);
+  assert.equal(check('Read', path.join(others, 'github.md')).status, 2, 'another job of the same bot');
+  assert.equal(check('Read', config).status, 2);
   const permitted = path.join(dir, 'approved');
   fs.mkdirSync(permitted);
   const document = path.join(permitted, 'notes.md');
@@ -411,6 +430,10 @@ async function test(dir) {
     hook_event_name: 'PreToolUse', cwd: newJob.cwd, tool_name: 'Read', tool_input: { file_path: document },
   }) });
   assert.equal(approvedHook.status, 0);
+  const count = sends;
+  for (const folder of [saved.cwd, saved.job, dir]) assert((await run('Too much', { folders: [folder] })).trouble, folder);
+  assert.equal(sends, count, 'the bot\'s own folders are no extra ones');
+  assert.equal(newJob.cwd, saved.cwd, 'one folder to trust for every job'); assert.notEqual(newJob.job, saved.job);
 }
 
 const dir = fs.mkdtempSync(path.join(process.argv[2] || require('node:os').tmpdir(), 'bots-work-'));

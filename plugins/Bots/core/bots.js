@@ -24,7 +24,7 @@ function fix(errors) {
   return errors.length ? 'GitHub did not answer. Are you online?' : '';
 }
 
-function fields({ name, projects, minutes = 10, every, job, model, effort, who, code, mine, perDay }) {
+function fields({ name, projects, minutes = 10, every, job, model, effort, who, code, mine, perDay, answers }) {
   if (typeof name !== 'string' || !name.trim() || [...name.trim()].length > 24 || /[\p{Cc}\p{Cf}]/u.test(name)) {
     throw Error('Use a bot name of 1 to 24 characters without control characters.');
   }
@@ -41,11 +41,12 @@ function fields({ name, projects, minutes = 10, every, job, model, effort, who, 
   if (code !== undefined && (!Array.isArray(code) || code.length > 10 || code.some(p => typeof p !== 'string'))) throw Error('Supply up to ten code projects.');
   if (mine !== undefined && typeof mine !== 'boolean') throw Error('Use true or false for mine.');
   if (perDay !== undefined && (!Number.isInteger(perDay) || perDay < 0 || perDay > MOST)) throw Error(`Use a daily limit from 0 to ${MOST}.`);
-  return { ...(mine !== undefined && { mine }), ...(code !== undefined && { code: repositories(code) }), ...(perDay !== undefined && { perDay }), name: name.trim(), projects: repositories(projects), minutes, ...(every !== undefined && { every }), ...(job !== undefined && { job: job.trim() }), ...(model !== undefined && { model }), ...(effort !== undefined && { effort }), ...(who !== undefined && { who }) };
+  if (answers !== undefined && !['short', 'detailed'].includes(answers)) throw Error('Use short or detailed for answers.');
+  return { ...(answers !== undefined && { answers }), ...(mine !== undefined && { mine }), ...(code !== undefined && { code: repositories(code) }), ...(perDay !== undefined && { perDay }), name: name.trim(), projects: repositories(projects), minutes, ...(every !== undefined && { every }), ...(job !== undefined && { job: job.trim() }), ...(model !== undefined && { model }), ...(effort !== undefined && { effort }), ...(who !== undefined && { who }) };
 }
 
 // `soon` ms after the start, after `add` and after a change of projects comes a first look, so that nothing new is missed.
-function bots({ dir, get, refresh, app = () => null, tell = () => {}, timers = globalThis, now = Date.now, soon }) {
+function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, timers = globalThis, now = Date.now, soon }) {
   const file = path.join(dir, 'bots.json');
   const entries = new Map();
   let revision = 0, stopped = false;
@@ -105,7 +106,7 @@ function bots({ dir, get, refresh, app = () => null, tell = () => {}, timers = g
       const answer = await work({ charge() {
         allowance(e, true, options.outbox);
         charged = true;
-      }, app: app(), signal: ctl.signal, bot: { ...e.bot, memory: memoryFile(e.bot.id) }, why, ...options, folders });
+      }, app: app(), trust, signal: ctl.signal, bot: { ...e.bot, memory: memoryFile(e.bot.id) }, why, ...options, folders });
       if (ctl.signal.aborted) return;
       if (answer.busy) e.workTrouble = 'The chat is already busy.';
       else {

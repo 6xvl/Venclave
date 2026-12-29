@@ -2,6 +2,7 @@
 //   chats     the person picks another model: the same chat goes on, with an engine started for that provider. A chat starts a
 //             helper chat: any provider's model may do it, not only a cheaper Claude
 //   engines   the engine starts: with another provider it talks to the router instead of Claude
+const fs = require('fs'), path = require('path');
 const { recall } = require('./recall');
 const { manager, give } = require('./chats');
 
@@ -61,6 +62,7 @@ const linesOf = env => Object.entries(env).filter(([, v]) => v !== undefined).ma
 //   childProcess.spawn      what is left
 // Without a `guide` only the chats with other providers are touched. A guide goes to open chats too, unless `more` supplies new-engine-only environment.
 function engines({ childProcess, ports = [], native, app }, providerOf, envOf, guide, more) {
+  if (guide && !fs.existsSync(path.join(guide, '.claude-plugin', 'plugin.json'))) throw new Error(`${guide} has no .claude-plugin/plugin.json, so Claude would skip it`);
   const ours = (file, args, env) => {
     if (!/claude-code[\\/].*claude(\.exe)?$/i.test(String(file)) || !Array.isArray(args) || !args.includes('stream-json') || args.includes(guide)) return null;
     const model = modelOf(args), provider = providerOf(model);
