@@ -34,8 +34,10 @@ for (const name of names) Object.defineProperty(env, name, { enumerable: true, g
   assert.deepEqual(await a.status(id), { state: 'ready', detail: 'sample@example.test' });
   await Promise.all([id, other].map(async who => {
     assert.throws(() => run(who), /desktop login/);
-    const it = accounts(home, store, command, undefined, () => new Map()).start(who,
-      [...args(who), '--input-format=stream-json', '--session-id', 's'], env);
+    const one = accounts(home, store, command), app = { sessionQuerySpawner: { spawnSessionQuery: make => make() } };
+    one.watch(app);
+    const it = app.sessionQuerySpawner.spawnSessionQuery(() => one.start(who,
+      [...args(who), '--input-format=stream-json', '--session-id', 's'], env), null, { model: who + ':sonnet', sessionId: 's' });
     assert.equal(it.args[2], 'sonnet'); assert.equal(it.env.CLAUDE_CONFIG_DIR, store.read(who).folder);
     const result = await require('util').promisify(require('child_process').execFile)(process.execPath, [fake], { env: it.env });
     assert(!JSON.parse(result.stdout).names.some(k => names.includes(k)));
@@ -43,8 +45,8 @@ for (const name of names) Object.defineProperty(env, name, { enumerable: true, g
   assert.throws(() => cp.spawn(program, [...args(id), '--input-format', 'stream-json'], { env }), /desktop login/i);
   undo();
   let checks = 0;
-  const sessions = new Map([['chat', { model:id + ':opus', cliSessionId:'s', query:{ async accountInfo() { checks++; return {email:'sample@example.test'}; } } }]]);
-  const desktop = accounts(home, store, command, undefined, () => sessions, assert.fail);
+  const known1 = { async accountInfo() { checks++; return {email:'sample@example.test'}; } };
+  const desktop = accounts(home, store, command, undefined, assert.fail), app = { sessionQuerySpawner: { spawnSessionQuery: make => make() } }, unwatched = desktop.watch(app);
   const child = {spawn(file, args, opts) {
     assert(args.includes('opus'));
     return require('child_process').spawn(process.execPath, ['-e', 'process.stdin.pipe(process.stdout)'], opts);
@@ -53,13 +55,64 @@ for (const name of names) Object.defineProperty(env, name, { enumerable: true, g
   const off = engines({childProcess:child,ports:[port]}, known.of, assert.fail, null, null, desktop.start);
   const launch = ['--model',id + ':opus','--input-format','stream-json','--resume','s','--settings','{}'];
   assert.throws(() => port.postMessage({type:'spawn',command:program,args:launch,env}), /desktop login/);
-  const proc = child.spawn(program,launch,{env});
+  assert.throws(() => child.spawn(program,launch,{env}), /desktop login/, 'an engine the app did not start for a chat does not start');
+  let proc;
+  app.sessionQuerySpawner.spawnSessionQuery(() => { proc = child.spawn(program,launch,{env}); return known1; }, null, { model: id + ':opus', resume: 's' });
   let text = '';
   proc.stdout.on('data', b => text += b);
   proc.stdin.write('{"type":"update_environment_variables","variables":{"CLAUDE_CODE_OAUTH_TOKEN":"fake"}}\n{"type":"user"}\n');
   await new Promise(resolve => setTimeout(resolve,500));
   proc.stdin.end(); await require('events').once(proc,'close');
-  assert.equal(checks,2); assert.equal(text,'{"type":"user"}\n'); off();
+  assert.equal(checks,2); assert.equal(text,'{"type":"user"}\n'); off(); unwatched();
+  // A new chat: until its first message is answered the app lists it without its connection.
+  const told = [];
+  const first = accounts(home, store, command, undefined, text => told.push(text));
+  let emails = 0;
+  const spawner = { spawnSessionQuery(make, input, options) { return make({ prompt: input, options }); } };
+  const unwatch = first.watch({ sessionQuerySpawner: spawner });
+  const offFresh = engines({ childProcess: child, ports: [port] }, known.of, assert.fail, null, null, first.start);
+  let fresher, answer = '';
+  const connection = { async accountInfo() { emails++; return { email: 'sample@example.test' }; } };
+  const made = spawner.spawnSessionQuery(({ options }) => {
+    fresher = child.spawn(program, ['--model', options.model, '--input-format', 'stream-json', '--session-id', options.sessionId, '--settings', '{}'], { env });
+    return connection;
+  }, null, { model: id + ':opus', sessionId: 'new' });
+  assert.equal(made, connection);
+  fresher.stdout.on('data', b => answer += b);
+  fresher.stdin.write('{"type":"user"}\n');
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.equal(answer, '{"type":"user"}\n', 'the first message of a new chat gets through once its account is known');
+  assert.equal(emails, 1); assert.deepEqual(told, []);
+  fresher.stdin.end(); await require('events').once(fresher, 'close');
+  // Two starts with the same chat number: each is judged by its own connection, whichever answers first.
+  const start = (options, accountInfo) => {
+    let proc;
+    spawner.spawnSessionQuery(() => {
+      proc = child.spawn(program, ['--model', id + ':opus', '--input-format', 'stream-json', ...options.flags, '--settings', '{}'], { env });
+      return { accountInfo };
+    }, null, { model: id + ':opus', ...options.ids });
+    proc.got = ''; proc.stdout.on('data', b => proc.got += b); proc.stdin.on('error', () => {}); proc.closed = require('events').once(proc, 'close');
+    proc.stdin.write('{"type":"user"}\n');
+    return proc;
+  };
+  const right = async () => ({ email: 'sample@example.test' }), never = async () => { throw Error('no answer'); };
+  for (const second of [{ ids: { sessionId: 'fork', resume: 'twin' }, flags: ['--session-id', 'fork', '--resume', 'twin'] }, { ids: { sessionId: 'twin' }, flags: ['--session-id', 'twin'] }]) {
+    const one = start({ ids: { sessionId: 'twin' }, flags: ['--session-id', 'twin'] }, never), two = start(second, right);
+    await one.closed; await new Promise(resolve => setTimeout(resolve, 300));
+    assert.equal(one.got, '', 'a start whose own account is unknown sends nothing');
+    assert.equal(two.got, '{"type":"user"}\n'); two.stdin.end(); await two.closed;
+  }
+  // A call that takes an engine started ahead of time starts none itself. Neither a later start nor one of another chat may use its connection.
+  for (const [later, session] of [[true, 'other'], [true, 'spare'], [false, 'other']]) {
+    const refused = new Promise(resolve => spawner.spawnSessionQuery(() => {
+      const go = () => { try { child.spawn(program, ['--model', id + ':opus', '--input-format', 'stream-json', '--session-id', session, '--settings', '{}'], { env }); resolve(''); } catch (e) { resolve(e.message); } };
+      if (later) setImmediate(go); else go();
+      return { accountInfo: right };
+    }, null, { model: id + ':opus', sessionId: 'spare' }));
+    assert.match(await refused, /Cannot check the desktop login/, 'an engine nobody vouched for does not start');
+  }
+  assert.equal(told.length, 2);
+  offFresh(); unwatch();
   const again = accounts(home, store, command);
   assert.throws(() => desktop.start(id, launch.map(x => x === 'stream-json' ? 'text' : x), env), /desktop login/);
   const guard = engines({childProcess:child}, known.of, assert.fail, null);

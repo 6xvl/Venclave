@@ -26,7 +26,7 @@ const html = '<!doctype html><meta charset=utf8><style id=mode></style><body sty
 class Port { postMessage() {} close() {} }
 const session = (id, model) => [id, { sessionId: id, model, backend: { kind: 'local' }, lastActivityAt: Date.now() }];
 const sessions = new Map([session('a', 'claude-opus-5-6')]);
-const app = { sessions, availableCodeModelIds: ['claude-opus-5-6'], setAvailableCodeModels() {}, async applyModelByRestart() { return 'restarted'; }, sessionModelSettings: { async setModel() {}, childModel() {} }, sessionTitleSync: { async maybeTitleViaCli() {} } };
+const app = { sessions, sessionQuerySpawner: { spawnSessionQuery() {} }, availableCodeModelIds: ['claude-opus-5-6'], setAvailableCodeModels() {}, async applyModelByRestart() { return 'restarted'; }, sessionModelSettings: { async setModel() {}, childModel() {} }, sessionTitleSync: { async maybeTitleViaCli() {} } };
 const logs = [], opened = [], sent = [];
 
 (async () => {

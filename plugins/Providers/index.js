@@ -188,7 +188,7 @@ const plugin = definePlugin({
     if (over()) return;
     const builtIn = load(path.join(ctx.pluginDir, 'providers')), records = recordsIn(path.join(data, 'ProviderList'), id => Object.hasOwn(builtIn, id)), keys = keysIn(path.join(data, 'ProviderKeys'));
     const accounts = require('./claude-accounts').accounts(ctx.electron.app?.getPath?.('home') || require('os').homedir(), records,
-      () => [require('../_core/claude-code').claudeCode(ctx.electron.app.getPath('userData'))], id => !!known.providers()[id], () => turn.app.sessions, text => ctx.venclave.notice({ type: 'problem', title: 'Claude account', text }));
+      () => [require('../_core/claude-code').claudeCode(ctx.electron.app.getPath('userData'))], id => !!known.providers()[id], text => ctx.venclave.notice({ type: 'problem', title: 'Claude account', text }));
     turn.voices = voiceServices.create(data);
     turn.voiceLoop = voiceServices.loop;
     const providers = {};   // those that are on, as the router and the menu have them
@@ -233,7 +233,7 @@ const plugin = definePlugin({
       for (const [id, p] of Object.entries(providers)) if (p.provider === 'claude' && states.get(id)?.state === 'ready') {
         names.push({ name: p.name, local: false });
         for (const model of turn.app?.availableCodeModelIds || []) if (isClaude(model) && !providerOf(model) && /^[\w.\[\]-]+$/.test(model)) {
-          all.push({ id: `${id}:${model}`, name: p.name + ' - ' + model, version: '', note: 'Separate Claude account', provider: p.name, of: id, room: 0, own: true });
+          all.push({ id: `${id}:${model}`, native: model, name: model, version: '', note: '', provider: p.name, of: id, room: 0, own: true });
         }
       }
       // A chat can be on one that isn't offered. Claude's app has to go on knowing it, or it could put its own in that place.
@@ -341,6 +341,7 @@ const plugin = definePlugin({
       turn.undo.push(require('../_core/chat-models').register(app, providerOf));
       const models = chats(app, providerOf, () => all.map(m => m.id));
       turn.undo.push(models.off);
+      try { turn.undo.push(accounts.watch(app)); } catch (e) { ctx.log('A new chat on a further Claude account can\'t be checked, so it won\'t start: ' + e.message); }
       turn.undo.push(engines(starters(ctx.electron, modules), providerOf, router.env, agents, undefined, accounts.start));
       turn.undo.push(() => turn.given?.());
       turn.undo.push(catchUp(app, c => has(c) || !providerOf(c.model), ctx.log));

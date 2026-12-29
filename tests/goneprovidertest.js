@@ -36,7 +36,7 @@ class Port { postMessage() {} close() {} }
 const chat = (model, more) => ({ sessionId: 's' + model, model, backend: { kind: 'local' }, lastActivityAt: Date.now(), ...more });
 const sessions = new Map([chat('claude-opus-5-6'), chat('Old-Local-7B'), chat('forgotten-model'), chat('us.anthropic.claude-nova-9')].map(c => [c.sessionId, c]));
 class Settings { constructor(app) { this.deps = { getSession: id => app.sessions.get(id) }; } async setModel() {} childModel(c) { return c.model; } }
-const app = { sessions, canRestartForModelNow: () => true, restartLosesWorkKind() {}, availableCodeModelIds: ['claude-opus-5-6', 'nova-7'], setAvailableCodeModels(ids) { this.availableCodeModelIds = ids; }, async applyModelByRestart(id, m) { restarted.push([id, m]); sessions.get(id).model = m; return 'restarted'; }, sessionTitleSync: { async maybeTitleViaCli() { titled++; } } };
+const app = { sessions, sessionQuerySpawner: { spawnSessionQuery() {} }, canRestartForModelNow: () => true, restartLosesWorkKind() {}, availableCodeModelIds: ['claude-opus-5-6', 'nova-7'], setAvailableCodeModels(ids) { this.availableCodeModelIds = ids; }, async applyModelByRestart(id, m) { restarted.push([id, m]); sessions.get(id).model = m; return 'restarted'; }, sessionTitleSync: { async maybeTitleViaCli() { titled++; } } };
 app.sessionModelSettings = new Settings(app);
 let titled = 0;
 const restarted = [];

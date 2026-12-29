@@ -24,6 +24,7 @@ function modelMenu(providers) {
       + 'font-variant-numeric:tabular-nums;white-space:nowrap;cursor:default;opacity:.7;transition:opacity .09s}',
     '.ven-chip[data-highlighted],.ven-chip[aria-checked="true"]{opacity:1}',
     '.ven-chip[aria-checked="true"]{color:var(--cds-fill-accent);font-weight:600}',
+    '.ven-chip[data-account][aria-checked="true"]:after{content:"✓"}',
     '.ven-chip.ven-glide{background:color-mix(in srgb,currentColor 14%,transparent)}',
     '.ven-wide{grid-column:1/-1}.ven-wide .ven-chip{justify-content:flex-start;width:100%}',
     '.ven-tag{font-size:11px;line-height:16px;padding:0 6px;border-radius:6px;font-weight:500;color:var(--cds-fill-accent);background:color-mix(in srgb,var(--cds-fill-accent) 16%,transparent)}',
@@ -42,8 +43,9 @@ function modelMenu(providers) {
   function families(models) {
     var all = new Map();
     models.forEach(function (m) {
-      var found = m.venOwn ? null : /V?\d+(\.\d+)?/.exec(m.name), version = found ? found[0] : '';
-      var family = m.name.replace(version, '').replace(m.venOwn ? '' : m.venProvider || '', '').replace(/GPT-?/, '').trim() || m.name;
+      var label = m.venLabel || m.name;
+      var found = m.venOwn ? null : /V?\d+(\.\d+)?/.exec(label), version = found ? found[0] : '';
+      var family = label.replace(version, '').replace(m.venOwn || m.venNative ? '' : m.venProvider || '', '').replace(/GPT-?/, '').trim() || label;
       if (!all.has(family)) all.set(family, []);
       all.get(family).push({ model: m, version: version, number: parseFloat(version.replace('V', '')) || 0 });
     });
@@ -99,16 +101,22 @@ function modelMenu(providers) {
 
     function fill(p) {
       var name = document.createElement('span'), note = document.createElement('span'), title = el('ven-title'), first = null;
-      var tell = function (m) { name.textContent = p === 'Local' ? 'On this PC' : m.name; note.textContent = m.venNote || (m.id === (picked && picked.id) ? 'in use' : ''); };
+      var tell = function (m) { if (m.venNative) { name.textContent = p; return; } name.textContent = p === 'Local' ? 'On this PC' : m.name; note.textContent = m.venNote || (m.id === (picked && picked.id) ? 'in use' : ''); };
       title.append(name, note);
       panel.replaceChildren(title);
-      families(of(p)).forEach(function (list, family) {
+      var models = of(p);
+      if (models.some(function (m) { return m.venNative; })) {
+        var byId = new Map(models.map(function (m) { return [m.venNative, m]; }));
+        models = of('Anthropic').map(function (m) { return byId.get(m.id); }).filter(Boolean);
+      }
+      families(models).forEach(function (list, family) {
         var chips = el('ven-chips'), wide = !list[0].version || p === 'Local';
         if (wide) chips.classList.add('ven-wide'); else panel.appendChild(el('ven-family', family));
         list.forEach(function (v) {
-          var chip = el('ven-chip', wide ? v.model.name : v.version);
+          var chip = el('ven-chip', wide ? v.model.venLabel || v.model.name : v.version);
           chip.setAttribute('role', 'menuitemradio');
-          chip.setAttribute('aria-label', v.model.name);
+          chip.setAttribute('aria-label', v.model.venLabel || v.model.name);
+          if (v.model.venNative) chip.setAttribute('data-account', '');
           chip.setAttribute('aria-checked', String(!!picked && picked.id === v.model.id));
           if (v.model.venTag) chip.appendChild(el('ven-tag', v.model.venTag));
           chip.venModel = v.model;
@@ -174,7 +182,7 @@ function modelMenu(providers) {
       name.className = 'min-w-0 flex-1 truncate';
       name.textContent = p;
       now.className = 'ven-now';
-      now.textContent = !any ? 'not running' : picked && picked.section !== 'main' && providerOf(picked) === p ? picked.name.replace(p + ' ', '') : '';
+      now.textContent = !any ? 'not running' : picked && picked.section !== 'main' && providerOf(picked) === p ? picked.venLabel || picked.name.replace(p + ' ', '') : '';
       row.append(name, now);
       if (any) {
         row.setAttribute('aria-haspopup', 'menu');

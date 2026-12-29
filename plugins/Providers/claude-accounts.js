@@ -3,6 +3,7 @@ const { promisify } = require('util');
 const run = promisify(child.execFile);
 const account = /^claude-([2-9]|[1-9]\d+)$/;
 const { safeArgs, protect } = require('./account-stream');
+const { wrap } = require('../_core/engines');
 const system = /^(PATH|PATHEXT|SystemRoot|SystemDrive|WINDIR|ComSpec|TEMP|TMP|USERPROFILE|HOMEDRIVE|HOMEPATH|HOME|APPDATA|LOCALAPPDATA|ProgramFiles(?:\(x86\))?|ProgramData|USERNAME|USERDOMAIN|PROCESSOR_ARCHITECTURE|NUMBER_OF_PROCESSORS|OS|LANG)$/i;
 
 // Select by name before accessing any values. In particular, don't inherit the desktop login or its gateway.
@@ -12,10 +13,26 @@ function environment(folder, env = process.env) {
   return clean;
 }
 
-function accounts(home, records, command, reserved = () => false, sessions, report) {
+function accounts(home, records, command, reserved = () => false, report) {
   const normal = path.join(home, '.claude');
   const folderOf = id => path.join(home, '.' + id);
   const stat = file => fs.lstatSync(file, { throwIfNoEntry: false });
+  // The app lists a new chat without its connection until the first message is answered, and that message waits for our check.
+  // So each engine gets the connection of the very call that started it, never one looked up by a chat number.
+  // It counts only while that call runs, for its own chat and account, and once.
+  let call;
+  function watch(app) {
+    return wrap(app.sessionQuerySpawner || {}, 'spawnSessionQuery', was => function (...all) {
+      const outer = call, mine = call = { options: all[2] || {} };
+      try { return mine.query = was.apply(this, all); } finally { call = outer; }
+    });
+  }
+  function claim(id, session) {
+    const { model, sessionId, resume } = call?.options || {};
+    if (call?.used || String(model).split(':')[0] !== id || ![sessionId, resume].includes(session)) return;
+    call.used = true;
+    return call;
+  }
   function add(name) {
     if (!/^[\p{L}\p{N}][\p{L}\p{N} ._+&()'-]{0,39}$/u.test(name)) throw Error('Choose a short account name starting with a letter or number.');
     let n = 2;
@@ -83,7 +100,8 @@ function accounts(home, records, command, reserved = () => false, sessions, repo
       (formats[0] === '--input-format' && args[args.indexOf(formats[0]) + 1] === 'stream-json'));
     const flag = args.findIndex(a => /^--(?:session-id|resume)(?:=|$)/.test(a));
     const session = flag >= 0 && (args[flag].split('=')[1] || args[flag + 1]);
-    if (!sessions || !session || !stream)
+    const own = session && stream && claim(id, session);
+    if (!own)
       throw Error('Cannot check the desktop login for this chat. Nothing started.');
     const modelAt = args.findIndex(a => /^--model(?:=|$)/.test(a));
     const launch = args.slice();
@@ -91,11 +109,10 @@ function accounts(home, records, command, reserved = () => false, sessions, repo
     launch[index] = args[index].replace(id + ':', '');
     const attach = (proc => {
       if (!proc.stdin?.write || !proc.stdin.end) throw Error('Cannot filter the desktop login. This chat stopped.');
-      const find = () => [...sessions().values()].find(c => c.cliSessionId === session && c.model?.startsWith(id + ':'))?.query;
-      protect(proc, find, () => status(id, true), report);
+      protect(proc, () => own.query, () => status(id, true), report);
     });
     return { args: launch, env: environment(dir, env), attach };
   }
-  return { add, status, login, start };
+  return { add, status, login, start, watch };
 }
 module.exports = { accounts };
