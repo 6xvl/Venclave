@@ -168,6 +168,7 @@ if (!window.__VenclaveTab) {
     else if (u.unfinished) says.push('An update is waiting for the next start of Claude.');
     else if (u.offer) says.push(`${u.offer.version} is out.` + (u.atStart ? ' It installs itself at the next start of Claude.' : ''));
     else if (u.checked && !u.quiet) says.push('Up to date.');
+    if (u.newer) says.push(`${u.newer} is out too. Restart Claude to get it.`);
     if (u.failed) says.push('The update did not work: ' + u.failed);
     const { installer, files } = u.done || !u.unfinished && u.offer || {};
     if (installer) { says.push('The part inside Claude needs the new installer.'); buttons.push(['Open release page', 'page']); }

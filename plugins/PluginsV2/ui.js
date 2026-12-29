@@ -366,6 +366,7 @@
       if (u.offer.files) buttons.push(['Update', 'update']);
       if (u.offer.installer) buttons.push(['Open release page', 'page']);
     }
+    if (u.newer) said.push('Venclave ' + u.newer + ' is out too. Restart Claude to get it.');
     if (u.failed) said.push('The update did not work: ' + u.failed);
     if (u.busy === 'check') said.push('Looking on GitHub.');
     else if (u.busy !== 'update') {

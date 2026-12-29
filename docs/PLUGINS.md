@@ -171,7 +171,7 @@ The Themes tab sets Claude's mode, a colour theme for light and one for dark mod
 
 ## Updates
 
-`_core/Updates` looks on GitHub 5 seconds after Claude's start and then every 30 minutes, without a login and without a word about
+`_core/Updates` looks on GitHub 5 seconds after Claude's start and then every 10 minutes, without a login and without a word about
 you. Turn "Look for updates" off on its card or under Venclave in Claude's settings to stop that; **Check now** in the tab still works.
 
 - A new plugin must be in a release before it can run. Removed plugins go to `updates\backup`.
