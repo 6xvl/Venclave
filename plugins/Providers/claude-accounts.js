@@ -103,10 +103,9 @@ function accounts(home, records, command, reserved = () => false, report, handed
     const [exe, ...args] = command(file);
     const check = async (env, at = home, flags = []) => JSON.parse((await run(exe, [...args, ...flags, 'auth', 'status'], { ...options(at), env })).stdout);
     const [chat, own, first] = await Promise.all([check(env, cwd, sources === undefined ? [] : ['--setting-sources', sources]), check(environment(dir, env)), check(environment(null, env))]);
-    const org = chat.storedLoginOrganizationUuid;
-    return [chat, own, first].every(v => v.loggedIn === true && v.authMethod === 'claude.ai') &&
-      typeof org === 'string' && !!org.trim() && org === own.orgId && typeof first.orgId === 'string' && !!first.orgId.trim() &&
-      org !== first.orgId && first.storedLoginOrganizationUuid === first.orgId;
+    // By the stored logins, not by `orgId`: that comes from settings both accounts share, where a run on either leaves its own.
+    const [mine, account, desktop] = [chat, own, first].map(v => typeof v.storedLoginOrganizationUuid === 'string' && v.storedLoginOrganizationUuid.trim());
+    return [chat, own, first].every(v => v.loggedIn === true && v.authMethod === 'claude.ai') && !!mine && !!desktop && mine === account && mine !== desktop;
   }
   function settingsOverride(cwd, sources) {
     const enabled = new Set((sources ?? 'user,project,local').split(','));
