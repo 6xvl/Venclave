@@ -15,8 +15,10 @@ const html = `<!doctype html><meta charset=utf8><style>
   .dframe-nav-scroll{background:rgb(12,10,18)}[data-collapsed] .dframe-nav-scroll{background:rgb(35,31,47)}
   [data-collapsed] .df-nav-scroll-box{clip-path:inset(50%)}
   [data-collapsed][data-hovering] .dframe-sidebar-body{opacity:1}
+  .dframe-chrome-peek-band{display:none}[data-collapsed] .dframe-chrome-peek-band{display:block;position:absolute;left:0;top:0;width:300px;height:44px;background:rgb(35,31,47);opacity:0}
+  [data-collapsed][data-hovering] .dframe-chrome-peek-band{opacity:1}
 </style><div class=dframe-root><div class=dframe-content><div class=dframe-content-inner><div class=text>The chat stays readable while it moves.</div></div></div>
-<aside class=dframe-sidebar><div class=dframe-sidebar-body><div class=df-nav-scroll-box><div class=dframe-nav-scroll>New<br>Inbox<br>Settled</div></div></div></aside></div>`;
+<aside class=dframe-sidebar><div class=dframe-sidebar-body><div class=df-nav-scroll-box><div class=dframe-nav-scroll>New<br>Inbox<br>Settled</div></div></div></aside><div class=dframe-chrome-bar><div class=dframe-chrome-peek-band></div></div></div>`;
 
 (async () => {
   const page = await edge(html, { width: 1000, height: 600, shots }), { ev, nap } = page, made = [];
@@ -55,7 +57,10 @@ const html = `<!doctype html><meta charset=utf8><style>
     await hover(false); await end(); await ev(`document.querySelector('.dframe-root').toggleAttribute('data-peeked',true)`); await hover(true);
     const first = await at(0.02), inside = await at(0.4), there = await at(0.999);
     assert(first.edge < 60 && inside.edge > first.edge && inside.edge < 300 && there.edge >= 299, 'it slides in: ' + JSON.stringify([first, inside, there]));
-    assert.deepEqual([there.seen, there.color], ['1', 'rgb(12, 10, 18) rgb(12, 10, 18)']); await end();
+    assert.deepEqual([there.seen, there.color], ['1', 'rgb(12, 10, 18) rgb(12, 10, 18)']);
+    // Its part in the title bar has the same colour and goes along.
+    const band = part => ev(`(()=>{document.getAnimations().forEach(a=>{a.pause();a.currentTime=240*${part}});const b=document.querySelector('.dframe-chrome-peek-band'),s=getComputedStyle(b);return [Math.round(b.getBoundingClientRect().right),s.backgroundColor,s.opacity]})()`);
+    assert.deepEqual(await band(0.4), [inside.edge, 'rgb(12, 10, 18)', '1']); assert.deepEqual(await band(0.999), [there.edge, 'rgb(12, 10, 18)', '1']); await end();
     await ev(`document.querySelector('.dframe-root').removeAttribute('data-hovering')`); const out = await at(0.4);
     assert(out.edge > 0 && out.edge < 300 && out.seen === '1', 'and out: ' + JSON.stringify(out)); await end(); await hover(true); await end();
     await ev(`(async()=>{const r=document.querySelector('.dframe-root');for(const a of ['data-hovering','data-peeked','data-collapsed'])r.removeAttribute(a);await 0})()`);

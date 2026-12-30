@@ -7,20 +7,29 @@ if (before) before.leave();
 var MS = 240, EASE = 'cubic-bezier(.3,0,.1,1)';
 var root = null, moving = [], open = null, look = null, peek = false;
 var HID = '.dframe-root[data-collapsed]:not([data-phone-sheet])', BODY = ' .dframe-sidebar .dframe-sidebar-body';
+var BAND = ' .dframe-chrome-bar .dframe-chrome-peek-band';   // the part of the floating one that is in the title bar
+function rule(before, end, css) { return [BODY, BAND].map(function (e) { return before + HID + end + e; }).join() + '{' + css + '}'; }
+var LIVELY = ':root:not([data-reduce-motion=true]) ', SLIDE = 'transition:transform ' + MS + 'ms ' + EASE + ',opacity 0s ';
 // The list is shown on its way out by a rule and not by an animation: Chromium 156 ends the page when the clip and the colour
 // of the list are animated together.
 var sheet = document.createElement('style');
 sheet.textContent = HID + BODY + ',' + HID + BODY + ' .dframe-nav-scroll{background-color:var(--df-web-sidebar-bg)!important}'
+  + HID + BODY + ' .df-sidebar-ground,' + HID + BODY + ' .df-section-lifted:before{--df-web-sidebar-bg:inherit!important}'
+  + HID + BAND + ',' + HID + ' .dframe-sidebar-edge-hint{background-color:var(--ven-side,var(--cds-surface-popover))!important}'
   + HID + '[data-ven-closing] .df-nav-scroll-box{clip-path:none!important;transition:none!important}'
-  + '@media (prefers-reduced-motion:no-preference){:root:not([data-reduce-motion=true]) ' + HID + BODY + '{transform:translateX(-100%)}'
-  + ':root[dir=rtl]:not([data-reduce-motion=true]) ' + HID + BODY + '{transform:translateX(100%)}'
-  + ':root:not([data-reduce-motion=true]) ' + HID + '[data-hovering]' + BODY + '{transform:none}'
-  + ':root:not([data-reduce-motion=true]) ' + HID + '[data-peeked]' + BODY + '{transition:transform ' + MS + 'ms ' + EASE + ',opacity 0s ' + MS + 'ms!important}'
-  + ':root:not([data-reduce-motion=true]) ' + HID + '[data-peeked][data-hovering]' + BODY + '{transition:transform ' + MS + 'ms ' + EASE + ',opacity 0s!important}}';
+  + '@media (prefers-reduced-motion:no-preference){' + rule(LIVELY, '', 'transform:translateX(-100%)')
+  + rule(':root:is([dir=rtl],[data-sidebar-at-end]):not([data-reduce-motion=true]) ', '', 'transform:translateX(100%)')
+  + rule(':root' + LIVELY, '[data-hovering]', 'transform:none')
+  + rule(LIVELY, '[data-peeked]', SLIDE + MS + 'ms!important') + rule(LIVELY, '[data-peeked][data-hovering]', SLIDE + '0s!important') + '}';
 document.head.append(sheet);
 
 function calm() { return matchMedia('(prefers-reduced-motion:reduce)').matches || !!document.querySelector('[data-reduce-motion="true"]'); }
 function room() { var c = document.querySelector('.dframe-content-inner'); return c ? parseFloat(getComputedStyle(c).paddingInlineStart) || 0 : 0; }
+// The title bar does not know the sidebar's colour, so it is told.
+function tint() {
+  var body = open || !root.hasAttribute('data-hovering') ? null : document.querySelector('.dframe-sidebar-body');
+  if (body) root.style.setProperty('--ven-side', getComputedStyle(body).backgroundColor);
+}
 function stop() { moving.forEach(function (a) { a.cancel(); }); moving = []; if (root) root.removeAttribute('data-ven-closing'); }
 function move(e, frames) { if (e) moving.push(e.animate(frames, { duration: MS, easing: EASE })); }
 
@@ -60,6 +69,7 @@ function change() {
 // Claude shows the hidden one while the mouse is at the edge: that is the sheet's move, and not to be covered. The chat moves on.
 // `peek` stays what it was until now, since Claude can open it and end this in one step.
 function hover() {
+  tint();
   peek = !open && root.hasAttribute('data-hovering') && root.hasAttribute('data-peeked');
   if (peek) moving.forEach(function (a) { if (!a.effect.target.matches('.dframe-content-inner')) a.cancel(); });
 }
@@ -82,6 +92,7 @@ find();
 window.__VenclaveSmooth = {
   leave: function () {
     stop(); watch.disconnect(); page.disconnect(); sheet.remove();
+    if (root) root.style.removeProperty('--ven-side');
     ['pointerdown', 'keydown'].forEach(function (n) { window.removeEventListener(n, press, true); });
     delete window.__VenclaveSmooth;
   },
