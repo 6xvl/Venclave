@@ -1,7 +1,8 @@
 // The branch of the limits popup. Each AI has a blossom beside its row, and its five petals are what is left: what is used up
 // has fallen. Uses the petals and the wood of the panel's tree (VenclaveSprites).
-//   const tree = LimitsTree.start(canvas, { rows, tones, bark, moving, bleed })
+//   const tree = LimitsTree.start(canvas, { rows, tones, bark, moving, settled, bleed })
 //     rows      [{ id, y, size, left }] from the top; left 0 to 1, or null for one without a known limit: a closed bud
+//     settled   everything is open and fallen already, only the wind is left
 //     bleed     how far the canvas reaches out of the popup, for what grows over its edge
 //     drop      the same below it: there the falling petals fade away, and then they are not drawn any more
 //   tree.set(rows)   other numbers or places; what is open stays open      tree.at(seconds)   one moment, for tests
@@ -27,14 +28,14 @@ const LimitsTree = (() => {
     return kept.made;
   }
 
-  function start(canvas, { rows, tones, bark, moving = true, bleed = 26, drop = 70 }) {
+  function start(canvas, { rows, tones, bark, moving = true, settled = false, bleed = 26, drop = 70 }) {
     const px = Math.min(2, devicePixelRatio || 1), c = canvas.getContext('2d'), X = bleed + 50;
     let W, H, seats = [], frame = 0, began = 0, now = 0, stopped = false, leaves = [], tree, buds, last = 0;
 
     // One that is new, or whose limit is known only now, opens from that moment on.
     function place(rows) {
       const before = new Map(seats.map(s => [s.id, s]));
-      seats = rows.map((row, i) => { const old = before.get(row.id); return { ...row, x: X + (i ? (i % 2 ? -9 : 7) : 0), y: row.y + bleed, turn: .25 + i * .9, since: old && (old.left === null) === (row.left === null) ? old.since : now }; });
+      seats = rows.map((row, i) => { const old = before.get(row.id); return { ...row, x: X + (i ? (i % 2 ? -9 : 7) : 0), y: row.y + bleed, turn: .25 + i * .9, since: old && (old.left === null) === (row.left === null) ? old.since : settled ? -99 : now }; });
       W = canvas.clientWidth; H = canvas.clientHeight; canvas.width = W * px; canvas.height = H * px;
     }
 

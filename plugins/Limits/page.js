@@ -2,10 +2,10 @@
 // "Claude's view" passes one press on to it.
 window.__VenclaveLimits?.leave();
 window.__VenclaveLimits = (() => {
-  const RING = 'button[aria-haspopup="dialog"]', PETAL = 'M0 0C-5-2.4-7.4-8.6-3.3-12C-2.1-12.8-1-12 0-10.7C1-12 2.1-12.8 3.3-12C7.4-8.6 5-2.4 0 0Z', BLEED = 26, DROP = 70, LOW = 15;
+  const RING = 'button[aria-haspopup="dialog"]', PETAL = 'M0 0C-5-2.4-7.4-8.6-3.3-12C-2.1-12.8-1-12 0-10.7C1-12 2.1-12.8 3.3-12C7.4-8.6 5-2.4 0 0Z', BLEED = 26, DROP = 70, LOW = 15, AGAIN = 5 * 60000;
   const quiet = ['pointerover', 'pointerenter', 'pointermove', 'mouseover', 'mouseenter', 'mousemove', 'focus', 'focusin', 'pointerdown', 'mousedown'];
   const known = new Map(), asked = new Map();   // chat -> the last rows; ticket -> the chat it was for
-  let claude = '', open = null, tip = null, tipTimer, frame = 0, pass = false, waiting = null, pending = [], ticket = 0;
+  let shutAt = -Infinity, claude = '', open = null, tip = null, tipTimer, frame = 0, pass = false, waiting = null, pending = [], ticket = 0;
 
   const style = document.createElement('style');
   style.textContent = `
@@ -107,7 +107,7 @@ window.__VenclaveLimits = (() => {
     const places = seats.map(([r, least, row], i) => ({ id: r.id, y: row.offsetTop + row.offsetHeight / 2 + 4, size: i ? 29 : 41, left: least ? least.left / 100 : null }));
     if (o.tree) return o.tree.set(places);
     const css = getComputedStyle(o.box), p = VenclaveSprites.palette({ glow: css.getPropertyValue('--glow'), back: css.getPropertyValue('--card'), card: css.getPropertyValue('--card') });
-    o.tree = LimitsTree.start(o.canvas, { rows: places, tones: p.tones, bark: p.bark, moving: moving(), bleed: BLEED, drop: DROP });
+    o.tree = LimitsTree.start(o.canvas, { rows: places, tones: p.tones, bark: p.bark, moving: moving(), settled: performance.now() - shutAt < AGAIN, bleed: BLEED, drop: DROP });
   }
 
   function show(ring) {
@@ -128,7 +128,7 @@ window.__VenclaveLimits = (() => {
   function close(back) {
     const o = open;
     if (!o) return;
-    open = null; clearInterval(o.timer); o.tree?.stop();
+    open = null; shutAt = performance.now(); clearInterval(o.timer); o.tree?.stop();
     const move = Motion.leave(o.box, 'bottom'), gone = () => o.box.remove();
     if (move) move.finished.then(gone, gone); else gone();
     if (back) o.ring.focus({ preventScroll: true });

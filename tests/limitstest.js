@@ -39,7 +39,7 @@ const html = `<!doctype html><meta charset=utf8><style>body{margin:0;background:
   const router = require('../plugins/SmartRouter'), limits = require('../plugins/SmartRouter/limits'), was = [router.sources, router.connected, limits.reader];
   let reads = 0, give = read;
   router.sources = () => ({}); router.connected = () => () => [...accounts.map(a => ({ ...a, provider: 'claude' })), { id: 'codex', name: 'Codex', provider: 'codex', model: 'm' }]; limits.reader = () => async () => { reads++; return give; };
-  const app = Object.assign(new EventEmitter(), { sessions: new Map([['local_1', { model: 'claude-2:claude-opus-5-6' }], ['local_2', { model: 'claude-opus-5-6' }]]) });
+  const app = Object.assign(new EventEmitter(), { sessions: new Map([['local_1', { model: 'claude-2:claude-opus-5-6' }], ['local_2', { model: 'claude-opus-5-6' }], ['local_3', { model: 'claude-3:claude-opus-5-6' }]]) });
   const wc = { isDestroyed: () => false, isFocused: () => true, getURL: () => 'https://claude.ai/x', on() {}, once() {}, removeListener() {}, executeJavaScript: c => ev(c) };
   const plugin = require(DIR), ctx = { pluginDir: DIR, userDir: home, log() {}, modules: { a: { exports: { claudeCodeSessionManager: app } } }, electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
   const say = (sessionId, rate_limit_info) => app.emit('event', { type: 'message', sessionId, message: { type: 'rate_limit_event', rate_limit_info } });
@@ -94,6 +94,12 @@ const html = `<!doctype html><meta charset=utf8><style>body{margin:0;background:
     assert.match(await ev(`document.querySelector('.vl-tip').innerText`), /Last heard 12 min ago/); await ev(`Date.now=__now,0`); await page.over('#ctx');
 
     await ev(`document.body.className='day',0`); await page.click('#ring'); await nap(4200); await page.shot('open-light');
+    // Opened again soon after: the branch is just there, and nothing falls a second time.
+    await page.click('#ring'); await nap(200); await page.click('#ring'); let again = 0; for (let i = 0; i < 45; i++) { again += await ev(below); await nap(50); } assert.equal(again, 0, 'nothing falls again');
+    say('local_3', info(.9, .1)); await until(`/Work\\n10%/.test(document.querySelector('.vl-box').innerText)`, 'a number that comes late'); for (let i = 0; i < 65; i++) { again += await ev(below); await nap(50); } assert.equal(again, 0, 'not for a late number either');
+    const later = `(()=>{const now=performance.now;performance.now=()=>now.call(performance)+6*60000;window.__later=now})()`;
+    await page.click('#ring'); await nap(200); await ev(later); await page.click('#ring'); most = 0; for (let i = 0; i < 80 && most <= 20; i++) { most = await ev(below); await nap(50); } await ev(`delete performance.now,0`);
+    assert.ok(most > 20, 'it plays again after a while');
     await page.click('.vl-foot button'); await nap(200); assert.equal(await ev('theirs'), 1, "Claude's own popup is one press away"); assert.equal(await ev(`!!document.querySelector('.vl-box')`), false);
     await page.click('#ring'); await nap(100); await ev(`document.body.click(),0`); await nap(250); assert.equal(await ev(`!!document.querySelector('.vl-box')`), false, 'a press beside it');
     // Fast presses leave nothing behind.
