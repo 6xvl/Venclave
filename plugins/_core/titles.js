@@ -3,6 +3,7 @@ const TITLES = {
   ChatSearch: 'Chat search',
   ChatSleep: 'Sleeping chats',
   ClaudeCodePrivacy: 'Privacy switches',
+  Forget: 'Forget chat context',
   ContextView: 'What fills a chat',
   Control: 'Venclave itself',
   Door: 'Memory report',
