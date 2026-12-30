@@ -124,6 +124,12 @@ class Port { postMessage() {} close() {} }
     assert.match(await ask({ do: 'change', bot: 'scout', answers: 'novel' }), /could not/); assert.equal(bot().answers, 'detailed');
 
     await nap(400);   // let the last settings revision reach the page before the fixture
+    // Only what needs the person has the "!".
+    const row = (kind, title, reason) => ({ kind, title, reason, repo: 'me/garden', url: 'https://github.com/me/garden/pull/3', time: Date.now() });
+    await ev(`__VenclaveBots.take(${JSON.stringify({ bots: [{ ...bot(), trouble: '', thread: [], found: [row('PR needs attention', '#3 New gate (by ann)', 'Reviewer requested changes'), row('Skipped', '#3 rabbit[bot]: Confirmed as addressed', 'comment edited: Status of a bot'), row('Skipped', '#3 me: Done, thanks', 'Your own action'), row('PR activity', '#4 Paint (by bo)', 'PR merged')] }], mine: [], sounds: false })})`);
+    await until('the rows', async () => /Confirmed as addressed/.test(await text('.b-page')));
+    assert.deepEqual(JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('.b-line')].filter(x => /me\\/garden/.test(x.innerText)).map(x => [x.querySelector('.b-dot').classList.contains('b-quiet'), x.querySelector('.b-dot path').getAttribute('d').startsWith('M12 8v4m0 4')]))`)), [[false, true], [true, false], [true, false], [true, false]]);
+    await shot('9-skipped');
     await ev(`__VenclaveBots.take(${JSON.stringify({ bots: [{ ...bot(), trouble: '', found: [], thread: [
       { job: 'Check the garden project for new issues.', why: 'You', result: 'The gate squeaks. I found one report from today.' },
       { job: 'What should I check first?', why: 'You', result: 'Start with the **top hinge**. The gate still closes.\n\n## Details\nCheck the screws.', input: 42, output: 15, model: 'model' },

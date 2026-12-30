@@ -1,6 +1,7 @@
 const { createHash } = require('node:crypto');
 const { redact } = require('./worker');
 const { glance } = require('./marks');
+const { words, marks } = require('./words');
 
 const role = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 const loginOf = item => String(item?.user?.login || '').toLowerCase();
@@ -159,7 +160,7 @@ async function pulls(repos, mine, before, request, look = Date.now(), watch = []
       const people = new Set([...reviews, ...(first.requested_reviewers || []).map(user => ({ user }))].map(loginOf).filter(Boolean));
       const reasons = [], causes = [], records = [...discussion.map(x => ['comment', x]), ...inline.map(x => ['inline', x]), ...reviews.map(x => ['review', x])];
       const conflict = first.mergeable === false;
-      const state = after[key] = { own, sha, closed, closedAt: closed ? closedAt : undefined, conflict: conflict || (first.mergeable == null && old?.conflict), seen: {}, bots: [...(old?.bots || [])] };
+      const state = after[key] = { own, sha, closed, closedAt: closed ? closedAt : undefined, conflict: conflict || (first.mergeable == null && old?.conflict), seen: {}, lines: {}, bots: [...(old?.bots || [])] };
       const item = (reason, details, wake, at, login) => {
         if (!fresh(at)) return;
         if (wake) reasons.push({ reason, at, login });
@@ -172,6 +173,7 @@ async function pulls(repos, mine, before, request, look = Date.now(), watch = []
         const prior = old?.seen?.[id], edited = prior && prior.split(':')[0] !== body;
         const at = commentTime(row);
         state.seen[id] = value;
+        state.lines[id] = marks(row.body);
         if (prior === value || prior && !prior.includes(':') && prior === hash(`${row.updated_at || ''} ${row.state || ''} ${row.body || ''}`)) continue;
         if (type === 'review' && row.state === 'CHANGES_REQUESTED' && decisive.get(loginOf(row)) !== row.id) continue;
         const bot = isBot(row);
@@ -181,7 +183,7 @@ async function pulls(repos, mine, before, request, look = Date.now(), watch = []
         const [wake, reason] = classify(row, { login, own, watched, reviewers: people, repeated, type, edited });
         if (!fresh(at)) continue;
         if (wake) causes.push(`${when(at)} ${type} ${text(row.id, 24)} - ${text(loginOf(row), 50)} / ${text(row.author_association || 'unknown', 30)}: ${text(row.body, 700)}`);
-        item(edited ? `${type === 'inline' ? 'comment' : type} edited: ${reason}` : reason, `#${number} ${loginOf(row)}: ${text(row.body, 120)}`, wake, at, loginOf(row));
+        item(edited ? `${type === 'inline' ? 'comment' : type} edited: ${reason}` : reason, `#${number} ${loginOf(row)}: ${text(words(row.body, edited && old.lines?.[id]), 120)}`, wake, at, loginOf(row));
       }
       state.checks = {};
       const reported = [...(checks.check_runs || []).map(c => ({ key: `check:${c.app?.slug}:${c.name}`, name: c.name, at: date(c.completed_at, c.started_at), state: c.status === 'completed' ? c.conclusion : 'pending' })),

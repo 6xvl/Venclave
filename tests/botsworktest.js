@@ -567,6 +567,27 @@ async function explicitTest(dir) {
     assert.equal((await look(born.after)).events.length, 0);
   }
   delete row.created_at;
+  // A row shows what a person reads in the comment, and of an edited one what was added.
+  reviews = [];
+  const rabbit = (body, more) => ({ id: 70, user: { login: 'rabbit[bot]', type: 'Bot' }, body, updated_at: at, ...more });
+  const hidden = '<!-- made by a tool -->\n\n**<picture><img src="https://x.y/a.svg" alt=""></picture> Minor** \u00b7 _Low value_\n\n**Use a [lock](https://x.y).** `a_b*<T>` stays\n\n<!-- mark -->';
+  const shown = async (before, body, more) => { comments = [rabbit(body, more)]; const seen = await look(before); assert.equal(seen.events.length, 0); return [seen.after, seen.skipped.map(x => x.title)]; };
+  const [known, title] = await shown(first.after, hidden);
+  assert.deepEqual(title, ['#1 rabbit[bot]: Minor \u00b7 Low value Use a lock. a_b*<T> stays']);
+  assert.deepEqual((await shown(known, hidden + '\n\nConfirmed as addressed'))[1], ['#1 rabbit[bot]: Confirmed as addressed']);
+  assert.deepEqual((await shown(known, hidden.replace('Minor', 'Major')))[1], ['#1 rabbit[bot]: Major \u00b7 Low value']);
+  assert.deepEqual((await shown(known, '**Minor**'))[1], ['#1 rabbit[bot]: Minor']);
+  const older = structuredClone(known); delete older.pulls[key].lines;   // as saved by the version before
+  assert.deepEqual((await shown(older, hidden))[1], [], 'the same comment is no news after the update');
+  assert.match((await shown(older, hidden + '\n\nConfirmed'))[1][0], /: Minor .* stays Confirmed$/);
+  assert.deepEqual((await shown(first.after, '<!-- only hidden -->'))[1], ['#1 rabbit[bot]: no text']);
+  assert.doesNotMatch((await shown(first.after, 'gh<b></b>p_' + 'a'.repeat(36)))[1][0], /ghp_a/, 'a key is hidden also when a tag splits it');
+  const { words, marks } = require('../plugins/Bots/core/words');
+  for (const [raw, plain] of [['See <https://example.com/a_b_c>', 'See https://example.com/a_b_c'], ['~~~ts\nnew Map<K>()\n~~~\nend', 'new Map<K>() end'], ['    new Map<K, V>()', 'new Map<K, V>()'],
+    ['`code` &#57344;0&#57345;', 'code \uE0000\uE001'], ['- [x] ~~old~~ **new**\n> 1 &lt; 2', 'old new 1 < 2'], ['```\nopen <b>', 'open <b>'], ['<!-- open', 'no text'], ['snake_case_name, 2 * 3 * 4', 'snake_case_name, 2 * 3 * 4']]) assert.equal(words(raw), plain);
+  const long = 'word '.repeat(40).trim();
+  for (const [was, is, news] of [[long, long + ' Fixed', 'Fixed'], ['Passed', 'Passed\nPassed', 'Passed'], ['No', 'Not fixed', 'Not fixed'], ['Fix', 'Fixed', 'Fixed'], ['Build', 'Build failed\nBuild passed', 'failed Build passed'], [long + '\nb', long + '\nb\nc', 'c'], ['a\nb', 'b\na', 'b a'], ['a\nb', 'a', 'a']]) assert.equal(words(is, marks(was)), news);
+  assert.equal(marks('a\n'.repeat(41)), ''); assert.equal(marks('x'.repeat(65536)).length, 10);
   row.user.login = 'other'; reviews = []; comments = [];
   const alone = await look({}, [], false, [key, 'x/demo#2']);
   assert.equal(alone.errors[0]?.code, 'GH_404'); assert(alone.after.pulls[key]);
