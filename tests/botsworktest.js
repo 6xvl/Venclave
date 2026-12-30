@@ -481,14 +481,15 @@ async function explicitTest(dir) {
   const row = { title: 'Fix', number: 1, state: 'open', head: { sha: 'a'.repeat(40) }, user: { login: 'test' } };
   const review = (login, id) => ({ id, user: { login }, state: 'APPROVED', submitted_at: at });
   const comment = (login, id, body = 'A note') => ({ id, user: { login }, author_association: 'MEMBER', body, updated_at: at });
-  let reviews = [review('reviewer', 1)], comments = [comment('member', 1)], routes = [];
+  let reviews = [review('reviewer', 1)], comments = [comment('member', 1)], routes = [], closer;
   const get = async route => {
     assert(endpointOK(route), route); routes.push(route);
     if (route === 'user') return { login: 'test' };
     if (route.includes('/pulls?')) return route.includes('state=open') ? [row] : [];
-    if (route.startsWith('search/issues')) return { items: [{ ...row, repository_url: 'https://api.github.com/repos/x/demo' }] };
+    if (route.startsWith('search/issues')) return { items: route.includes(`is%3A${row.state}%20`) ? [{ ...row, repository_url: 'https://api.github.com/repos/x/demo' }] : [] };
     if (route.endsWith('/pulls/2')) throw Object.assign(Error('Gone'), { code: 'GH_404' });
     if (route.endsWith('/pulls/1')) return row;
+    if (route.endsWith('/issues/1')) return { closed_by: closer && { login: closer } };
     if (route.includes('/issues/1/comments')) return comments;
     if (route.includes('/reviews?')) return reviews;
     if (route.includes('/check-runs')) return { check_runs: row.failed ? [{ name: 'Build', status: 'completed', conclusion: 'failure' }] : [] };
@@ -522,6 +523,33 @@ async function explicitTest(dir) {
   row.state = 'closed'; row.closed_at = at;
   const closed = await look(alone.after, [], false, [key]);
   assert(closed.events[0]?.reason.includes('PR closed'));
+  // What the person closed or merged is no news to them, on their own pull request and on one they follow.
+  const kept = [comments, row.failed, row.mergeable]; comments = []; row.failed = false; row.mergeable = true;
+  for (const author of ['test', 'other']) for (const merged of [false, true]) for (const who of ['Test', 'keeper', undefined]) {
+    row.user.login = author; closer = who; row.merged = merged; row.merged_by = merged && who ? { login: who } : null;
+    const told = await look(alone.after, [], false, [key]);
+    assert.deepEqual([told.events.length, told.events[0]?.pr.login], who === 'Test' ? [0, undefined] : [1, who ?? author], `${author}, ${merged}, ${who}`);
+    assert.equal((await look(told.after, [], false, [key])).events.length, 0, 'once');
+  }
+  // Its very first read fails, and somebody closes it before the next look.
+  row.user.login = 'test'; closer = 'keeper'; row.merged = false; row.merged_by = null; row.state = 'open'; row.closed_at = null;
+  for (const mine of [true, false]) {
+    const start = await pulls(['x/demo'], mine, { pulls: {}, pullSince: tick - 60000 }, async route => { if (route.endsWith('/pulls/1')) throw Error('offline'); return get(route); }, tick);
+    row.state = 'closed'; row.closed_at = at; let state = start.after;
+    for (const [minutes, count] of [[15, 1], [30, 0]]) { const seen = await pulls(['x/demo'], mine, state, get, tick + minutes * 60000); assert.equal(seen.events.length, count, `first read failed, ${mine}, ${minutes}`); state = seen.after; }
+    row.state = 'open'; row.closed_at = null;
+  }
+  row.state = 'closed'; row.closed_at = at;
+  // GitHub fails when it is asked who closed it, and answers only at a much later look.
+  row.user.login = 'test'; closer = 'keeper'; row.merged = false; row.merged_by = null;
+  for (const [mine, watch] of [[true, []], [false, [key]]]) {
+    let state = { ...alone.after, pullSince: tick, pulls: { [key]: { ...alone.after.pulls[key], own: true } } };
+    for (const [minutes, broken, count] of [[15, true, 0], [30, true, 0], [45, false, 1], [60, false, 0]]) {
+      const seen = await pulls([], mine, state, async route => { if (broken && route.endsWith('/issues/1')) throw Error('offline'); return get(route); }, tick + minutes * 60000, watch);
+      assert.equal(seen.events.length, count, `${mine}, after ${minutes} minutes`); state = seen.after;
+    }
+  }
+  [comments, row.failed, row.mergeable] = kept; row.user.login = 'other'; closer = undefined; row.merged = false; row.merged_by = null;
   routes = []; await look(closed.after, [], false, [key]);
   assert.deepEqual(routes, ['user', 'repos/x/demo/pulls/1']);
   row.state = 'open'; row.closed_at = null; comments.push(comment('member', 10, '@test'));

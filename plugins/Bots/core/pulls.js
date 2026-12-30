@@ -98,7 +98,7 @@ async function pulls(repos, mine, before, get, look = Date.now(), watch = [], sk
   for (const [key, old] of Object.entries(previous)) {
     if (!keep(key)) { after[key] = { reset: true, closed: previous[key]?.closed }; continue; }
     if (old.closed) after[key] = old;
-    if (!old.closed && (mine ? old.own : repos.includes(key.split('#')[0]))) keys.add(key);
+    if (!old.closed && (mine ? old.own || old.retry != null : repos.includes(key.split('#')[0]))) keys.add(key);
   }
   for (const key of keys) {
     if (!keep(key)) { after[key] = { reset: true, closed: previous[key]?.closed }; continue; }
@@ -129,8 +129,11 @@ async function pulls(repos, mine, before, get, look = Date.now(), watch = [], sk
       const heard = old?.retry ?? (old?.reset ? undefined : old?.closedAt + 1);   // + 1: a comment sent with the closing is old
       const fresh = at => !firstSight || newPR || heard != null && at != null && at >= heard;
       const closedReason = merged ? 'PR merged' : 'PR closed';
-      const closeWake = own ? (merged ? String(first.merged_by?.login || '').toLowerCase() !== login : !!old && !old.closed) : watched && !!old;
-      const historical = !(fresh(closedAt) || old?.closed && !old.reset) || (closedAt < since && !(watched && old));
+      const historical = !(fresh(closedAt) || old?.closed && !old.reset) || (closedAt < since && (!old || old.closed && !watched));   // one that was open at the last look is news, however late it is read
+      const told = closed && !historical && (own ? merged || !!old && !old.closed : watched && !!old);
+      // Only the issue of a pull request names who closed it without a merge.
+      const closer = !told ? '' : loginOf({ user: merged ? first.merged_by : (await get(`repos/${repo}/issues/${number}`)).closed_by });
+      const closeWake = told && closer !== login;   // what the person did is no news to them
       if (closed && (!old || old.closed) && (historical || !closeWake)) {
         after[key] = { ...old, own, sha, closed, closedAt };
         if (!historical) {
@@ -185,7 +188,7 @@ async function pulls(repos, mine, before, get, look = Date.now(), watch = [], sk
       if (conflict && !old?.conflict) item('Merge conflict', first.title, own);
       if (opened) skipped.push(note('PR activity', 'PR opened', lifecycle, openedAt));
       if (justClosed) {
-        if (closeWake) item(closedReason, lifecycle, true, closedAt);
+        if (closeWake) item(closedReason, lifecycle, true, closedAt, closer);
         else if (!historical) skipped.push(note('PR activity', closedReason, lifecycle, closedTime));
       }
       if (old && old.sha !== sha && !reasons.length) item(loginOf(first.head) === login ? 'Your own action' : 'New head without an item that needs you', first.title, false);
