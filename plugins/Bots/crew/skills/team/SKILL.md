@@ -5,7 +5,7 @@ description: Lead named helpers who share findings on a board. Use when asked fo
 
 # Crew
 
-Use one agent for short work. For a crew, two helpers suit long work; take a third only for a separate part. More parts than helpers go on the board with `need`; whoever is free takes the next. Give each its part, files, inputs, expected handover and check. Agree on how parts fit; run overlapping or dependent work in order.
+Use one agent for short work. For a crew, two helpers suit long work; take a third only for a separate part. More parts than helpers go on the board with `need`; whoever is free takes the next. What several parts wait for is not for the board: write it yourself while they start. Give each its part, files, inputs, expected handover and check. Agree on how parts fit; run overlapping or dependent work in order.
 
 Start named background helpers with Agent. Begin each brief with `Crew: parser, reviewer` (list all names); the Agent call's `description` says its part, and the others see it. The hook adds the board rules. Give helpers the task and what they may need from each other; don't repeat the rules.
 
