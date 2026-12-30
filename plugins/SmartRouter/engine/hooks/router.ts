@@ -48,7 +48,7 @@ export const register: Register = on => {
       } else {
         if (typeof job !== 'string') return { result: 'Supply a job.' }
         let session: string | undefined
-        if (typeof kind === 'string') try { session = await $.session.id() } catch {}
+        try { session = await $.session.id() } catch {}
         route = `/route?${new URLSearchParams({ size, job, ...(typeof kind === 'string' ? { kind } : {}), ...(session ? { session } : {}) })}`
       }
       const answer = await ask($, at, route)

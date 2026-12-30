@@ -6,7 +6,7 @@ const { definePlugin } = require('../_api');
 const { legacyModel } = require('./legacy');
 const { selectModel } = require('./models');
 const { choose, sizes, jobs, defaults, pressure } = require('./choose');
-const { wallet, reader, claude, planReader, codex, codexLimits, loaded, gpu, gpuReady } = require('./limits');
+const { wallet, reader, claude, further, planReader, codex, codexLimits, loaded, gpu, gpuReady } = require('./limits');
 
 const { kinds, history, record, read: readSettings } = require('./learning');
 const { manager } = require('../_core/chats');
@@ -171,6 +171,15 @@ function currentChatModel(app, id) {
   return typeof model === 'string' && /(?:^|[- .])(?:claude|opus|sonnet|haiku|fable)(?:$|[- .])/i.test(model) ? model : undefined;
 }
 
+// For a chat on a further Claude account that account is "Claude": gives { read, providers } as it has to see them.
+function forChat(model, read, providers, home) {
+  const id = /^(claude-\d+):/.exec(model ?? '')?.[1], own = id && providers().find(p => p.id === id);
+  if (!own) return { read, providers };
+  let seen = {};
+  try { seen = JSON.parse(fs.readFileSync(path.join(home, 'Limits.json'), 'utf8')); } catch {}
+  return { read: async fresh => (await read(fresh)).map(l => l.id === 'claude' ? further(seen, own) : l), providers: () => providers().filter(p => p.id !== id) };
+}
+
 let active;
 module.exports = Object.assign(definePlugin({
   name: 'SmartRouter',
@@ -209,7 +218,8 @@ module.exports = Object.assign(definePlugin({
       }
       if (url.pathname !== '/route') { res.writeHead(404).end(); return; }
       const kind = url.searchParams.get('kind');
-      res.end(await advise(url.searchParams.get('size'), url.searchParams.get('job'), read, shares, providers, kind, kind && readSettings(preferences), kind && history(feedback), kind ? nativeCatalog(ctx.electron) : null, kind ? currentChatModel(manager(modules), url.searchParams.get('session')) : undefined, tickets.issue));
+      const chatModel = currentChatModel(manager(modules), url.searchParams.get('session')), its = forChat(chatModel, read, providers, home);
+      res.end(await advise(url.searchParams.get('size'), url.searchParams.get('job'), its.read, shares, its.providers, kind, kind && readSettings(preferences), kind && history(feedback), kind ? nativeCatalog(ctx.electron) : null, kind ? chatModel : undefined, tickets.issue));
     });
     try {
       await gateway.listen();
@@ -226,4 +236,4 @@ module.exports = Object.assign(definePlugin({
     state?.detach?.();
     state?.gateway?.stop();
   },
-}), { advise, sources, connected, receipts, currentChatModel });
+}), { advise, sources, connected, forChat, receipts, currentChatModel });

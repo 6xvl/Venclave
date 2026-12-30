@@ -29,6 +29,16 @@ async function claude(findPlan) {
       typeof entry?.display_name === 'string' && /^[\w .-]{1,50}$/.test(entry.display_name) ? row(`Weekly · ${entry.display_name}`, entry) : []) : [])];
 }
 
+// A further Claude account, from what its own answers told (the Limits plugin keeps that). In place of the first account's
+// reading, for a chat on that account: its helpers run on the same one.
+function further(seen, { id, name }, now = Date.now()) {
+  const last = seen?.[id], at = Number.isFinite(last?.at) && last.at <= now ? last.at : 0, old = now - at > 600000;
+  const kept = (Array.isArray(last?.windows) ? last.windows : []).filter(Boolean), over = w => !(Date.parse(w.resets) > now);
+  // A limit is full again after its reset, but in old numbers nobody knows what was used since.
+  const windows = old && kept.some(over) ? [] : kept.flatMap(w => windowOf(w.label === 'five_hour' ? '5-hour limit' : 'Weekly · all models', over(w) && w.resets ? 0 : w.used, over(w) ? null : w.resets));
+  return { id: 'claude', name, kind: 'subscription', windows, ready: windows.length > 0, why: windows.length ? 'its own answers' : 'unknown', ...(windows.length && old && { staleAt: at }) };
+}
+
 function codex(signal, folder) {
   return new Promise((resolve, reject) => {
     const win = process.platform === 'win32';
@@ -180,4 +190,4 @@ function reader(sources, timeout = 3500) {
   }
   return (fresh = false) => Promise.all(Object.entries(typeof sources === 'function' ? sources() : sources).map(([id, source]) => one(id, source, fresh && (ids[id]?.[1] || source.kind) !== 'free')));
 }
-module.exports = { wallet, reader, claude, planReader, codex, codexWindows, codexLimits, loaded, gpu, gpuReady };
+module.exports = { wallet, reader, claude, further, planReader, codex, codexWindows, codexLimits, loaded, gpu, gpuReady };
