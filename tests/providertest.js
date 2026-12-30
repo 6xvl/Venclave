@@ -3,7 +3,7 @@
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { spawn } = require('child_process');
 const { open, signed } = require('../plugins/Providers/router.js');
-const { keyIn, look, shortNames, calledBy, senders, helpers, writeAgents } = require('../plugins/Providers/index.js'), logoFor = require('../plugins/Providers/logos');
+const { keyIn, look, shortNames, calledBy, senders, helpers, writeAgents } = require('../plugins/Providers/index.js'), logoFor = require('../plugins/_core/logos');
 const { mostUsed, untitled, titleModule } = require('../plugins/Providers/app.js');
 const { chats, engines } = require('../plugins/_core/engines');
 

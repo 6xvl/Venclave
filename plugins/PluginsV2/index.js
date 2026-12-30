@@ -32,7 +32,7 @@ module.exports = definePlugin({
     if (active) return;
     const { app, webContents } = ctx.electron;
     const { electron, chrome, node } = process.versions, versions = { claude: app.getVersion?.(), electron, chromium: chrome, node };
-    const script = '(function () {' + ['mark.js', '../_core/icons.js', '../_core/stage.js', 'look/sprites.js', 'look/scene.js', 'look/icons.js', 'themes.js', 'providers.js', 'voice.js', 'ui.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();';
+    const script = '(function () {' + ['mark.js', '../_core/icons.js', '../_core/stage.js', '../_core/sprites.js', 'look/scene.js', 'look/icons.js', 'themes.js', 'providers.js', 'voice.js', 'ui.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();';
     const st = { wcs: new Map(), onWcCreated: null, timer: null, busy: new Set(), told: new Map(), toldProviders: new Map() };
 
     const inject = wc => {

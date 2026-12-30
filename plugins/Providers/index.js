@@ -13,7 +13,7 @@ const { known: knownIn, isClaude, EARLIER } = require('../_core/known');
 const { records: recordsIn } = require('./records');
 const { keys: keysIn, binding } = require('./keys');
 const { bound, test, made } = require('./own');
-const logoFor = require('./logos');
+const logoFor = require('../_core/logos');
 const tab = require('./tab');
 
 const TRIES = 60, AGAIN = 2000, LOOK = 15000, HOUR = 60 * 60 * 1000, SOON = 60 * 1000, MANY = 25, FIRST = 10;

@@ -1,5 +1,5 @@
 const { spawn, execFile } = require('node:child_process');
-const { loadedModule, unloadedModule } = require('../Providers/app');
+const { loadedModule, unloadedModule } = require('../_core/app-modules');
 
 const ids = { claude: ['Claude', 'subscription'], codex: ['Codex', 'subscription'], local: ['Qwen', 'free'], deepseek: ['DeepSeek', 'money'] };
 const percent = x => typeof x === 'number' && Number.isFinite(x) && x >= 0;

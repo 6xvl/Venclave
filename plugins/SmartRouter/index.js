@@ -237,3 +237,4 @@ module.exports = Object.assign(definePlugin({
     state?.gateway?.stop();
   },
 }), { advise, sources, connected, forChat, receipts, currentChatModel });
+require('../_core/ai-limits').give({ sources, connected, reader, planReader });

@@ -1,7 +1,7 @@
 // `send` has the app upload a file for the account it is signed in to. The app's own function signs itself in, so no login comes by here.
 // `allowed` asks the app whether it may fetch files of that organization, by its own rules.
 const fs = require('node:fs'), path = require('node:path');
-const { loadedModule, unloadedModule } = require('../../Providers/app');
+const { loadedModule, unloadedModule } = require('../app-modules');
 
 const MOST = 100 * 1024 * 1024, ADDRESS = '/api/oauth/file_upload', LANE = 'desktop_linked_computer', RULE = 'chat_file_store_download', SCREEN = 'another organization on screen';
 // Its name changes with each version of the app, its address doesn't.

@@ -4,7 +4,8 @@ const { definePlugin } = require('../_api');
 const { manager } = require('../_core/chats');
 const { onPages } = require('../_core/pages');
 const { carried, rowsOf } = require('./rows');
-const logoFor = require('../Providers/logos');
+const logoFor = require('../_core/logos');
+const limits = require('../_core/ai-limits');
 let leave;
 
 const logo = (id, name) => { const uri = logoFor(id, name)?.uri; return uri ? `url("${uri}")` : ''; };
@@ -14,9 +15,16 @@ module.exports = definePlugin({
   name: 'Limits',
   start(ctx) {
     leave?.();
-    const { sources, connected } = require('../SmartRouter'), { reader, planReader } = require('../SmartRouter/limits');
     const main = process.mainModule, modules = ctx.modules || main?.require('module')._cache || {}, file = path.join(ctx.userDir, 'data', 'Limits.json');
-    const providers = connected(ctx.userDir), plan = planReader(modules, f => main.require(f)), read = reader(() => sources(plan, providers, path.join(ctx.userDir, 'data')), 9000);
+    let from = null, providers = () => [], read = async () => [{ id: 'claude', name: 'Claude', windows: [], why: 'unknown' }];
+    const ready = () => {   // the router's folder may be loaded after this one, or again
+      const it = limits.get();
+      if (!it || it === from) return;
+      try { providers = it.connected(ctx.userDir); } catch (error) { ctx.log('The other AIs could not be listed: ' + error.message); return; }
+      from = it;
+      const plan = it.planReader(modules, f => main.require(f));
+      read = it.reader(() => it.sources(plan, providers, path.join(ctx.userDir, 'data')), 9000);
+    };
     const modelOf = chat => app?.sessions.get(chat)?.model;
     const further = () => providers().filter(p => p.provider === 'claude');
     const shown = new Map();   // chat -> the model it had when the page last heard of it
@@ -47,13 +55,15 @@ module.exports = definePlugin({
 
     const waiting = () => providers().filter(p => p.provider !== 'claude' && p.id !== 'local' && p.model).map(p => ({ id: p.id, name: p.name, kind: p.id === 'deepseek' || p.provider === 'deepseek' ? 'money' : 'subscription', windows: [], reading: true }));
     const answer = (chat, ticket) => {
+      ready();
       const { ai: here, model } = partsOf(modelOf(chat));
       shown.set(chat, modelOf(chat));
       return `window.__VenclaveLimits.load(${JSON.stringify({ ticket, here, rows: rowsOf({ accounts: further(), seen, read: last ?? [{ id: 'claude', name: 'Claude', windows: [], reading: true }, ...waiting()], readAt: lastAt, here, model, logo }) })})`;
     };
-    const script = ['../_core/chatof.js', '../_core/icons.js', '../_core/motion.js', '../PluginsV2/look/sprites.js', 'tree.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
+    const script = ['../_core/chatof.js', '../_core/icons.js', '../_core/motion.js', '../_core/sprites.js', 'tree.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
     // { chat, ticket, read }: what is known comes at once, and what has to be asked for when it is there.
     pages = onPages(ctx, script, '__VenclaveLimits', ({ chat, ticket, read: ask }) => {
+      ready();
       if (ask) read().then(got => { if (over) return; last = got; lastAt = Date.now(); changed(); }, () => {});
       return answer(chat, ticket);
     });

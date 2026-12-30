@@ -39,6 +39,7 @@ const html = `<!doctype html><meta charset=utf8><style>body{margin:0;background:
   const router = require('../plugins/SmartRouter'), limits = require('../plugins/SmartRouter/limits'), was = [router.sources, router.connected, limits.reader];
   let reads = 0, give = read;
   router.sources = () => ({}); router.connected = () => () => [...accounts.map(a => ({ ...a, provider: 'claude' })), { id: 'codex', name: 'Codex', provider: 'codex', model: 'm' }]; limits.reader = () => async () => { reads++; return give; };
+  require('../plugins/_core/ai-limits').give({ sources: router.sources, connected: router.connected, reader: limits.reader, planReader: limits.planReader });
   const app = Object.assign(new EventEmitter(), { sessions: new Map([['local_1', { model: 'claude-2:claude-opus-5-6' }], ['local_2', { model: 'claude-opus-5-6' }], ['local_3', { model: 'claude-3:claude-opus-5-6' }]]) });
   const wc = { isDestroyed: () => false, isFocused: () => true, getURL: () => 'https://claude.ai/x', on() {}, once() {}, removeListener() {}, executeJavaScript: c => ev(c) };
   const plugin = require(DIR), ctx = { pluginDir: DIR, userDir: home, log() {}, modules: { a: { exports: { claudeCodeSessionManager: app } } }, electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };

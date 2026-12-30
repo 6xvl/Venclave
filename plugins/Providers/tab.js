@@ -30,7 +30,7 @@ function stateOf({ on, broken, builtIn, local, near, needsKey, state, models, na
   })[state] || ['Not checked yet', 'off', ''];
 }
 
-const logoFor = require('./logos');
+const logoFor = require('../_core/logos');
 
 module.exports = function tab({ accounts, logins, builtIn, providers, records, keys, states, keyOf, known, keyInFile, check, build, show, chats, browse }) {
   let rev = 0, last = '', held = null, line = Promise.resolve();   // held: a key that was typed for a provider still being added

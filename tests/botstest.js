@@ -258,7 +258,7 @@ function boundaries() {
         const target = relative.split(path.sep)[0];
         if (target === name || target.startsWith('_') || target === '..') continue;
         const existing = { 'SmartRouter/index.js': ['../Providers', '../Providers/providers/deepseek', '../Providers/keys'],
-          'SmartRouter/limits.js': ['../Providers/app'], 'Providers/view.js': ['../ChatSearch/call-line'] };
+          'Providers/view.js': ['../ChatSearch/call-line'] };
         assert(existing[`${name}/${file.replaceAll('\\', '/')}`]?.includes(specifier), `${source} must not require ${specifier}`);
       }
     }

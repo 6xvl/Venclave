@@ -1,5 +1,5 @@
 const fs = require('fs'), path = require('path'), assert = require('assert/strict');
-const logo = require('../plugins/Providers/logos');
+const logo = require('../plugins/_core/logos');
 const read = f => fs.readFileSync(path.join(__dirname,'../plugins',f+'.js'),'utf8');
 const shots = process.argv[2], before = process.argv[3] === 'before';
 const models = ['Opus 5.6','Fable 5.2','Haiku 4.5','Opus 5.5','Opus 4.6','Sonnet 4.6','Sonnet 4.5','Opus 4.8','Opus 4.7','Opus 4.5'].map((name,i)=>({name,id:'m'+i,section:i<3?'main':'overflow'}));
