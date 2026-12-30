@@ -190,6 +190,61 @@ async function test() { try {
   for (const how of ['claim', 'need', 'post']) assert.match((await there('z', how, { task: '2', finding: 'n' })).result, /^The board is full/);
   assert.doesNotMatch((await there(undefined, 'look')).result, /Who does what/, 'a full board changes no job');
 
+  // One checks while the others build: each part as it is handed over, a fix too, and nobody waits when all is done.
+  await fresh(); await start('k', 'kim', 'kim, lou, max'); await start('l', 'lou', 'kim, lou, max'); await start('m', 'max', 'kim, lou, max');
+  const instant = async ask => { const before = sleeps.length, got = await ask; assert.equal(sleeps.length, before, 'no waiting'); return got.result; };
+  const wake = async waiting => { await new Promise(go => setImmediate(go)); sleeps.splice(0).forEach(go => go()); return (await waiting).result; };
+  let turn = call('k', 'check'); assert.equal(sleeps.length, 1, 'the checker may wait without a post');
+  await call('l', 'claim', { task: 'parser' });
+  assert.match((await call('l', 'done', { task: 'parser', notes: 'node p.js' })).result, /^Handover posted\.\n/, 'not finished while it is unchecked');
+  assert.match(await wake(turn), /^Check now: job 1 "parser"\.\n[^]*30 seconds[^]*\nlou: Handover, job 1 "parser": node p\.js/);
+  await call('m', 'claim', { task: 'pages' });
+  const lou = call('l', 'look'); assert.equal(sleeps.length, 1, 'a builder stays while something is being checked');
+  await call('k', 'need', { task: 'fix parser', notes: 'p("") throws' });
+  assert.match(await wake(lou), /kim \(open job\): job 3 "fix parser": p\(""\) throws/);
+  await call('l', 'claim', { task: '3' }); await call('l', 'done', { task: '3', notes: 'fixed' }); await call('m', 'done', { task: '2', notes: 'ok' });
+  assert.match(await instant(call('k', 'check')), /^Check now: job 3 "fix parser"; job 2 "pages"\./, 'the fix is checked too, several at once');
+  turn = call('k', 'check'); finish('m'); await call('l', 'look');
+  assert.match(await instant(call('l', 'look')), /No open job is left\. If your own part/, 'nobody waits when all is checked');
+  finish('l'); assert.match(await wake(turn), /^Everything handed over is checked\. Finish/);
+  // A builder who ends with a job in hand keeps nobody waiting, and a checker who ends neither.
+  await start('m2', 'max', 'kim, lou, max'); await call('m2', 'claim', { task: 'left behind' }); turn = call('k', 'check'); finish('m2'); assert.match(await wake(turn), /^Everything handed over/);
+  await call(undefined, 'claim', { task: 'by lead' }); turn = call('k', 'check'); assert.equal(sleeps.length, 1, 'waits for the lead'); await call(undefined, 'done', { task: 'by lead', notes: 'x' });
+  assert.match(await wake(turn), /^Check now: job 5 "by lead"/); finish('k');
+  // A checker who stops halfway: the part goes to the next one, and the lead sees that it is unchecked.
+  await fresh(); await start('k', 'kim', 'kim, lou, max'); await start('l', 'lou', 'kim, lou, max'); await start('m', 'max', 'kim, lou, max');
+  await call('l', 'post', { finding: 'a' }); await call('m', 'post', { finding: 'b' }); await call('l', 'look');
+  turn = call('k', 'check'); const pair = [call('l', 'look'), call('m', 'look')].map(x => x.then(y => y.result));
+  assert.equal(await Promise.race([turn.then(() => 'ended'), new Promise(go => setImmediate(() => go('waits')))]), 'waits', 'waiting builders who handed nothing over are not finished');
+  assert.match(await pair[1], /No other helper/); await call('m', 'done', { task: 'one', notes: 'x' });
+  assert.match(await wake(turn), /^Check now: one\./); await pair[0]; finish('k');
+  assert.match((await call(undefined, 'look')).result, /\nNot checked yet: one$/);
+  await start('k2', 'kim', 'kim, lou, max'); assert.match(await instant(call('k2', 'check')), /^Check now: one\./); finish('l'); finish('m');
+  assert.match(await instant(call('k2', 'check')), /^Everything handed over is checked/); assert.doesNotMatch((await call(undefined, 'look')).result, /Not checked/); finish('k2');
+  // A fix goes up while the builder waits: the checker stays until it is fixed and checked, or left lying.
+  const stays = async (asked, why) => assert.equal(await Promise.race([asked.then(() => 'ended'), new Promise(go => setImmediate(() => go('waits')))]), 'waits', why);
+  for (const taken of [true, false]) {
+    await fresh(); await start('k', 'kim', 'kim, lou'); await start('l', 'lou', 'kim, lou'); await call('l', 'done', { task: 'one', notes: 'x' }); await call('k', 'check');
+    const builder = call('l', 'look'); await call('k', 'need', { task: 'fix one', notes: 'bad' }); turn = call('k', 'check'); await stays(turn, 'the builder has not seen the fix');
+    sleeps.splice(0).forEach(go => go()); assert.match((await builder).result, /fix one/); await stays(turn, 'the builder is deciding');
+    if (taken) { await call('l', 'claim', { task: 'fix one' }); await call('l', 'done', { task: 'fix one', notes: 'y' }); assert.match(await wake(turn), /^Check now: job 1 "fix one"/); }
+    else { assert.match(await instant(call('l', 'look')), /Still open: job 1/); await stays(turn, 'told, not decided'); assert.match(await instant(call('l', 'look')), /No other helper is available[^]*Still open: job 1/); finish('l'); assert.match(await wake(turn), /^Everything[^]*Still open: job 1/); }
+    finish('k'); finish('l');
+  }
+  // Two checkers don't wait for each other, but for what the other has in hand.
+  await fresh(); await start('k', 'kim', 'kim, lou, max'); await start('m', 'max', 'kim, lou, max'); await start('l', 'lou', 'kim, lou, max'); await call('l', 'done', { task: 'one', notes: 'x' });
+  await call('k', 'check'); turn = call('m', 'check'); finish('l'); await stays(turn, 'the other still checks');
+  assert.match(await instant(call('k', 'check')), /^Everything handed over/); finish('k'); assert.match(await wake(turn), /^Everything handed over/); finish('m');
+  // The lead checks a single builder.
+  await fresh(); await start('q', 'quin', 'quin'); await call('q', 'done', { task: 'all', notes: 'x' }); assert.match(await instant(call(undefined, 'check')), /^Check now: all\./);
+  assert.match(await instant(call(undefined, 'check')), /^Nothing to check yet/); finish('q'); assert.match(await instant(call(undefined, 'check')), /^Everything handed over/);
+  // Without a checker the last handover says so at once.
+  await fresh(); await start('n', 'nat', 'nat, ove'); await start('o', 'ove', 'nat, ove'); await call('n', 'claim', { task: 'a' }); await call('o', 'claim', { task: 'b' });
+  assert.doesNotMatch((await call('n', 'done', { task: 'a', notes: 'x' })).result, /No open job/);
+  assert.match((await call('o', 'done', { task: 'b', notes: 'x' })).result, /^Handover posted\. No open job is left/);
+  assert.match(await instant(call('n', 'look')), /ove: Handover/); assert.match(await instant(call('n', 'look')), /No open job is left/);
+  finish('n'); finish('o'); chat = hooks;
+
   // Somebody on the lead's list has not started yet: that one can still post.
   await start('a1', 'alpha', 'alpha, beta. You are alpha'); await call('a1', 'post', { finding: 'from alpha' });
   const early = call('a1', 'look'); assert.equal(sleeps.length, 1, 'waits for one who starts later');
