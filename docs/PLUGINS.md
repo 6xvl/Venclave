@@ -250,6 +250,12 @@ its biggest parts.
 - "Show Claude's list" brings the original back. It also stays when there is no fresh count, and for cloud chats.
 - `node tests/contexttest.js` checks the sums on a real count and the rows in a popup built like Claude's.
 
+## PhoneFiles
+
+Always on. In a chat on a further Claude account the phone stays on the first one, and Claude Code can't upload a file there
+with the chat's login: the server says 403. Only then the app's own upload is asked to do it. It signs itself in, so no login
+passes through Venclave. Every other refusal stays. `node tests/phonefilestest.js` tries it.
+
 ## Limits
 
 The small ring by the message box is a blossom, and its petals are what is left of the AI this chat uses. A press opens the
