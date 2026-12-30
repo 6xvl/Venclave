@@ -1,23 +1,35 @@
 // Runs in Claude's page. Claude shows and hides its sidebar at once. This moves the same elements from where they were to
-// where they are now, and changes nothing about when or how the sidebar opens.
+// where they are now, and changes nothing about when the sidebar opens. The one that comes at the edge slides too, and has
+// the colour of the open one, so that a click which keeps it open changes only the chat's place.
 var before = window.__VenclaveSmooth;
 if (before) before.leave();
 
 var MS = 240, EASE = 'cubic-bezier(.3,0,.1,1)';
 var root = null, moving = [], open = null, look = null, peek = false;
+var HID = '.dframe-root[data-collapsed]:not([data-phone-sheet])', BODY = ' .dframe-sidebar .dframe-sidebar-body';
+// The list is shown on its way out by a rule and not by an animation: Chromium 156 ends the page when the clip and the colour
+// of the list are animated together.
+var sheet = document.createElement('style');
+sheet.textContent = HID + BODY + ',' + HID + BODY + ' .dframe-nav-scroll{background-color:var(--df-web-sidebar-bg)!important}'
+  + HID + '[data-ven-closing] .df-nav-scroll-box{clip-path:none!important;transition:none!important}'
+  + '@media (prefers-reduced-motion:no-preference){:root:not([data-reduce-motion=true]) ' + HID + BODY + '{transform:translateX(-100%)}'
+  + ':root[dir=rtl]:not([data-reduce-motion=true]) ' + HID + BODY + '{transform:translateX(100%)}'
+  + ':root:not([data-reduce-motion=true]) ' + HID + '[data-hovering]' + BODY + '{transform:none}'
+  + ':root:not([data-reduce-motion=true]) ' + HID + '[data-peeked]' + BODY + '{transition:transform ' + MS + 'ms ' + EASE + ',opacity 0s ' + MS + 'ms!important}'
+  + ':root:not([data-reduce-motion=true]) ' + HID + '[data-peeked][data-hovering]' + BODY + '{transition:transform ' + MS + 'ms ' + EASE + ',opacity 0s!important}}';
+document.head.append(sheet);
 
 function calm() { return matchMedia('(prefers-reduced-motion:reduce)').matches || !!document.querySelector('[data-reduce-motion="true"]'); }
 function room() { var c = document.querySelector('.dframe-content-inner'); return c ? parseFloat(getComputedStyle(c).paddingInlineStart) || 0 : 0; }
-function stop() { moving.forEach(function (a) { a.cancel(); }); moving = []; }
+function stop() { moving.forEach(function (a) { a.cancel(); }); moving = []; if (root) root.removeAttribute('data-ven-closing'); }
 function move(e, frames) { if (e) moving.push(e.animate(frames, { duration: MS, easing: EASE })); }
 
-// How it looks while it is open: once it is hidden Claude has other colours for it.
+// Where it is while it is open.
 function remember() {
   var side = document.querySelector('.dframe-sidebar');
   if (!open || moving.length || !side) return;
   var s = getComputedStyle(side), r = side.getBoundingClientRect();
-  var list = side.querySelector('.dframe-nav-scroll');
-  look = { color: s.backgroundColor, list: list ? getComputedStyle(list).backgroundColor : '', left: r.left, top: r.top, width: r.width };
+  look = { color: s.backgroundColor, left: r.left, top: r.top, width: r.width };
 }
 function change() {
   var now = !root.hasAttribute('data-collapsed');
@@ -37,17 +49,15 @@ function change() {
   } else if (look) {
     var wide = look.width, at = from === null ? wide : from, r = body.getBoundingClientRect(), t = new DOMMatrix(getComputedStyle(body).transform);
     var x = look.left - (r.left - t.m41), height = r.top - look.top;   // from where Claude keeps it hidden to where it was
-    var frame = function (left) { return { opacity: 1, clipPath: 'inset(' + -height + 'px 0 0 0)', backgroundColor: look.color, boxShadow: '0 ' + -height + 'px 0 0 ' + look.color, borderRadius: '0', transform: 'translateX(' + (x + rtl * left) + 'px)' }; };
+    var frame = function (left) { return { opacity: 1, clipPath: 'inset(' + -height + 'px 0 0 0)', boxShadow: '0 ' + -height + 'px 0 0 ' + look.color, borderRadius: '0', transform: 'translateX(' + (x + rtl * left) + 'px)' }; };
     move(document.querySelector('.dframe-content-inner'), [{ paddingInlineStart: at + 'px' }, { paddingInlineStart: to + 'px' }]);
+    root.setAttribute('data-ven-closing', '');
     move(body, [frame(at - wide), frame(-wide)]);
-    var list = body.querySelector('.dframe-nav-scroll');
-    if (list && look.list) move(list, [{ backgroundColor: look.list }, { backgroundColor: look.list }]);
-    body.querySelectorAll('.df-nav-scroll-box').forEach(function (b) { move(b, [{ clipPath: 'none' }, { clipPath: 'none' }]); });
   }
   var mine = moving;
-  Promise.allSettled(mine.map(function (a) { return a.finished; })).then(function () { if (moving === mine) { moving = []; remember(); } });
+  Promise.allSettled(mine.map(function (a) { return a.finished; })).then(function () { if (moving === mine) { stop(); remember(); } });
 }
-// Claude shows the hidden one while the mouse is at the edge: that is its own move, and not to be covered. The chat moves on.
+// Claude shows the hidden one while the mouse is at the edge: that is the sheet's move, and not to be covered. The chat moves on.
 // `peek` stays what it was until now, since Claude can open it and end this in one step.
 function hover() {
   peek = !open && root.hasAttribute('data-hovering') && root.hasAttribute('data-peeked');
@@ -71,7 +81,7 @@ find();
 
 window.__VenclaveSmooth = {
   leave: function () {
-    stop(); watch.disconnect(); page.disconnect();
+    stop(); watch.disconnect(); page.disconnect(); sheet.remove();
     ['pointerdown', 'keydown'].forEach(function (n) { window.removeEventListener(n, press, true); });
     delete window.__VenclaveSmooth;
   },

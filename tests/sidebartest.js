@@ -4,7 +4,7 @@ const path = require('path'), assert = require('assert');
 const edge = require('./edge');
 const shots = process.argv[2], DIR = path.join(__dirname, '../plugins/SmoothSidebar');
 const html = `<!doctype html><meta charset=utf8><style>
-  body{margin:0;background:#1a1722;color:#eee;font:14px system-ui}
+  :root{--df-web-sidebar-bg:rgb(12,10,18)}body{margin:0;background:#1a1722;color:#eee;font:14px system-ui}
   .dframe-root{position:relative;height:100vh;overflow:hidden}
   .dframe-content{position:absolute;inset:0}.dframe-content-inner{box-sizing:border-box;height:100%;padding-inline-start:300px}
   .dframe-sidebar{position:absolute;left:0;top:0;bottom:0;width:300px;padding-top:44px;box-sizing:border-box;display:flex;background:rgb(12,10,18);z-index:2}
@@ -32,7 +32,9 @@ const html = `<!doctype html><meta charset=utf8><style>
     plugin.start(ctx); await nap(50);
     await hide(true);
     const start = await at(0), mid = await at(0.5), last = await at(0.999);
-    assert.deepEqual(start, { edge: 300, top: 44, room: 300, seen: '1', color: 'rgb(12, 10, 18) rgb(12, 10, 18)', list: 'none', n: 4 }, 'it begins where it was, in its colour');
+    assert.deepEqual(start, { edge: 300, top: 44, room: 300, seen: '1', color: 'rgb(12, 10, 18) rgb(12, 10, 18)', list: 'none', n: 2 }, 'it begins where it was, in its colour');
+    // The clip and the colour of the list, animated together, end the page in the Chromium of Claude 20.
+    assert.equal(await ev(`document.getAnimations().filter(a=>a.effect.target.matches('.dframe-nav-scroll,.df-nav-scroll-box')||a.effect.getKeyframes().some(k=>'backgroundColor' in k)).length`), 0, 'the list is not animated');
     assert(mid.edge > 10 && mid.edge < 290 && Math.abs(mid.edge - mid.room) <= 1, 'the chat follows its edge: ' + JSON.stringify(mid));
     assert(last.edge <= 1 && last.room <= 1);
     await at(0.4); await page.shot('sidebar-half');
@@ -47,8 +49,15 @@ const html = `<!doctype html><meta charset=utf8><style>
     const hover = on => ev(`(async()=>{const r=document.querySelector('.dframe-root');for(const a of ['data-hovering','data-peeked'])r.toggleAttribute(a,${on});await 0})()`);
     await hide(true); const half = await at(0.4); await hover(true);
     const shown = await at(0.4);
-    assert.deepEqual([shown.n, shown.room], [1, half.room], 'the chat goes on without a jump');
+    assert.equal(shown.room, half.room, 'the chat goes on without a jump');
     await end(); assert.equal((await at(0)).n, 0);
+    // It slides in and out, and looks like the open one.
+    await hover(false); await end(); await ev(`document.querySelector('.dframe-root').toggleAttribute('data-peeked',true)`); await hover(true);
+    const first = await at(0.02), inside = await at(0.4), there = await at(0.999);
+    assert(first.edge < 60 && inside.edge > first.edge && inside.edge < 300 && there.edge >= 299, 'it slides in: ' + JSON.stringify([first, inside, there]));
+    assert.deepEqual([there.seen, there.color], ['1', 'rgb(12, 10, 18) rgb(12, 10, 18)']); await end();
+    await ev(`document.querySelector('.dframe-root').removeAttribute('data-hovering')`); const out = await at(0.4);
+    assert(out.edge > 0 && out.edge < 300 && out.seen === '1', 'and out: ' + JSON.stringify(out)); await end(); await hover(true); await end();
     await ev(`(async()=>{const r=document.querySelector('.dframe-root');for(const a of ['data-hovering','data-peeked','data-collapsed'])r.removeAttribute(a);await 0})()`);
     assert.equal((await at(0)).edge, 300, 'it was in sight already, only the chat moves'); await end();
     // For those who want no motion, and after the plugin is off, it is as before.
