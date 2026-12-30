@@ -16,6 +16,8 @@ var sheet = document.createElement('style');
 sheet.textContent = HID + BODY + ',' + HID + BODY + ' .dframe-nav-scroll{background-color:var(--df-web-sidebar-bg)!important}'
   + HID + BODY + ' .df-sidebar-ground,' + HID + BODY + ' .df-section-lifted:before{--df-web-sidebar-bg:inherit!important}'
   + HID + BAND + ',' + HID + ' .dframe-sidebar-edge-hint{background-color:var(--ven-side,var(--cds-surface-popover))!important}'
+  // No shadow of the list on its part in the title bar: the two are one.
+  + HID + '[data-wco]:is([data-hovering],[data-peeked]:not([data-drawn-as]))' + BODY + ':not([data-closing]){clip-path:inset(0 -60px -60px)}'
   + HID + '[data-ven-closing] .df-nav-scroll-box{clip-path:none!important;transition:none!important}'
   + '@media (prefers-reduced-motion:no-preference){' + rule(LIVELY, '', 'transform:translateX(-100%)')
   + rule(':root:is([dir=rtl],[data-sidebar-at-end]):not([data-reduce-motion=true]) ', '', 'transform:translateX(100%)')

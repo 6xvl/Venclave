@@ -38,7 +38,9 @@ window.__VenclaveLimits = (() => {
   // Claude's name for the ring begins with "Usage"; the ring of the context popup has another name.
   const isRing = b => /^(Plan )?usage\b/i.test(b.getAttribute('aria-label') ?? '') && b.querySelector('[data-ring-arc]');
   const ringAt = target => { const b = target instanceof Element && target.closest(RING); return b && b.classList.contains('vl-on') ? b : null; };
-  const chatAt = ring => chatOf(ring) ?? '';
+  // The sidebar that floats has a ring of its own, which belongs to no chat: Claude shows the open chat's limits on it.
+  const current = () => /\/(local_[\w-]+)/.exec(location.pathname)?.[1] ?? '';
+  const chatAt = ring => chatOf(ring) ?? (ring.closest('.dframe-sidebar') ? current() : '');
 
   function blossom(left) {   // 0 to 100, or null
     const petals = [0, 1, 2, 3, 4].map(i => {
@@ -66,7 +68,8 @@ window.__VenclaveLimits = (() => {
       if (mine.dataset.left !== String(value)) { mine.dataset.left = value; mine.innerHTML = blossom(value); }
       b.classList.add('vl-on');
     }
-    if (open && (!open.ring.isConnected || chatAt(open.ring) !== open.chat)) close();
+    // The sidebar that floats keeps its ring for a while after it has gone.
+    if (open && (!open.ring.isConnected || open.ring.matches('.dframe-root[data-collapsed]:not([data-hovering]) .dframe-sidebar *') || chatAt(open.ring) !== open.chat)) close();
   }
   const schedule = () => { frame ||= requestAnimationFrame(rings); };
   const ours = n => (n.nodeType === 1 ? n : n.parentElement)?.closest('.vl-ring,.vl-pop');
@@ -116,6 +119,7 @@ window.__VenclaveLimits = (() => {
     if (!known.has(chat)) { native(ring); return false; }
     const box = el('div', 'vl-pop vl-box'), canvas = el('canvas'), list = el('div'), foot = el('div', 'vl-foot'), swap = el('button', '', "Claude's view");
     canvas.setAttribute('aria-hidden', 'true'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'What is left of your limits'); box.tabIndex = -1; swap.type = 'button';
+    box.setAttribute('data-peek-owner', '');   // the sidebar that floats stays while the mouse is in here
     foot.append(swap); box.append(list, foot, canvas); document.body.append(box);
     const o = open = { ring, chat, box, canvas, list, tree: null, text: '', timer: setInterval(() => ask(chat, true), 60000) };
     swap.onclick = () => { close(); pass = true; try { ring.click(); } finally { pass = false; } };
@@ -162,7 +166,7 @@ window.__VenclaveLimits = (() => {
 
   for (const type of quiet) window.addEventListener(type, hush, true);
   window.addEventListener('pointerout', out, true); window.addEventListener('click', click, true); window.addEventListener('keydown', key, true); window.addEventListener('resize', moved);
-  watch.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-label'] });
+  watch.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-label', 'data-hovering'] });
   schedule();
   claudeLogo().then(path => { if (path) claude = logoOf(path); });
 
@@ -175,7 +179,7 @@ window.__VenclaveLimits = (() => {
       if (open?.chat === chat) fill(open, rows);
     },
     changed() {
-      const shown = new Set([...document.querySelectorAll('.vl-on')].map(chatAt));
+      const shown = new Set([...document.querySelectorAll('.vl-on')].map(chatAt)).add(current());   // known before the sidebar floats, so its ring is a blossom at once
       for (const chat of [...known.keys()]) if (shown.has(chat)) ask(chat); else known.delete(chat);
     },
     leave() {

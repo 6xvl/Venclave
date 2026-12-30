@@ -41,7 +41,7 @@ const html = `<!doctype html><meta charset=utf8><style>body{margin:0;background:
   router.sources = () => ({}); router.connected = () => () => [...accounts.map(a => ({ ...a, provider: 'claude' })), { id: 'codex', name: 'Codex', provider: 'codex', model: 'm' }]; limits.reader = () => async () => { reads++; return give; };
   require('../plugins/_core/ai-limits').give({ sources: router.sources, connected: router.connected, reader: limits.reader, planReader: limits.planReader });
   const app = Object.assign(new EventEmitter(), { sessions: new Map([['local_1', { model: 'claude-2:claude-opus-5-6' }], ['local_2', { model: 'claude-opus-5-6' }], ['local_3', { model: 'claude-3:claude-opus-5-6' }]]) });
-  const wc = { isDestroyed: () => false, isFocused: () => true, getURL: () => 'https://claude.ai/x', on() {}, once() {}, removeListener() {}, executeJavaScript: c => ev(c) };
+  const wc = { isDestroyed: () => false, isFocused: () => true, getURL: () => 'https://claude.ai/x', on() {}, once() {}, removeListener() {}, executeJavaScript: c => ev(c.replaceAll('location.pathname', "(window.at || '')")) };
   const plugin = require(DIR), ctx = { pluginDir: DIR, userDir: home, log() {}, modules: { a: { exports: { claudeCodeSessionManager: app } } }, electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
   const say = (sessionId, rate_limit_info) => app.emit('event', { type: 'message', sessionId, message: { type: 'rate_limit_event', rate_limit_info } });
   const text = () => ev(`(document.querySelector('.vl-box')||{innerText:''}).innerText`), until = async (what, why) => { for (let i = 0; i < 60; i++) { if (await ev(what)) return; await nap(50); } assert.fail(why); };
@@ -90,6 +90,12 @@ const html = `<!doctype html><meta charset=utf8><style>body{margin:0;background:
     await page.click('#ring'); assert.equal(await ev(ring), '2,1');
     await ev(`react(''),ring.setAttribute('aria-label','Usage: 5%'),0`); await until(`${ring} === '0,0'`, 'the popup goes with its chat, and the ring is the original'); 
     await page.click('#ring'); assert.equal(await ev('theirs'), 1); await ev(`theirs=0,react('local_1'),ring.setAttribute('aria-label','Usage: 97%'),0`); await until(`${ring} === '2,0'`, 'and ours again');
+    // The sidebar that floats gets a new ring each time, without a chat: it shows the open one. Elsewhere such a ring stays as it is.
+    await ev(`window.at='/epitaxy/local_1',document.body.insertAdjacentHTML('beforeend','<div class=dframe-root data-collapsed data-hovering><aside class=dframe-sidebar style="position:fixed;left:0;bottom:0">'+ring.outerHTML.replace('id="ring"','id=float')+'</aside></div>'+ring.outerHTML.replace('id="ring"','id=lone')),document.querySelectorAll('#float .vl-ring,#lone .vl-ring').forEach(e=>e.remove()),0`);
+    await until(`document.querySelector('#float .vl-ring')?.dataset.left === '3'`, 'a blossom on the ring of the floating sidebar'); assert.equal(await ev(`!!document.querySelector('#lone .vl-ring')`), false);
+    await page.click('#float'); await until(`/^Claudethis chat/.test((document.querySelector('.vl-box')||{innerText:''}).innerText)`, 'with its popup'); assert.equal(await ev(`document.querySelector('.vl-box').hasAttribute('data-peek-owner')`), true);
+    await ev(`document.querySelector('.dframe-root').removeAttribute('data-hovering'),0`); await until(`!document.querySelector('.vl-box')`, 'the popup goes with the floating sidebar');
+    await ev(`document.querySelector('.dframe-root').remove(),lone.remove(),0`); await until(`${ring} === '2,0'`, 'which goes with it'); await page.over('#ctx');
     // Old numbers say so.
     await ev(`(()=>{const now=Date.now;Date.now=()=>now()+12*60000;window.__now=now})()`); await page.over('#ctx'); await page.over('#ring'); await nap(500);
     assert.match(await ev(`document.querySelector('.vl-tip').innerText`), /Last heard 12 min ago/); await ev(`Date.now=__now,0`); await page.over('#ctx');
