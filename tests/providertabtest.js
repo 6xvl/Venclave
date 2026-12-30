@@ -26,8 +26,10 @@ const html = '<!doctype html><meta charset=utf8><style id=mode></style><body sty
 class Port { postMessage() {} close() {} }
 const session = (id, model) => [id, { sessionId: id, model, backend: { kind: 'local' }, lastActivityAt: Date.now() }];
 const sessions = new Map([session('a', 'claude-opus-5-6')]);
-const app = { sessions, availableCodeModelIds: ['claude-opus-5-6'], setAvailableCodeModels() {}, async applyModelByRestart() { return 'restarted'; }, sessionModelSettings: { async setModel() {}, childModel() {} }, sessionTitleSync: { async maybeTitleViaCli() {} } };
-const logs = [], opened = [], sent = [];
+const app = { sessions, sessionQuerySpawner: { spawnSessionQuery() {} }, availableCodeModelIds: ['claude-opus-5-6'], setAvailableCodeModels() {}, async applyModelByRestart() { return 'restarted'; }, sessionModelSettings: { async setModel() {}, childModel() {} }, sessionTitleSync: { async maybeTitleViaCli() {} } };
+const logs = [], opened = [], sent = [], made = [];
+const accountsOf = require('../plugins/Providers/claude-accounts'), realAccounts = accountsOf.accounts;
+accountsOf.accounts = (...all) => ({ ...realAccounts(...all), async login(id, make) { made.push([id, make]); } });
 
 (async () => {
   await new Promise(r => service.listen(0, '127.0.0.1', r));
@@ -38,10 +40,13 @@ const logs = [], opened = [], sent = [];
   const page = await edge(html, { width: 1000, height: 800, shots }), { ev, nap, click, key } = page;
   // The window of the app: what the plugins run in it goes to the page, and what it gives back is kept to look for keys.
   const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/x', on() {}, once() {}, removeListener() {}, executeJavaScript: async code => { const back = await ev(code); if (!code.includes('.poll()')) sent.push(code); return back; } };
-  const base = { app: { on() {}, removeListener() {} }, shell: { openExternal: u => opened.push(u), openPath() {} }, MessageChannelMain: class { port1 = new Port(); port2 = new Port(); } };
-  const ctx = { venclave: { setting: async () => '' }, userDir: work, pluginDir: path.join(__dirname, '../plugins/Providers'), log: t => logs.push(t), modules: { a: { exports: { claudeCodeSessionManager: app } }, b: { exports: { generateTitle() {}, generateTitleAndBranch() {} } } }, electron: { ...base, webContents: { getAllWebContents: () => [] } } };
+  const base = { safeStorage: { isEncryptionAvailable: () => true, encryptString: t => Buffer.from(t).reverse(), decryptString: b => Buffer.from(b).reverse().toString() }, app: { getPath: () => work, on() {}, removeListener() {} }, shell: { openExternal: u => opened.push(u), openPath() {} }, MessageChannelMain: class { port1 = new Port(); port2 = new Port(); } };
+  // The page's model menu, as the plugin hears it: `picks` answers the question it is waiting with.
+  let picks = null;
+  const chatPage = { ...wc, executeJavaScript: code => code === 'window.__VenclaveProviders?.next()' ? new Promise(r => { picks = r; }) : Promise.resolve(null) };
+  const told = [], ctx = { venclave: { setting: async () => '', notice: n => told.push(n) }, userDir: work, pluginDir: path.join(__dirname, '../plugins/Providers'), log: t => logs.push(t), modules: { a: { exports: { claudeCodeSessionManager: app } }, b: { exports: { generateTitle() {}, generateTitleAndBranch() {} } } }, electron: { ...base, webContents: { getAllWebContents: () => [chatPage] } } };
   const entry = { module: providers, started: false }, card = () => ({ name: 'Providers', enabled: entry.started, started: entry.started, settings: [] });
-  globalThis.__claudePlugins = { entries: new Map([['Providers', entry]]), status: () => [card()], _catalog: () => new Map([['Providers', 1]]), async setEnabled(_, on) { if (on) { await providers.start(ctx); entry.started = true; } return [card()]; } };
+  globalThis.__claudePlugins = { dir: path.join(__dirname, '../plugins'), entries: new Map([['Providers', entry]]), status: () => [card()], _catalog: () => new Map([['Providers', 1]]), async setEnabled(_, on) { if (on) { await providers.start(ctx); entry.started = true; } return [card()]; } };
   panel.start({ pluginDir: path.join(__dirname, '../plugins/PluginsV2'), electron: { ...base, webContents: { getAllWebContents: () => [wc] } } });
 
   const C = name => `#venclave [data-control=${JSON.stringify(name)}]`, text = sel => ev(`(document.querySelector(${JSON.stringify(sel)})||{}).textContent||''`), whole = () => text('#venclave .v-list');
@@ -59,7 +64,30 @@ const logs = [], opened = [], sent = [];
     await says('With Providers you can use other AIs'); await click(C('turn on')); await says('Ollama');
     assert.match(await whole(), /Codex.*Not signed in/); assert.match(await whole(), /DeepSeekCosts money.*Key needed/); assert.match(await whole(), /Ollama.*Off/);
 
+    await click(C('open claude')); await click(C('another')); await type('add name', 'Other Claude');
+    await click(C('send')); await says('Other Claude is added.'); await says('Sign in, then press Check now'); await says('Status unknown');
+    // A login to hand over: only what setup-token gives, kept encrypted, never shown again, gone with one click.
+    const LOGIN = 'sk-ant-oat01-' + 'fakeLogin_-'.repeat(6), file = path.join(data, 'ProviderKeys/claude-2.key');
+    await says('Keep its chats on my phone'); await ev(`document.querySelector('#venclave .v-list').scrollTop=0`); await tidy(); await both('claude-phone');
+    assert.equal(await ev(`!!document.querySelector('${C('handed')}')`), false, 'no field before it is asked for');
+    await click(C('handed make')); await until(() => made.length, 'the window opens'); await until(() => ev(`document.activeElement.getAttribute('data-control')==='handed'`), 'the field has the focus');
+    await says('can\u2019t check whose it is'); await tidy(); await both('claude-phone-paste');
+    await type('handed', 'sk-ant-api03-' + 'x'.repeat(40)); await key('Enter', 13); await says('It starts with sk-ant-oat'); assert(!fs.existsSync(file));
+    await type('handed', LOGIN); await click('#venclave h2'); await nap(300); assert(!fs.existsSync(file), 'leaving the field saves nothing');
+    await ev(`document.querySelector('${C('handed')}').value=''`); await click(C('handed save')); await until(() => ev(`!!document.querySelector('${C('handed make')}')`), 'an empty Save closes it'); assert(!fs.existsSync(file));
+    await click(C('handed make')); await until(() => made.length === 2, 'the window opens again');
+    await type('handed', LOGIN); await click(C('handed save')); await says('On from the next start of each chat.'); await tidy(); await both('claude-phone-on');
+    assert(!fs.readFileSync(file, 'utf8').includes('fakeLogin')); assert(!sent.some(s => s.includes('fakeLogin')), 'it never goes back to the page');
+    await click(C('handed delete')); await says('Off. The login is deleted.'); assert(!fs.existsSync(file));
+    await click(C('remove')); await click(C('remove now')); await says('Other Claude is removed.');
+    assert.deepEqual(fs.readdirSync(path.join(work, '.claude-2')), []);
     // Add a known one: only the key. A wrong one is said at the key, and typed again.
+    await click(C('open codex')); await click(C('another')); await type('add name', 'Work');
+    await type('add folder', process.env.CODEX_HOME); await click(C('send')); await says('That Codex folder is already in use.');
+    await ev(`document.querySelector('[data-control="add folder"]').value = ''`);
+    await type('add folder', path.join(work, "Sam's folder")); await click(C('send')); await says('Work is added.');
+    await says("Sam''s folder'; codex login"); await says('Not signed in');
+    await click(C('remove')); await click(C('remove now')); await says('Work is removed.');
     await click(C('add')); await says('These services cost money'); await tidy(); await both('add');
     await click(C('pick groq')); await says('An API key is a long password');
     await until(() => ev(`document.activeElement.getAttribute('data-control')==='add key'`), 'the key has the focus');
@@ -72,6 +100,9 @@ const logs = [], opened = [], sent = [];
     assert(asked.every(a => a.startsWith('GET ')), 'only lists were asked for');
 
     // Its page: fields save when they are left, and typing survives a redraw.
+    await click(C('another')); await type('add name', 'Other'); await type('add key', KEY); await click(C('send')); await says('Other is added.');
+    assert.equal(await ev(`document.querySelector('${C('share')}').value`), '0');
+    await click(C('remove')); await click(C('remove now')); await says('Other is removed.'); await click(C('open groq'));
     await click(C('name')); await key('End', 35); await page.send('Input.insertText', { text: ' fast' });
     await ev('__ClaudePluginsV2.render({plugins:[{name:"Providers",enabled:true,started:true}]})');
     assert.deepEqual(await ev(`[document.activeElement.value, document.activeElement.selectionStart]`), ['Groq fast', 9]);
@@ -110,6 +141,13 @@ const logs = [], opened = [], sent = [];
     if (!(await whole()).includes('All providers')) await click(C('open groq'));
     await click(C('remove')); await says('3 chats use Groq fast'); await until(() => ev(`document.activeElement.getAttribute('data-control')==='keep'`), 'Cancel has the focus');
     await ev(`document.querySelector('.v-ask').scrollIntoView();0`); await both('remove'); await click(C('keep')); await until(async () => !(await whole()).includes('3 chats use'), 'cancelled');
+    // What is picked in the model menu of an open chat reaches the app; a refusal is said, and an unknown model goes nowhere.
+    const switched = [], settings = app.sessionModelSettings, was = settings.setModel;
+    settings.setModel = async (...a) => { switched.push(a); if (a[0] === 'x') throw new Error('This chat is still working.'); };
+    for (const [pick, chat] of [['groq:llama-5-70b', 'a'], ['made-up', 'a'], ['groq:llama-5-70b', 'x'], ['groq:llama-5-70b', 'far']]) { await until(async () => picks, 'it listens'); const answer = picks; picks = null; answer({ pick, chat }); }
+    await until(() => told.length === 2, 'both refusals are said');
+    assert.deepEqual(switched, [['a', 'groq:llama-5-70b'], ['x', 'groq:llama-5-70b']]); assert.deepEqual(told.map(n => n.text).sort(), ['Other providers work only in chats on this PC.', 'This chat is still working.']);
+    settings.setModel = was;
     await click(C('remove')); await click(C('remove now')); await says('Groq fast is removed.'); assert(!fs.existsSync(path.join(data, 'ProviderKeys/groq.key')) && !(await ev(`!!document.querySelector('${C('open groq')}')`)));
 
     // A narrow window, and the keys alone: Tab stays in the panel.

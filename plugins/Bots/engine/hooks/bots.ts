@@ -21,7 +21,7 @@ export const register: Register = on => {
         job: { type: 'string', maxLength: 2000 }, model: { type: 'string' }, effort: { type: 'string' },
         folders: { type: 'array', maxItems: 10, items: { type: 'string' } }, code: { type: 'array', items: { type: 'string' } }, mine: { type: 'boolean' }, perDay: { type: 'integer' }, answers: { enum: ['short', 'detailed'] }, who: { type: 'string' }, followUp: { type: 'boolean' },
         wakes: { type: 'string', maxLength: 100, pattern: '^[A-Za-z0-9_-]*$' }, bot: { type: 'string' }, to: { type: 'string' }, why: { type: 'string', maxLength: 4000 }, done: { type: 'string', maxLength: 4000 }, proof: { type: 'string', maxLength: 4000 }, needed: { type: 'string', maxLength: 4000 }, name: { type: 'string' },
-        watch: { type: 'array', maxItems: 20, items: { type: 'string' } }, projects: { type: 'array', maxItems: 20, items: { type: 'string' } }, minutes: { type: 'number' }, every: { type: 'number' },
+        skip: { type: 'array', maxItems: 50, items: { type: 'string' } }, watch: { type: 'array', maxItems: 20, items: { type: 'string' } }, projects: { type: 'array', maxItems: 20, items: { type: 'string' } }, minutes: { type: 'number' }, every: { type: 'number' },
       } },
     })).tool
     return next(e)
@@ -34,7 +34,7 @@ export const register: Register = on => {
         const value = (await $.state.get({ plugin: 'engine', key: 'mode' })).value
         if (typeof value === 'string') mode = value
       } catch {}
-      const answer = await bridge($, 'bots', { may: e.may, place: e.place, folders: e.folders, to: e.to, why: e.why, done: e.done, proof: e.proof, needed: e.needed, do: e.do, bot: e.bot, name: e.name, projects: e.projects, watch: e.watch, minutes: e.minutes,
+      const answer = await bridge($, 'bots', { may: e.may, place: e.place, folders: e.folders, to: e.to, why: e.why, done: e.done, proof: e.proof, needed: e.needed, do: e.do, bot: e.bot, name: e.name, projects: e.projects, watch: e.watch, skip: e.skip, minutes: e.minutes,
         every: e.every, job: e.job, model: e.model, effort: e.effort, who: e.who, code: e.code, mine: e.mine, perDay: e.perDay, answers: e.answers, wakes: e.wakes, followUp: e.followUp }, mode)
       if (answer !== undefined) return { result: answer }
     } catch {}

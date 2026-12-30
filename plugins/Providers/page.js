@@ -19,6 +19,12 @@ function findClient() {
 }
 
 function entry(like, m) {
+  if (m.native) {
+    var label = [like.name, like.short_name].find(function (n) { return n && n !== m.native && !/^claude-/i.test(n); }) ||
+      m.native.replace(/^claude-/, '').replace(/-\d{8}$/, '').replace(/(\d)-(\d)/g, '$1.$2').replace(/-/g, ' ').replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); });
+    var button = label + ' · ' + m.provider;
+    return Object.assign({}, like, { id: m.id, name: button, short_name: button, venLabel: label, venNative: m.native, venProvider: m.provider });
+  }
   var made = Object.assign({}, like, { id: m.id, name: m.name, short_name: m.name, description: m.provider, venProvider: m.provider, venTag: m.version, venNote: m.note, venRoom: m.room, venOwn: m.own, venGone: m.gone });
   delete made.safeguard_fallback_notices;
   if (like.thinking && like.thinking.effort_options) {
@@ -34,8 +40,11 @@ function arranged(given) {
   var models = given.filter(function (m) { return !m.venProvider; });
   // One that Claude has turned off stays where Claude has it. One of ours that is gone is only a name for the chats still on it.
   var off = function (m) { return m.section === 'deprecated' || m.disabled; };
-  var gone = MODELS.filter(function (m) { return m.gone; }).map(function (m) { return Object.assign(entry(given[0], m), { section: 'deprecated' }); });
-  var all = models.filter(function (m) { return !off(m); }).concat(MODELS.filter(function (m) { return !m.gone && !models.some(function (c) { return c.id === m.id; }); }).map(function (m) { return entry(models[0], m); }));
+  // The same for a model on a further Claude account that Claude itself has turned off.
+  var native = function (m) { return models.find(function (c) { return c.id === m.native; }); };
+  var on = function (m) { return !m.gone && (!m.native || !!native(m) && !off(native(m))); };
+  var gone = MODELS.filter(function (m) { return !on(m); }).map(function (m) { return Object.assign(entry(native(m) || Object.assign({}, given[0], m.native ? { name: '', short_name: '' } : {}), m), { section: 'deprecated' }); });
+  var all = models.filter(function (m) { return !off(m); }).concat(MODELS.filter(function (m) { return on(m) && !models.some(function (c) { return c.id === m.id; }); }).map(function (m) { return entry(native(m) || models[0], m); }));
   var used = TOP.concat(models.filter(function (m) { return m.section === 'main'; }).map(function (m) { return m.id; }));
   var top = used.filter(function (id, i) { return used.indexOf(id) === i && all.some(function (m) { return m.id === id; }); }).slice(0, MOST);
   var place = function (m) { return Object.assign({}, m, top.indexOf(m.id) >= 0 ? { section: 'main' } : { section: 'overflow', quick_select: false }); };
@@ -105,7 +114,7 @@ function begin(tries) {
   if (!client) { if (tries) timer = setTimeout(begin, 500, tries - 1); return; }
   apply(true);
   menu = modelMenu(PROVIDERS);
-  leave = [menu.watch({ models: function () { return list; }, bring: bring, chat: askChat, rooms: rooms, want: function (ids) { ask({ models: ids }); } }), client.getQueryCache().subscribe(function (e) { if (!writing && e.type === 'updated' && e.query.queryKey[0] === KEY) apply(true); })];
+  leave = [menu.watch({ models: function () { return list; }, bring: bring, pick: function (id, model) { ask({ pick: model, chat: id }); }, chat: askChat, rooms: rooms, want: function (ids) { ask({ models: ids }); } }), client.getQueryCache().subscribe(function (e) { if (!writing && e.type === 'updated' && e.query.queryKey[0] === KEY) apply(true); })];
 }
 
 if (window.__VenclaveProviders) window.__VenclaveProviders.leave();

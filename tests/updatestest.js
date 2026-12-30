@@ -58,7 +58,7 @@ globalThis.ran = [];
 const plugin = (name, v, on = true) => `globalThis.ran.push('${name} ${v} read');\nmodule.exports = { name: '${name}', description: 'It\\'s ${name}, ${v}.', defaultEnabled: ${on}, start() { globalThis.ran.push('${name} ${v} on'); }, stop() { globalThis.ran.push('${name} ${v} off'); } };\n`;
 const real = {};
 for (const [from, to] of [['src/tools', 'src/tools/'], ['plugins/_core/Updates', 'plugins/_core/Updates/'], ['plugins/_core/Notices', 'plugins/_core/Notices/'], ['plugins/PluginsV2', 'plugins/PluginsV2/']]) for (const f of walk(path.join(REPO, from))) real[to + f] = fs.readFileSync(path.join(REPO, from, f));
-for (const p of ['plugins/_api.js', 'plugins/_core/motion.js', 'plugins/_core/titles.js', 'plugins/_core/chats.js', 'plugins/_core/updating.js', 'plugins/_core/stage.js', 'plugins/_core/icons.js', 'plugins/_core/plugin-actions.js']) real[p] = fs.readFileSync(path.join(REPO, p));
+for (const p of ['plugins/_api.js', 'plugins/_core/motion.js', 'plugins/_core/titles.js', 'plugins/_core/chats.js', 'plugins/_core/updating.js', 'plugins/_core/stage.js', 'plugins/_core/sprites.js', 'plugins/_core/icons.js', 'plugins/_core/plugin-actions.js']) real[p] = fs.readFileSync(path.join(REPO, p));
 const ONE = {
   ...real, 'src/door.js': 'door 1\n', 'src/hook/a.dll': 'dll 1', 'installer/asar_index.js': 'stub 1\n', 'docs/PLUGINS.md': 'guide 1\n', 'plugins/_core/shared.js': 'module.exports = 1;\n',
   'plugins/Alpha/index.js': plugin('Alpha', 1), 'plugins/Alpha/old.js': 'old\n', 'plugins/Alpha/part.js': 'a\nb\n', 'plugins/Beta/index.js': plugin('Beta', 1), 'plugins/Gone/index.js': plugin('Gone', 1), 'plugins/Kept/index.js': plugin('Kept', 1),
@@ -139,7 +139,7 @@ const tests = {
         if (unit(f) !== other && !['shared', 'guide'].includes(other)) found.add(unit(f) + ' > ' + full);
       }
     // Only ever fewer.
-    assert.deepEqual([...found].sort(), ['plugins/_core/updates > plugins/_core/Notices/queue', 'plugins/providers > plugins/ChatSearch/call-line', ...['', '/app', '/keys', '/providers/deepseek'].map(p => 'plugins/smartrouter > plugins/Providers' + p)]);
+    assert.deepEqual([...found].sort(), ['plugins/_core/updates > plugins/_core/Notices/queue', 'plugins/providers > plugins/ChatSearch/call-line', ...['', '/keys', '/providers/deepseek'].map(p => 'plugins/smartrouter > plugins/Providers' + p)]);
   },
 
   'the rules, as a table'() {

@@ -157,7 +157,7 @@ const HTML = `<!doctype html><style>
     button.setAttribute('aria-expanded', 'true');
     more.focus();
   }
-  const reads = () => { const e = document.querySelector('.ven-reads'); return e && e.textContent; };
+  const reads = () => { const e = document.querySelector('[aria-description]'); return e ? e.ariaDescription : document.querySelector('[aria-expanded=true][data-cds=ModelSelector]')?.parentElement.dataset.sessionId === 'new' ? null : ''; };
 </script>`;
 
 async function menu() {

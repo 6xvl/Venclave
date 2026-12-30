@@ -10,6 +10,11 @@
       "max": 100,
       "step": 1
     },
+    "accounts": {
+      "type": "switch",
+      "label": "Use another account of the same provider when one runs low. Check that provider's terms first",
+      "default": false
+    },
     "codex": {
       "type": "number",
       "label": "Codex share",

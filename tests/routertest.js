@@ -301,6 +301,27 @@ const pick = (data, size = 'medium', job = 'code', shares) => choose({ limits: d
   assert.equal(accept({ id: expiring }), false);
   tickets.clear();
   assert.equal(currentChatModel({ sessions: new Map([['desktop', { model: 'claude-opus-9-1', cliSessionId: 'engine' }]]) }, 'engine'), 'claude-opus-9-1');
+  // A chat on a further Claude account: its helpers use that account, so its limits count and not the first one's.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'router-further-')), later = h => new Date(Date.now() + h * 3600000).toISOString();
+  try {
+    const further = [{ id: 'claude-2', name: 'Claude 2', provider: 'claude' }, { id: 'claude-3', name: 'Work', provider: 'claude' }], all = () => [{ id: 'codex', model: models[0], models }, ...further];
+    const save = (used, at = Date.now(), resets = later(3)) => fs.writeFileSync(path.join(home, 'Limits.json'), JSON.stringify({ 'claude-2': { at, windows: [{ label: 'five_hour', used, resets }, { label: 'seven_day', used: 1, resets: later(100) }] } }));
+    const ask = async (model, kind = 'ui') => { const its = router.forChat(model, async () => limits(97, 70).slice(0, 2), all, home); return advise('medium', 'code', its.read, {}, its.providers, kind, {}, [], null, model); };
+    assert.match(await ask('claude-2:claude-opus-5-6'), /limits unknown/, 'nothing known yet: not chosen'); assert.doesNotMatch(await ask('claude-2:claude-opus-5-6'), /^Claude \(/);
+    save(10);
+    assert.match(await ask('claude-2:claude-opus-5-6'), /^Claude \(/); assert.match(await ask('claude-opus-5-6'), /^Codex \(/); assert.match(await ask('claude-3:claude-opus-5-6'), /^Codex \(/);
+    assert.doesNotMatch(await ask('claude-2:claude-opus-5-6'), /Claude 2 \(claude-2\): limits unknown/); assert.match(await ask('claude-2:claude-opus-5-6'), /Work \(claude-3\): limits unknown/);
+    assert.match(await ask('claude-2:claude-opus-5-6', null), /Claude 2: 5-hour limit 10%/);
+    save(100); assert.match(await ask('claude-2:claude-opus-5-6'), /^Codex \(/); save(100, Date.now(), later(-1)); assert.match(await ask('claude-2:claude-opus-5-6'), /^Claude \(/, 'full again after its reset');
+    save(10, Date.now() - 1800000); assert.match(await ask('claude-2:claude-opus-5-6', null), /30 min old/);
+    // Numbers that nobody keeps up any more, and broken ones: never free, never a crash, and never a reason to pay.
+    for (const used of [5, 98, 100]) { save(used, Date.now() - 6 * 3600000, later(-2)); assert.match(await ask('claude-2:claude-opus-5-6'), /^Codex \(/, used + ' % from before its reset'); }
+    const { further: of } = require('../plugins/SmartRouter/limits'), one = last => of({ 'claude-2': last }, further[0]), week = [{ label: 'seven_day', used: 5, resets: later(50) }];
+    for (const last of [undefined, null, {}, { at: Date.now(), windows: {} }, { at: Date.now(), windows: [null] }, { at: Date.now(), windows: [{ label: 'five_hour', used: 'x' }] }]) assert.equal(one(last).ready, false);
+    for (const at of [undefined, 'x', Date.now() + 86400000]) assert.equal(one({ at, windows: week }).staleAt, 0, 'an age that nobody knows is old');
+    assert.equal('staleAt' in one({ at: Date.now(), windows: week }), false);
+    fs.writeFileSync(path.join(home, 'Limits.json'), '{'); assert.doesNotMatch(await ask('claude-2:claude-opus-5-6'), /^Claude \(/);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
   const now = Date.now();
   const typed = { size: 'small', job: 'code', kind: 'code', chatModel: 'claude-opus-9-1', now, limits: limits(10, 20) };
   typed.limits[0].model = 'claude-sonnet-9-1';
@@ -445,7 +466,7 @@ const pick = (data, size = 'medium', job = 'code', shares) => choose({ limits: d
   assert.match(first.context.blocks[0]?.text ?? '', /mcp__plugin_smart-router__who_should_do_it.*ToolSearch/);
   assert.deepEqual((await capture(false)).context.blocks, []);
   assert.match(first.context.blocks[0].text, /explicit AI choice takes precedence/);
-  assert.match((await first.answer()).result, /size=small&job=code/);
+  assert.match((await first.answer()).result, /size=small&job=code&session=test-session/, 'the chat is always told');
   assert.match((await first.answer({ kind: 'debug' })).result, /kind=debug&session=test-session/);
   assert.match((await first.answer({ action: 'how_it_went', id: 'receipt', ai: 'codex', kind: 'debug', outcome: 'after_correction' })).result, /how_it_went\?id=receipt&ai=codex&kind=debug&size=small&outcome=after_correction/);
   assert.deepEqual((await capture(false)).put, []);

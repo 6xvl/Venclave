@@ -1,7 +1,7 @@
 // The cherry tree at night behind the panel, and the glass in front of it. One canvas draws all of it, the glass too:
 // a CSS blur over something that moves would cost more than the whole scene.
 const VenclaveScene = (() => {
-  const { sheet, grow, wood, random, COLS, ROWS } = VenclaveSprites;
+  const { sheet, grow, wood, random, palette, COLS, ROWS } = VenclaveSprites;
 
   // Shared by wood and blossoms, so a blossom stays on its branch. Slow wind, with gusts that travel along.
   const WIND = `
@@ -70,21 +70,8 @@ const VenclaveScene = (() => {
     c=mix(c,g,smoothstep(.6,-.6,d)); } }
   c+=(fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453)-.5)/255.; gl_FragColor=vec4(c,1.); }`;
 
-  // Colours of the page's theme. The two that it doesn't have, for the night sky, are worked out from its glow.
-  function palette(style, glowName) {
-    const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-    const rgb = v => { c.clearRect(0, 0, 1, 1); c.fillStyle = v; c.fillRect(0, 0, 1, 1); return Array.from(c.getImageData(0, 0, 1, 1).data).slice(0, 3).map(x => x / 255); };
-    const mixed = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k), text = a => `rgb(${a.map(v => Math.round(v * 255))})`;
-    const glow = rgb(glowName), back = rgb(style.getPropertyValue('--v-back')), card = rgb(style.getPropertyValue('--v-card')), day = back[0] + back[1] + back[2] > 1.5 ? 1 : 0;
-    const [r, g, b] = glow, M = Math.max(r, g, b), d = M - Math.min(r, g, b), hue = !d ? 15 : 60 * (M === r ? (g - b) / d + 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4), rich = Math.min(1, d * 6), blue = hue > 185 && hue < 250;   // almost grey stays grey, and a blue tree stands under a blue sky
-    const turned = (by, s, l) => rgb(`hsl(${(hue + by + 720) % 360} ${s * rich}% ${l}%)`), plum = turned(blue ? 26 : -42, 48, 48), night = turned(blue ? 8 : -118, 46, 42), strong = turned(-2, 84, 56), deep = turned(-10, 72, 26);
-    return { glow, back, card, day, plum, night, mixed,
-      tones: [mixed(glow, deep, .62), mixed(strong, turned(-4, 78, 49), .25), mixed(strong, turned(6, 100, 70), .62), mixed(glow, turned(14, 100, 90), .86)].map(text),
-      bark: [mixed(rgb('#1d0d0c'), glow, .05), mixed(rgb('#4a2419'), glow, .16), mixed(rgb('#b06a48'), glow, .4)].map(text) };
-  }
-
   async function build({ W, H, px, mouse, mesh, texture, target, rest }, panes, glowName, style) {
-    const { glow, back, card, day, plum, night, mixed, tones, bark } = palette(style, glowName);
+    const { glow, back, card, day, plum, night, mixed, tones, bark } = palette({ glow: glowName, back: style.getPropertyValue('--v-back'), card: style.getPropertyValue('--v-card') });
     const V = o => { for (const k in o) o[k] = { value: o[k] }; return o; }, shared = V({ t: 0, size: [W, H], mouse, open: 1 });
     const drawn = await sheet(tones, rest), atlas = texture(drawn), far = [], middle = [], front = [];
     const QUAD = { position: { size: 2, data: [-1, -1, 1, -1, -1, 1, 1, 1] }, uv: { size: 2, data: [0, 1, 1, 1, 0, 0, 1, 0] }, index: [0, 1, 2, 2, 1, 3] };

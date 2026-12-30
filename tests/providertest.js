@@ -3,7 +3,7 @@
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
 const { spawn } = require('child_process');
 const { open, signed } = require('../plugins/Providers/router.js');
-const { keyIn, look, shortNames, calledBy, senders, helpers, writeAgents } = require('../plugins/Providers/index.js'), logoFor = require('../plugins/Providers/logos');
+const { keyIn, look, shortNames, calledBy, senders, helpers, writeAgents } = require('../plugins/Providers/index.js'), logoFor = require('../plugins/_core/logos');
 const { mostUsed, untitled, titleModule } = require('../plugins/Providers/app.js');
 const { chats, engines } = require('../plugins/_core/engines');
 
@@ -72,7 +72,7 @@ function turn(env, model, prompt, chat, more = []) {
 // The app's part, on stand-ins shaped like its manager.
 async function app() {
   const calls = [], sessions = { a: { model: 'claude-opus-5-6', backend: { kind: 'local' } }, far: { model: 'claude-opus-5-6', backend: { kind: 'ssh' } } };
-  const of = id => ({ 'gpt-6-sol': 'codex', 'deepseek-flash': 'deepseek' })[id] || null;
+  const of = id => ({ 'gpt-6-sol': 'codex', 'deepseek-flash': 'deepseek' })[id] || (id.startsWith('claude-2:') ? 'claude-2' : null);
   class Settings { constructor() { this.deps = { getSession: id => sessions[id] }; } async setModel(id, m) { calls.push(['in place', id, m]); } childModel(chat) { return chat.model; } }
   class Manager {
     constructor() { this.sessionModelSettings = new Settings(); this.availableCodeModelIds = ['claude-opus-5-6']; }
@@ -84,6 +84,9 @@ async function app() {
   assert.deepEqual(m.availableCodeModelIds, ['claude-opus-5-6', 'claude-haiku-5-5', 'gpt-6-sol', 'deepseek-flash']);
   await s.setModel('a', 'claude-haiku-5-5'); await s.setModel('a', 'gpt-6-sol'); await s.setModel('a', 'deepseek-flash'); await s.setModel('a', 'claude-opus-5-6');
   assert.deepEqual(calls.map(c => c[0]), ['in place', 'restart', 'restart', 'restart']);
+  // An engine on a further Claude account knows models only by Claude's own names, so also within the account it starts anew.
+  sessions.two = { model: 'claude-2:claude-opus-5-6', backend: { kind: 'local' } };
+  await s.setModel('two', 'claude-2:claude-haiku-5-5'); assert.deepEqual(calls.at(-1), ['restart', 'two', 'claude-2:claude-haiku-5-5']);
   sessions.a.isRunning = true;
   await assert.rejects(s.setModel('a', 'gpt-6-sol'), /still working/);
   await assert.rejects(s.setModel('far', 'gpt-6-sol'), /on this PC/);

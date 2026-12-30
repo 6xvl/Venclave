@@ -9,7 +9,6 @@ const { bridge, attach } = require('../_core/bridge');
 const { onPages } = require('../_core/pages');
 const { manager } = require('../_core/chats');
 const { bots } = require('./core/bots');
-const asker = require('./core/trust');
 const { tool, off } = require('./core/tool');
 
 const PAGE = ['../_core/chatof.js', '../_core/icons.js', '../_core/titlebar.js', 'page/spirits.js', 'page/sounds.js', 'page/view.js', 'page/main.js'];
@@ -75,13 +74,7 @@ function plugin(exec = execFile, timers = globalThis) {
         } else if (!problem && !errors.length) warned.delete(id);
       };
       // Claude asks before it works in a new folder. The bots' own one is asked about once, for all of them.
-      const trust = asker((folder, name) => new Promise((resolve, reject) => {
-        ctx.venclave.notice({ type: 'question', title: `Let ${name.slice(0, 40)} work in this folder?`,
-          text: `Claude asks once for a new folder. Only this folder is trusted:\n${folder}`, buttons: ['Trust folder'],
-        }, answer => { ctx.log(`the question about ${name}'s folder: ${answer}`); resolve(answer === 'Trust folder'); })
-          .catch(e => { ctx.log('could not ask about a folder: ' + e.message); reject(e); });
-      }));
-      const api = bots({ dir, get, refresh, trust, tell, timers, soon: SOON, app: () => manager(ctx.modules || require('module')._cache) });
+      const api = bots({ dir, notice: (title, text) => ctx.venclave.notice({ type: 'note', title, text: redact(text) }).catch(() => {}), get, refresh, modules: ctx.modules || require('module')._cache, tell, timers, soon: SOON, app: () => manager(ctx.modules || require('module')._cache) });
       const open = url => { const it = githubUrl(url); if (it && api.list().some(b => b.found.some(f => f.url === url))) ctx.electron.shell.openExternal(it); };
       const onShow = async () => !!await state.pages?.one("(__ClaudePluginsV2.open('bots'), true)");
       const gateway = bridge(async (url, res) => {
@@ -92,10 +85,18 @@ function plugin(exec = execFile, timers = globalThis) {
         res.end(await tool(active === state ? api : null, onShow, input, globalThis, url.searchParams.get('mode')));
       });
       const state = active = { api, gateway, mine: [] };
+      state.close = () => api.stop();
+      state.detachClose = () => ctx.electron.app?.removeListener?.('before-quit', state.close);
+      ctx.electron.app?.once?.('before-quit', state.close);
       // What the page asks for. Every answer goes back to the window that asked.
-      const run = async ({ do: what, id, on, url, name, projects, watch, minutes, code, mine, perDay, answers, wakes, ids, may, place }) => {
-        if (what === 'add') return api.add({ name, projects, watch, minutes, code, mine, perDay }).id;
-        if (what === 'change') return void api.change(id, { ...(may !== undefined && { may }), ...(place !== undefined && { place }), ...(answers && { answers }), ...(wakes !== undefined && { wakes }), ...(name && { name }), ...(projects && { projects }), ...(watch !== undefined && { watch }), ...(minutes && { minutes }), ...(code !== undefined && { code }), ...(mine !== undefined && { mine }), ...(perDay !== undefined && { perDay }) });
+      const run = async ({ do: what, id, on, url, name, projects, watch, skip, minutes, code, mine, perDay, answers, wakes, ids, may, place, job }) => {
+        if (what === 'write') {
+          const result = api.run(id, { job, page: true });
+          if (!result.startsWith('The bot started')) throw Error(result);
+          return;
+        }
+        if (what === 'add') return api.add({ name, projects, watch, skip, minutes, code, mine, perDay }).id;
+        if (what === 'change') return void api.change(id, { ...(may !== undefined && { may }), ...(place !== undefined && { place }), ...(answers && { answers }), ...(wakes !== undefined && { wakes }), ...(name && { name }), ...(projects && { projects }), ...(watch !== undefined && { watch }), ...(skip !== undefined && { skip }), ...(minutes && { minutes }), ...(code !== undefined && { code }), ...(mine !== undefined && { mine }), ...(perDay !== undefined && { perDay }) });
         if (what === 'turn') return void api.turn(id, on === true);
         if (what === 'look') return void api.look(id);
         if (what === 'remove') return void api.remove(id);
@@ -122,7 +123,7 @@ function plugin(exec = execFile, timers = globalThis) {
         if (active !== state) return;
         state.pages = onPages(ctx, PAGE.map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n'), '__VenclaveBots', async command => {
           let id, error;
-          try { id = await run(command); } catch (err) { error = command.do === 'mine' ? '' : 'That bot command could not be completed.'; }
+          try { id = await run(command); } catch (err) { error = command.do === 'mine' ? '' : command.do === 'write' ? err.message : 'That bot command could not be completed.'; }
           return `__VenclaveBots.take(${now()}, ${JSON.stringify({ n: command.n, id, error })})`;
         }, () => `__VenclaveBots.take(${now()})`);
         let told = api.rev();
@@ -142,6 +143,7 @@ function plugin(exec = execFile, timers = globalThis) {
       state.pages?.leave();
       state.detach?.();
       state.uncrew?.();
+      state.detachClose?.();
       state.api.stop();
       state.gateway.stop();
     },

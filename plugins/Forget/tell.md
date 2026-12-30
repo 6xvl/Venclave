@@ -1,0 +1,1 @@
+Use `context` with do:list for the largest saved pieces in this local chat since compaction. Only on explicit request, use do:forget with words (exact whole phrases, any case) or ids from list, or do:restore for all saved rows. Changes wait for this answer to end. Do not repeat the words. Screen history and local originals remain; this is not deletion.

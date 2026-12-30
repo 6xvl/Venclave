@@ -119,7 +119,9 @@ function open(root, list) {
       }
       for (const [key, expected] of groups) {
         if (key.startsWith('_core/') !== !!base) continue;
-        if (!names.has(path.posix.basename(key)) || !check(key, expected)) blocked.set(key, 'Changed on this PC');
+        const here = names.has(path.posix.basename(key));
+        if (!base && !shared(key) && !folded.has(key.toLowerCase())) continue;   // a plugin nobody installed yet, or that the user removed
+        if (!here || !check(key, expected)) blocked.set(key, 'Changed on this PC');
       }
     }
     try {

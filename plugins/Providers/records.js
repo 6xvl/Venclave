@@ -10,7 +10,9 @@ const model = v => !!v && text(300)(v.id) && (v.name === undefined || text(300)(
 
 // Everything is optional but `service` or `url`, which make it one the user added.
 const FIELDS = {
-  service: v => ID.test(v),                // one of services.js
+  provider: v => typeof v === 'string' && ID.test(v),
+  folder: v => text(1024)(v) && /^[a-z]:[\\/]/i.test(v) && !/["<>|?*]/.test(v),
+  service: v => typeof v === 'string' && ID.test(v),                // one of services.js
   url: v => { try { return address(v) === v; } catch (e) { return false; } },
   name: v => typeof v === 'string' && /^[\p{L}\p{N}][\p{L}\p{N} ._+&()'-]{0,39}$/u.test(v),
   shape: v => SHAPES.includes(v),          // only when the user had to say it
@@ -30,7 +32,16 @@ function wrong(record) {
 
 // `builtIn(id)` says which come with Venclave: only those have an address already.
 function records(folder, builtIn) {
-  const lacks = (id, record) => wrong(record) || (builtIn(id) || record.service || record.url ? '' : 'it has no address');
+  function lacks(id, record) {
+    const bad = wrong(record);
+    if (bad) return bad;
+    if (record.folder || ['claude', 'codex'].includes(record.provider)) {
+      if (!record.folder || !record.name || builtIn(id) || record.service || record.url) return 'folder';
+      if (record.provider === 'claude') return /^claude-([2-9]|[1-9]\d+)$/.test(id) ? '' : 'id';
+      return record.provider === 'codex' ? '' : 'provider';
+    }
+    return builtIn(id) || record.service || record.url ? '' : 'it has no address';
+  }
   return store(folder, lacks, record => record.service && !Object.hasOwn(services, record.service) ? 'this version does not know the service ' + record.service : '');
 }
 

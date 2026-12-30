@@ -238,6 +238,9 @@ One that Claude gives an hour, like a scheduled chat under Remote Control, keeps
 what it can do. If an update changes that, it says so in the log and changes nothing. `node tests/sleeptest.js` tries it on the
 class and the setup of the app that is installed.
 
+## Forget
+Optional `context` tool: list local text since compaction, forget phrases or row IDs after the answer, or restore all. Venclave keeps originals for the screen; disabling it reveals the marks.
+
 ## ContextView
 
 Claude's Context popup in a few plain rows: what is left before the chat is compacted, and what fills it. A press on a row shows
@@ -249,6 +252,25 @@ its biggest parts.
   answer really used; the parts are Claude Code's estimates.
 - "Show Claude's list" brings the original back. It also stays when there is no fresh count, and for cloud chats.
 - `node tests/contexttest.js` checks the sums on a real count and the rows in a popup built like Claude's.
+
+## PhoneFiles
+
+Always on. In a chat on a further Claude account the phone stays on the first one, and Claude Code can't upload a file there
+with the chat's login: the server says 403. Only then the app's own upload is asked to do it. It signs itself in, so no login
+passes through Venclave. Files from the phone come the other way round: the app's own connection fetches them into
+`~/.claude/uploads`, and the message gets their paths. Every other refusal stays. `node tests/phonefilestest.js` tries it.
+
+## Limits
+
+The small ring by the message box is a blossom, and its petals are what is left of the AI this chat uses. A press opens the
+limits of every AI on one cherry branch: petals that are used up fall, and a closed bud has no known limit.
+
+- Claude's further accounts are never asked: a chat's engine tells them with its first answer and when they change, and the last ones are
+  kept in `data/Limits.json`. So a new account shows its limits after its first answer. Claude's page for them allows only a few
+  questions an hour.
+- The other numbers come from Smart Router's code, once when the popup opens and every minute while it stays open.
+- "Claude's view" opens the original popup. Without a chat, or when Claude changes the ring, the original stays.
+- `tree.js` draws the branch with the petals of the panel. `node tests/limitstest.js <folder>` also saves pictures.
 
 ## ToThisPC
 
@@ -365,6 +387,7 @@ Undo (off by default): `undo({back, apply, redo})` previews checkpointed edits i
 
 Off by default. Enable alongside Providers, then open a new chat; Opus stays in charge.
 `who_should_do_it` checks usage on demand and recommends a helper and task size. Shares are weights, not probabilities.
+A chat's helpers run on its own Claude account. So for a chat on a further account that account's limits count, as the Limits plugin keeps them.
 Small work stays in the chat, because a handoff costs more than a few steps. Reviews always go to a helper, and small work does too once Claude's usage reaches the `orchestrate` setting.
 Qwen is only suggested for large reads with spare GPU capacity; DeepSeek shows its wallet by currency and is suggested only with an available positive balance, fresh subscription limits, and a share above zero. A provider you added follows the same rules with the share from its page in the Providers tab, and is marked as paid.
 At 80% Claude and 90% Codex usage, SmartRouter advises waiting, regardless of your settings.

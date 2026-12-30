@@ -24,6 +24,7 @@ function known(file, before = {}) {
     if (JSON.stringify(data) !== was) save();
   };
   const of = model => {
+    if (typeof model === 'string' && /^claude-\d+:/.test(model)) return model.split(':')[0];
     if (typeof model !== 'string' || isClaude(model)) return null;
     const id = model.replace(/\[[^\]]*\]$/, ''), first = id.slice(0, Math.max(0, id.indexOf(':')));
     if (Object.hasOwn(data.models, id)) return data.models[id];

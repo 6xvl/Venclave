@@ -66,6 +66,13 @@ const list = { 'Good/index.js': hash(Buffer.from(good)), '_core/common.js': hash
   // The list that lies beside the host: refused without the updater in it, and not doubted because of files it doesn't know.
   const bundled = require(path.join(root, 'tools/released')), saved = files => write(path.join(root, 'tools/released.json'), JSON.stringify({ version: '0.2.0', files }));
   put('_core/common.js', '1');
+  // A plugin that is new in this release and was never installed is offered, not repaired. One that lost a file is damaged.
+  {
+    const sha = Object.values(list)[0], more = open(root, { ...list, 'Fresh/index.js': sha, 'Fresh/page.js': sha, '_core/Gone/index.js': sha });
+    more.scan(); assert(!more.blocked.has('Fresh'), 'not here is not damaged'); assert(more.known('Fresh')); assert(more.blocked.has('_core/Gone'));
+    put('Fresh/index.js', bad); more.scan(); assert.equal(more.blocked.get('Fresh'), 'Changed on this PC');
+    fs.rmSync(path.join(dir, 'Fresh'), { recursive: true });
+  }
   const { '_core/Updates/index.js': updater, ...without } = list;
   saved(without);
   const lame = bundled.open(root); assert.match(lame.message, /paused/); lame.scan();

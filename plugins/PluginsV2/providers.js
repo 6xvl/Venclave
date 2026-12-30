@@ -28,6 +28,7 @@ var VenclaveProviders = (function () {
     #venclave .v-providers .v-line small{line-height:18px;margin-top:1px;max-width:56ch}
     #venclave .v-line>.v-hold{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px;width:310px;max-width:100%}
     #venclave .v-hold>div:first-child{display:flex;gap:8px;width:100%}
+    #venclave .v-hold:not(:has(input,select))>div{width:100%;justify-content:flex-end;text-align:right}
     #venclave .v-hold .v-small{height:32px}
     #venclave .v-providers .v-hold input,#venclave .v-providers .v-hold select{flex:1;min-width:0;width:100%;height:32px;padding:0 10px;border:0;border-radius:8px;background:var(--v-hover);color:inherit;font:inherit;font-size:13px}
     #venclave .v-providers .v-hold input[type=number]{flex:none;width:80px}
@@ -55,13 +56,13 @@ var VenclaveProviders = (function () {
   var waits = {};         // number of a command -> { control, value } until its answer
   var marks = {};         // control -> { text, bad }, what came of it
   var fields = {};        // control -> { input, saved }: a redraw puts the same field back, with what is typed in it
-  var discoveries, knownEngines;
-  var sure = false, find = '', kept = false, askFormat = false, focus = '';
+  var discoveries, knownEngines, another;
+  var sure = false, handing = false, find = '', kept = false, askFormat = false, focus = '';
 
   function reset(to, which) {
     if (page === 'form') kit && kit.push({ type: 'provider', what: 'forget' });
-    view++;
-    page = to || 'list'; id = which || ''; marks = {}; fields = {}; sure = false; find = ''; kept = false; askFormat = false;
+    another = null; view++;
+    page = to || 'list'; id = which || ''; marks = {}; fields = {}; sure = false; handing = false; find = ''; kept = false; askFormat = false;
   }
   function go(to, which, on) { reset(to, which); focus = on; kit.top(); kit.redraw(); }
   function send(what, control, more, value) {
@@ -256,7 +257,7 @@ var VenclaveProviders = (function () {
       open.addEventListener('click', function () { go('one', p.id, 'back'); });
       row.appendChild(open);
       row.setAttribute('data-provider', p.id);
-      if (!p.broken) row.appendChild(toggle(p.on, 'on ' + p.id, p.name, function (on) { send('set', 'on ' + p.id, { id: p.id, field: 'enabled', value: on }, on); }));
+      if (!p.broken && p.id !== 'claude') row.appendChild(toggle(p.on, 'on ' + p.id, p.name, function (on) { send('set', 'on ' + p.id, { id: p.id, field: 'enabled', value: on }, on); }));
       var further = kit.iconButton('next', 'Settings of ' + p.name, function () { go('one', p.id, 'back'); });
       further.tabIndex = -1;   // the row itself is there for the keys
       row.appendChild(further);
@@ -289,40 +290,46 @@ var VenclaveProviders = (function () {
 
   function drawForm(list) {
     var s = status.services.filter(function (x) { return x.id === id; })[0], busy = waiting('add');
+    var codex = another && another.provider === 'codex', claude = another && another.provider === 'claude';
     var submit = function () {
       if (waiting('add')) return;
       var of = function (name) { return fields['add ' + name] ? fields['add ' + name].input.value : undefined; };
       var key = of('key');
-      fields['add key'].input.value = '';
+      if (!codex && !claude) fields['add key'].input.value = '';
       marks = {};
-      send('add', 'add', { service: id || undefined, name: of('name'), url: of('url'), key: key || undefined, format: askFormat ? format.value : undefined, model: of('model') }, !!key);
+      send('add', 'add', { another: another && another.id, folder: of('folder'), service: id || undefined, name: of('name'), url: of('url'), key: key || undefined, format: askFormat ? format.value : undefined, model: of('model') }, !!key);
     };
-    var add = button(busy ? 'Testing' : 'Test and add', 'send', submit), format;
+    var add = button(codex || claude ? 'Add' : busy ? 'Testing' : 'Test and add', 'send', submit), format;
     add.classList.add('v-main');
     add.disabled = !!busy;
-    part(list, s ? 'Add ' + s.name : 'Add your own', [button('Back', 'back', function () { go('pick', '', 'back'); }, 'back')]);
-    list.appendChild(kit.el('p', 'v-lead', s ? WHAT + ' Make one at ' + s.name + ', copy it and put it in here.' : WHAT + ' You find it, and the address, in the service\u2019s help pages under \u201cAPI\u201d. A server of your own often needs no key.'));
+    part(list, another ? 'Add another account' : s ? 'Add ' + s.name : 'Add your own', [button('Back', 'back', function () { go('pick', '', 'back'); }, 'back')]);
+    list.appendChild(kit.el('p', 'v-lead', claude ? 'Give this Claude account a name. Sign in with Claude Code after adding it.' : codex ? 'Choose a separate Codex folder. Sign in with Codex after adding it.' : s ? WHAT + ' Make one at ' + s.name + ', copy it and put it in here.' : WHAT + ' You find it, and the address, in the service\u2019s help pages under \u201cAPI\u201d. A server of your own often needs no key.'));
     note(list, marks['add top'], 'add top');
     var rows = kit.el('div', 'v-rows');
-    if (!s) {
+    if (!s || another) {
       line(rows, 'Name', 'As you want to see it in the model menu.', 'add name', [field('add name', '', { maxLength: 40, placeholder: 'My service' })]);
+    }
+    if (codex) line(rows, 'Codex folder', 'Full path', 'add folder', [field('add folder', '', {})]);
+    else if (!claude && !s && !(another && another.provider === 'deepseek')) {
       line(rows, 'Address', 'Where its API is. Venclave finds out the rest.', 'add url', [field('add url', '', { placeholder: 'https://api.example.com/v1' })]);
     }
+    if (!codex && !claude) {
     var key = [keyField('add key', { placeholder: kept ? 'Typed. It is kept for this try.' : 'Paste the key' })];
     if (s) key.push(button('Get a key', 'keys page', function () { send('page', '', { id: s.id }); }));
     line(rows, 'API key', 'It stays in a file on this PC that only you can open.', 'add key', key);
+    }
     if (askFormat) {
       format = choice('add format', format_, FORMATS, function (v) { format_ = v; });
       line(rows, 'How it talks', 'The service\u2019s help says with which API it is compatible.', 'add format', [format]);
       line(rows, 'Model', 'Its name, as the service writes it. You can add more later.', 'add model', [field('add model', '', { placeholder: 'model-name' })]);
     }
-    ['name', 'url', 'key', 'model'].forEach(function (n) { if (fields['add ' + n]) { fields['add ' + n].enter = submit; fields['add ' + n].input.disabled = !!busy; } });
+    ['name', 'url', 'key', 'model', 'folder'].forEach(function (n) { if (fields['add ' + n]) { fields['add ' + n].enter = submit; fields['add ' + n].input.disabled = !!busy; } });
     list.appendChild(rows);
     var foot = kit.el('div', 'v-ends');
     foot.style.marginTop = '14px';
     var test = kit.el('small', 'v-mark2', busy ? 'Asking it for its models.' : 'The test only asks for the list of models. That costs nothing.');
     test.style.cssText = 'align-self:center;flex:1';
-    foot.appendChild(test);
+    if (!codex && !claude) foot.appendChild(test);
     foot.appendChild(add);
     list.appendChild(foot);
   }
@@ -352,7 +359,7 @@ var VenclaveProviders = (function () {
     });
     if (!found.length || found.length > MOST) rows.appendChild(kit.el('div', 'v-more', found.length ? 'The first ' + MOST + ' of ' + found.length + '. Type a part of the name above to find others.' : p.models.length ? 'No model has this in its name.' : 'None yet.'));
     list.appendChild(rows);
-    if (!p.own) return;
+    if (!p.own || p.login) return;
     var hand = kit.el('div', 'v-rows');
     hand.style.marginTop = '10px';
     var add = function (model) { if (model.trim()) send('addModel', 'add model', { id: p.id, model: model }); };
@@ -362,6 +369,15 @@ var VenclaveProviders = (function () {
   }
 
   function drawOne(list, p) {
+    var addAccount = button('Add another account', 'another', function () {
+      reset('form', p.service); another = p; focus = 'add name'; kit.top(); kit.redraw();
+    }, 'plus');
+    addAccount.style.marginTop = '12px';
+    if (p.id === 'claude') {
+      part(list, 'Claude', [button('All providers', 'back', function () { go('list', '', 'open claude'); }, 'back')]);
+      list.appendChild(addAccount);
+      return;
+    }
     var set = function (control, name, value) { send('set', control, { id: p.id, field: name, value: value }, value); };
     var check = button(p.word === 'Checking' || waiting('check') ? 'Checking' : 'Check now', 'check', function () { send('check', 'check', { id: p.id }); }, 'reload');
     check.disabled = !p.on || p.word === 'Checking' || !!waiting('check');
@@ -374,7 +390,7 @@ var VenclaveProviders = (function () {
       list.appendChild(state);
     }
     note(list, marks.top, 'top');
-    if (p.next && !atKey) { var tip = kit.el('div', 'v-tip', p.next); tip.setAttribute('data-tone', p.tone === 'bad' ? 'bad' : 'step'); if (p.tone === 'off') tip.style.background = 'var(--v-hover)'; list.appendChild(tip); }
+    if (p.next && !atKey && p.provider !== 'claude') { var tip = kit.el('div', 'v-tip', p.next); tip.setAttribute('data-tone', p.tone === 'bad' ? 'bad' : 'step'); if (p.tone === 'off') tip.style.background = 'var(--v-hover)'; list.appendChild(tip); }
     if (!p.on && !p.broken && p.chats) list.appendChild(kit.el('div', 'v-tip', chats(p.chats) + ' it. While it is off they can be read, but not go on.'));
 
     if (!p.broken) {
@@ -389,19 +405,35 @@ var VenclaveProviders = (function () {
         line(rows, 'API key', p.keyInFile && atKey ? 'The one now is from your key file. One you paste here is used instead.' : p.paid ? 'You pay ' + p.name + ' for what you use with it.' : 'Only if your server asks for one.', 'key', key);
       };
       if (atKey) keyRow();
-      if (p.own) line(rows, 'Name', 'You can also write ' + p.call + ' at the start of a message, and only it reads that.', 'name', [field('name', p.name, { maxLength: 40 }, function (v) { set('name', 'name', v); })]);
+      if (p.provider === 'claude' && p.on) line(rows, 'Account', p.next, 'login', [button(p.tone === 'good' ? 'Sign in again' : 'Sign in', 'login', function () { send('login', 'top', { id: p.id }); })]);
+      if (p.own) line(rows, 'Name', p.provider === 'claude' ? 'In the model menu.' : 'You can also write ' + p.call + ' at the start of a message, and only it reads that.', 'name', [field('name', p.name, { maxLength: 40 }, function (v) { set('name', 'name', v); })]);
       if (p.url) line(rows, 'Address', 'With a new address the saved key is deleted, so it can\u2019t get there.', 'url', [field('url', p.url, {}, function (v) { set('url', 'url', v); })]);
       if (!atKey) keyRow();
+      if (p.provider === 'claude' && p.on) {
+        var steps = handing && !p.handed, hand = function () {
+          var login = fields.handed.input.value;
+          fields.handed.input.value = '';
+          if (login.trim()) send('handLogin', 'handed', { id: p.id, key: login }); else { handing = false; focus = 'handed make'; delete marks.handed; kit.redraw(); }
+        };
+        line(rows, 'Keep its chats on my phone', steps ? 'Sign in to ' + p.name + ' in the window that opened, and paste the long line it shows. It pays for these chats, and Venclave can\u2019t check whose it is.'
+          : p.handed ? 'They show under the account this app is signed in to.' : 'They show under the account this app is signed in to. Venclave keeps a login for ' + p.name + ', encrypted on this PC.', 'handed',
+        steps ? [keyField('handed', { placeholder: 'Paste the long line' }), button('Save', 'handed save', hand)]
+          : [p.handed ? button('Turn off', 'handed delete', function () { handing = false; focus = 'handed make'; send('handLogin', 'handed', { id: p.id, key: '' }); })
+            : button('Set up', 'handed make', function () { handing = true; focus = 'handed'; send('makeLogin', 'handed', { id: p.id }); })]);
+        if (steps) fields.handed.enter = hand;
+      }
       if (p.format) line(rows, 'How it talks', '', 'format', [choice('format', p.format, FORMATS, function (v) { set('format', 'format', v); })]);
       var shown = p.models.filter(function (m) { return m.on; });
-      if (p.own && shown.length) {
+      if (p.own && !p.login && shown.length) {
         line(rows, 'Main model', 'Answers ' + p.call + ' and does the jobs Claude gives it.', 'main', [choice('main', p.main, shown.map(function (m) { return [m.id, m.name]; }), function (v) { set('main', 'main', v); })]);
         line(rows, 'Share of side jobs', 'With the SmartRouter plugin, Claude can use it without asking you. 0 is never, 100 is often.' + (p.paid ? ' Each use costs money.' : ''), 'share', [field('share', String(p.share), { type: 'number', min: 0, max: 100, step: 1 }, function (v) {
           if (/^\d+$/.test(v.trim()) && Number(v) <= 100) set('share', 'share', Number(v)); else { marks.share = { text: 'A whole number from 0 to 100.', bad: true }; kit.redraw(); }
         })]);
       }
       if (rows.children.length) list.appendChild(rows);
-      if (p.on || p.models.length) drawModels(list, p);
+      if (p.login) list.appendChild(kit.el('p', 'v-tip', p.login));
+      if (p.provider !== 'claude' && (p.on || p.models.length)) drawModels(list, p);
+      list.appendChild(addAccount);
     }
 
     if (!p.own && !p.broken) return;
@@ -414,7 +446,7 @@ var VenclaveProviders = (function () {
       list.appendChild(end);
       return;
     }
-    var ask = kit.el('div', 'v-ask'), ends = kit.el('div', 'v-ends'), words = kit.el('p', '', (p.chats ? chats(p.chats) + ' ' + p.name + '. You can still read ' + (p.chats === 1 ? 'it' : 'them') + ', but to go on you have to pick another model there. ' : 'No chat uses it. ') + (p.own ? 'Its settings and its key are deleted from this PC. Your account there stays.' : 'Its settings here are deleted.'));
+    var ask = kit.el('div', 'v-ask'), ends = kit.el('div', 'v-ends'), words = kit.el('p', '', (p.chats ? chats(p.chats) + ' ' + p.name + '. You can still read ' + (p.chats === 1 ? 'it' : 'them') + ', but to go on you have to pick another model there. ' : 'No chat uses it. ') + (p.provider === 'claude' || p.login ? 'Only the entry is removed. Its folder stays.' : p.own ? 'Its settings and its key are deleted from this PC. Your account there stays.' : 'Its settings here are deleted.'));
     var title = kit.el('b', '', verb + ' ' + p.name + '?');
     title.id = 'v-ask-title'; words.id = 'v-ask-words';
     ask.setAttribute('role', 'alertdialog');
