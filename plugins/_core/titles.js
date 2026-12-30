@@ -6,6 +6,7 @@ const TITLES = {
   ContextView: 'What fills a chat',
   Control: 'Venclave itself',
   Door: 'Memory report',
+  Limits: 'Limits',
   MomusLite: 'Momus Lite',
   NetworkInspector: 'Network log',
   PagePatches: 'Media in chats',

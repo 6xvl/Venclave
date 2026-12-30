@@ -250,6 +250,18 @@ its biggest parts.
 - "Show Claude's list" brings the original back. It also stays when there is no fresh count, and for cloud chats.
 - `node tests/contexttest.js` checks the sums on a real count and the rows in a popup built like Claude's.
 
+## Limits
+
+The small ring by the message box is a blossom, and its petals are what is left of the AI this chat uses. A press opens the
+limits of every AI on one cherry branch: petals that are used up fall, and a closed bud has no known limit.
+
+- Claude's further accounts are never asked: a chat's engine tells them with its first answer and when they change, and the last ones are
+  kept in `data/Limits.json`. So a new account shows its limits after its first answer. Claude's page for them allows only a few
+  questions an hour.
+- The other numbers come from Smart Router's code, once when the popup opens and every minute while it stays open.
+- "Claude's view" opens the original popup. Without a chat, or when Claude changes the ring, the original stays.
+- `tree.js` draws the branch with the petals of the panel. `node tests/limitstest.js <folder>` also saves pictures.
+
 ## ToThisPC
 
 A button in the title bar of cloud chats, "Continue on this PC". You pick the project's folder, and the chat opens there with

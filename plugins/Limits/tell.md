@@ -1,0 +1,1 @@
+The small blossom by the message box shows what is left of the limits of the AI this chat uses; a press shows all AIs. When the person asks how much they have left, point there. You can't read it yourself.

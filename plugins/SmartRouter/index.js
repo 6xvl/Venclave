@@ -30,6 +30,20 @@ function providersEnabled(userDir) {
   catch { return false; }
 }
 
+// Gives a function that lists the AIs that are set up now, Claude's further accounts too.
+function connected(userDir) {
+  const home = path.join(userDir, 'data'), list = require('../Providers').recordsIn(path.join(home, 'ProviderList'), () => false);
+  return () => {
+    const enabled = providersEnabled(userDir);
+    const current = inventory(home).filter(p => (p.id !== 'deepseek' && !p.own) || enabled);
+    if (enabled) for (const id of list.ids().filter(id => /^claude-\d+$/.test(id))) {
+      const r = list.read(id);
+      if (r?.provider === 'claude' && r.enabled !== false) current.push({ id, name: r.name, provider: 'claude' });
+    }
+    return current;
+  };
+}
+
 async function subscription(signal, folder) {
   const limits = codexLimits(await codex(signal, folder));
   return { ...limits, ready: limits.windows.length > 0, why: limits.windows.length ? 'subscription' : 'unknown' };
@@ -173,16 +187,7 @@ module.exports = Object.assign(definePlugin({
     const tickets = state.tickets = receipts();
     const feedback = path.join(folder, 'outcomes.json');
     const preferences = path.join(home, 'SmartRouter.settings.json');
-    const list = require('../Providers').recordsIn(path.join(home, 'ProviderList'), () => false);
-    const providers = () => {
-      const enabled = providersEnabled(ctx.userDir);
-      const current = inventory(home).filter(p => (p.id !== 'deepseek' && !p.own) || enabled);
-      if (enabled) for (const id of list.ids().filter(id => /^claude-\d+$/.test(id))) {
-        const r = list.read(id);
-        if (r?.provider === 'claude' && r.enabled !== false) current.push({ id, name: r.name, provider: 'claude' });
-      }
-      return current;
-    };
+    const providers = connected(ctx.userDir);
     const app = process.mainModule;
     const modules = ctx.modules || app?.require('module')._cache || {};
     const findPlan = planReader(modules, file => app.require(file));
@@ -221,4 +226,4 @@ module.exports = Object.assign(definePlugin({
     state?.detach?.();
     state?.gateway?.stop();
   },
-}), { advise, sources, receipts, currentChatModel });
+}), { advise, sources, connected, receipts, currentChatModel });

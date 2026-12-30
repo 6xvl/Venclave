@@ -64,5 +64,18 @@ const VenclaveSprites = (() => {
     pass(tones[0], 1.08, 0, 0); pass(tones[1], .62, .06, -.14); pass(tones[2], .16, .1, -.33);
     return map;
   }
-  return { sheet, grow, wood, random, COLS, ROWS };
+  // Colours of the page's theme. The two that it doesn't have, for the night sky, are worked out from its glow.
+  function palette(from) {
+    const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgb = v => { c.clearRect(0, 0, 1, 1); c.fillStyle = v; c.fillRect(0, 0, 1, 1); return Array.from(c.getImageData(0, 0, 1, 1).data).slice(0, 3).map(x => x / 255); };
+    const mixed = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k), text = a => `rgb(${a.map(v => Math.round(v * 255))})`;
+    const glow = rgb(from.glow), back = rgb(from.back), card = rgb(from.card), day = back[0] + back[1] + back[2] > 1.5 ? 1 : 0;
+    const [r, g, b] = glow, M = Math.max(r, g, b), d = M - Math.min(r, g, b), hue = !d ? 15 : 60 * (M === r ? (g - b) / d + 6 : M === g ? (b - r) / d + 2 : (r - g) / d + 4), rich = Math.min(1, d * 6), blue = hue > 185 && hue < 250;   // almost grey stays grey, and a blue tree stands under a blue sky
+    const turned = (by, s, l) => rgb(`hsl(${(hue + by + 720) % 360} ${s * rich}% ${l}%)`), plum = turned(blue ? 26 : -42, 48, 48), night = turned(blue ? 8 : -118, 46, 42), strong = turned(-2, 84, 56), deep = turned(-10, 72, 26);
+    return { glow, back, card, day, plum, night, mixed,
+      tones: [mixed(glow, deep, .62), mixed(strong, turned(-4, 78, 49), .25), mixed(strong, turned(6, 100, 70), .62), mixed(glow, turned(14, 100, 90), .86)].map(text),
+      bark: [mixed(rgb('#1d0d0c'), glow, .05), mixed(rgb('#4a2419'), glow, .16), mixed(rgb('#b06a48'), glow, .4)].map(text) };
+  }
+
+  return { sheet, grow, wood, random, palette, COLS, ROWS };
 })();
