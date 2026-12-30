@@ -254,7 +254,8 @@ its biggest parts.
 
 Always on. In a chat on a further Claude account the phone stays on the first one, and Claude Code can't upload a file there
 with the chat's login: the server says 403. Only then the app's own upload is asked to do it. It signs itself in, so no login
-passes through Venclave. Every other refusal stays. `node tests/phonefilestest.js` tries it.
+passes through Venclave. Files from the phone come the other way round: the app's own connection fetches them into
+`~/.claude/uploads`, and the message gets their paths. Every other refusal stays. `node tests/phonefilestest.js` tries it.
 
 ## Limits
 
