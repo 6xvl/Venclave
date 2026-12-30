@@ -11,7 +11,7 @@ function title(value) {
   return String(value ?? '').replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim().slice(0, 80);
 }
 
-async function check(repos, before = {}, get) {
+async function check(repos, before = {}, get, keep = () => true) {
   const names = repositories(repos);
   const after = { ...before }, events = [], errors = [];
   if (!names.length) return { events, after };
@@ -39,7 +39,7 @@ async function check(repos, before = {}, get) {
       const failed = (runs || []).filter(run => run.conclusion === 'failure').map(run => ({ ...run, key: `${run.id}:${run.run_attempt ?? 1}` }));
       if (previous) {
         for (const item of issues) {
-          if (item.number > previous.last && item.user?.login?.toLowerCase() !== login.toLowerCase()) tell(item.pull_request ? 'New PR' : 'New issue', `#${item.number} ${item.title}`, item.html_url);
+          if ((!item.pull_request || keep(`${repo}#${item.number}`)) && item.number > previous.last && item.user?.login?.toLowerCase() !== login.toLowerCase()) tell(item.pull_request ? 'New PR' : 'New issue', `#${item.number} ${item.title}`, item.html_url);
         }
         for (const run of previous.failed ? failed : []) if (!previous.failed.includes(run.key)) tell('Failed run', `${run.name} #${run.run_number ?? run.id}: ${run.display_title || ''}`, run.html_url);
       }

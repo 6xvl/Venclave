@@ -89,14 +89,14 @@ function plugin(exec = execFile, timers = globalThis) {
       state.detachClose = () => ctx.electron.app?.removeListener?.('before-quit', state.close);
       ctx.electron.app?.once?.('before-quit', state.close);
       // What the page asks for. Every answer goes back to the window that asked.
-      const run = async ({ do: what, id, on, url, name, projects, watch, minutes, code, mine, perDay, answers, wakes, ids, may, place, job }) => {
+      const run = async ({ do: what, id, on, url, name, projects, watch, skip, minutes, code, mine, perDay, answers, wakes, ids, may, place, job }) => {
         if (what === 'write') {
           const result = api.run(id, { job, page: true });
           if (!result.startsWith('The bot started')) throw Error(result);
           return;
         }
-        if (what === 'add') return api.add({ name, projects, watch, minutes, code, mine, perDay }).id;
-        if (what === 'change') return void api.change(id, { ...(may !== undefined && { may }), ...(place !== undefined && { place }), ...(answers && { answers }), ...(wakes !== undefined && { wakes }), ...(name && { name }), ...(projects && { projects }), ...(watch !== undefined && { watch }), ...(minutes && { minutes }), ...(code !== undefined && { code }), ...(mine !== undefined && { mine }), ...(perDay !== undefined && { perDay }) });
+        if (what === 'add') return api.add({ name, projects, watch, skip, minutes, code, mine, perDay }).id;
+        if (what === 'change') return void api.change(id, { ...(may !== undefined && { may }), ...(place !== undefined && { place }), ...(answers && { answers }), ...(wakes !== undefined && { wakes }), ...(name && { name }), ...(projects && { projects }), ...(watch !== undefined && { watch }), ...(skip !== undefined && { skip }), ...(minutes && { minutes }), ...(code !== undefined && { code }), ...(mine !== undefined && { mine }), ...(perDay !== undefined && { perDay }) });
         if (what === 'turn') return void api.turn(id, on === true);
         if (what === 'look') return void api.look(id);
         if (what === 'remove') return void api.remove(id);

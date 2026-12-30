@@ -18,11 +18,14 @@ const html = `<!doctype html><html data-mode=dark><meta charset=utf8><style>:roo
 class Port { postMessage() {} close() {} }
 
 (async () => {
+  if (process.argv[2]) process.env.BOTS_SHOTS = process.argv[2];
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bots-page-')), opened = [], notices = [], logs = [];
   let issues = [], mode = '';
   const exec = (_p, args, _o, cb) => {
     const e = args.at(-1);
     const answer = e === 'user' ? { login: 'me' } : e.startsWith('user/repos') ? [{ full_name: 'me/garden' }, { full_name: 'me/pond' }, { full_name: 'me/old', archived: true }]
+      : e.startsWith('search/issues') ? { items: [] } : /\/pulls\/\d+$/.test(e) ? { state: 'open', user: { login: 'me' }, head: { sha: 'a'.repeat(40) } }
+      : e.includes('/pulls') || e.includes('/comments') ? []
       : e.startsWith('repos/me/garden/issues') ? issues : e.includes('/issues') ? [] : e.includes('/actions/runs') ? { workflow_runs: [] } : { default_branch: 'main', name: e.split('/').pop() };
     setTimeout(() => mode === 'login' ? cb(Error('x'), '', 'run gh auth login') : cb(null, JSON.stringify(answer), ''), 20);
     return { kill() {} };
@@ -52,7 +55,7 @@ class Port { postMessage() {} close() {} }
     await until('the bot', async () => /Scout/.test(await text('.b-home h2') || ''));
     assert.deepEqual(bot().projects, ['me/garden']);
     await until('the first look', () => bot().last);
-    await until('look finished on page', async () => /Next look/.test(await text('.b-now')));
+    await until('look finished on page', async () => /garden · next look/i.test(await text('.b-now')));
     for (const label of ['May', 'Works in']) {
       await click(`select[aria-label="${label}"]`);
       await page.key('ArrowDown', 40); await page.key('Enter', 13);
@@ -103,7 +106,7 @@ class Port { postMessage() {} close() {} }
 
     // An answer as an AI writes it: text to read, inside its column, and never markup of its own.
     const reply = '**What it does:** opens the `gate.js` file.\n\n- one\n- two <img src=x onerror=errors.push(1)>\n\n' + 'A long line about the pond and the gate. '.repeat(24);
-    await ev(`__VenclaveBots.take(${JSON.stringify({ bots: [{ ...bot(), result: reply }], mine: [], sounds: false })})`);
+    await ev(`__VenclaveBots.take(${JSON.stringify({ bots: [{ ...bot(), news: 0, result: reply }], mine: [], sounds: false })})`);
     await until('the answer', async () => /What it does: opens the gate.js file/.test(await text('.b-said') || '')); await shot('5-answer');
     assert.deepEqual(await ev(`[document.querySelectorAll('.b-said li').length, document.querySelectorAll('.b-said img').length, !!document.querySelector('.b-page pre'), [...document.querySelectorAll('.b-page *')].filter(e => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' && getComputedStyle(e).textOverflow !== 'ellipsis').map(e => e.className).join()]`), [2, 0, false, '']);
     const high = () => ev(`document.querySelector('.b-said').clientHeight`), less = await high(); await press('Show all'); await until('all of it', async () => await high() > less); await shot('6-all'); await press('Show less');
@@ -130,6 +133,37 @@ class Port { postMessage() {} close() {} }
     await ev(`document.documentElement.dataset.mode='light';document.documentElement.style.cssText='--cds-surface-1:#fff;--cds-surface-2:#faf9f7;--cds-text-primary:#222;--cds-text-secondary:#555;--cds-border-line:#0002;--cds-fill-ghost-hover:#0001';document.body.style.background='#eee'`);
     await shot('thread-light');
     await press('Details'); await until('turn details', async () => /Check the screws.*42 tokens in, 15 out/.test(await text('.b-page')));
+    const refs = ['me/garden#9', 'me/pond#10'];
+    await ask({ do: 'change', bot: 'scout', watch: refs });
+    await until('mixed watches', async () => /2 projects, 2 pull requests/.test(await text('.b-now')));
+    await shot('mixed-page');
+    await ev('__ClaudePluginsV2.close()');
+    await click('[data-ven-bots]');
+    assert.match(await text('#ven-bots .b-now'), /2 projects, 2 pull requests/);
+    await shot('mixed-card');
+    await press('Show all');
+    await until('watches page', () => text('.b-watches'));
+    const set = b => ev(`__VenclaveBots.take(${JSON.stringify({ bots: [b], mine: [], sounds: false })})`);
+    await set({ ...bot(), about: '1 pond', canLook: true, state: 'waiting', projects: [], watch: [] });
+    assert.match(await text('.b-now'), /1 pond/);
+    assert.equal(await ev(`document.querySelector('.b-acts button').disabled`), false);
+    await ask({ do: 'change', bot: 'scout', mine: true });
+    await until('mine saved', () => bot().mine);
+    await nap(400);
+    await set({ ...bot(), about: '2 pull requests', waitingItems: 5, canLook: true, ownPulls: refs, trouble: '', state: 'waiting' });
+    assert.match(await text('.b-now'), /2 pull requests · 5 items wait until the chat is free/);
+    assert.equal(await ev(`!!document.querySelector('.b-now.b-bad')`), false);
+    await shot('own-prs-waiting');
+    await ev(`document.querySelector('.b-watches [aria-label="Stop watching me/garden"]').click()`);
+    await until('own repository left out', () => bot().skip?.includes('me/garden'));
+    await until('left out on the page', async () => /Left out/.test(await text('.b-watches')));
+    await press('Watch again me/garden');
+    await until('repository watched again', () => !bot().skip?.length);
+    await ask({ do: 'change', bot: 'scout', mine: false, watch: [] });
+    await until('restored project watches', async () => /2 projects/.test(await text('.b-now')) && !/pull requests/.test(await text('.b-now')));
+    await until('restored look finished', () => bot().state !== 'looking');
+    await nap(400);
+
     mode = 'login'; await press('Look now'); await until('trouble', async () => /sign in/.test(await text('.b-now'))); await shot('4-trouble'); mode = '';
     await press('Remove this bot'); await press('Remove'); await until('no bot', () => !plugin.commands.list().length);
 

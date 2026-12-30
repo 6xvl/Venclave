@@ -78,7 +78,7 @@ async function test(dir) {
   const old = api.add({ name: 'Old', projects: [] });
   assert(!('job' in old) && !('memory' in old));
   const before = sends;
-  await timers.tick();
+  assert.equal(timers.tick, undefined);
   assert.match(await tool(api, null, { do: 'run', bot: 'Old' }), /Supply a job/);
   assert.equal(sends, before);
   assert.equal(api.list()[0].state, 'waiting');
@@ -151,11 +151,17 @@ async function test(dir) {
   for (const [row, options, wakes, reason] of [
     [item('test', 'Please fix?'), {}, false, 'Your own action'],
     [item('bot[bot]', '@test'), { repeated: true }, false, 'Repeated bot comment'],
+    [item('reviewer', 'Fix this', { state: 'CHANGES_REQUESTED' }), { repeated: true }, true, 'requested changes'],
     [item('maintainer', 'Please fix?', { author_association: 'MEMBER' }), { own: false }, false, 'Discussion'],
     [item('maintainer', 'Please fix?', { author_association: 'MEMBER' }), {}, true, 'asked'],
     [item('reviewer', '', { state: 'CHANGES_REQUESTED' }), {}, true, 'requested changes'],
     [item('other', '@test'), { own: false }, true, 'mentioned'],
     [item('other', '@testing'), {}, false, 'No question'],
+    [item('reviewer', 'Reviews paused. Please push?'), { type: 'comment', edited: true }, true, 'asked'],
+    ...[['comment', true, 'Reviews paused. Please push?', false], ['comment', true, '@test reviews paused', false], ['comment', false, 'Summary. Any questions?', false],
+      ['comment', false, '@test please sign', true], ['inline', false, 'Please check this null', true], ['inline', true, 'Please check this null', false]]
+      .map(([type, edited, body, wakes]) => [{ ...item('reviewer', body), user: { login: 'reviewer', type: 'Bot' } }, { type, edited }, wakes, wakes ? '' : 'Status of a bot']),
+    [{ ...item('reviewer', 'Please fix', { state: 'CHANGES_REQUESTED' }), user: { login: 'reviewer', type: 'Bot' } }, { type: 'review', edited: true }, true, 'requested changes'],
   ]) {
     const [wake, why] = classify(row, { ...context, ...options });
     assert.equal(wake, wakes);
@@ -192,7 +198,7 @@ async function test(dir) {
       if (route.includes('/pulls?')) return route.includes(`state=${row.state}`) ? [row] : [];
       if (route.endsWith('/pulls/1')) return row;
       if (fail && route.includes('/files?')) throw Object.assign(Error(), { code: 'GH_FAIL' });
-      if (route.includes('/issues/1/comments')) return body ? [{ id: 1, updated_at: changedAt, ...item('review[bot]', body, { author_association: 'MEMBER' }) }] : [];
+      if (route.includes('/issues/1/comments')) return body ? [{ id: 1, updated_at: changedAt, ...item('reviewer', body, { author_association: 'MEMBER' }) }] : [];
       return [];
     };
     const look = (before, time = tick + 3000) => pulls(['x/demo'], false, before, get, time);
@@ -245,7 +251,7 @@ async function test(dir) {
       () => assert.match(longEdit.events[0]?.reason ?? '', /edited/),
       () => assert.equal(Object.values(pruned.after.pulls).filter(x => x.closed).length, 202),
       () => assert.deepEqual([isolated.errors[0]?.code, isolated.skipped.length, isolated.after.pullSince], ['GH_404', 2, tick]),
-      () => assert.equal(needsYou.events.length, 1),
+      () => assert.equal(needsYou.events.length, 0),
       () => assert.deepEqual(skewed.skipped.map(x => x.reason), ['PR opened', 'PR merged']),
       () => {
         assert.equal(fresh.events[0].time, Date.parse(opened));
@@ -372,7 +378,8 @@ async function wakesTest(dir) {
   const app = { sessions: new Map([['desk', chat]]), canRestartForModelNow: () => true,
     restartLosesWorkKind: () => waiting ? 'background_task' : undefined,
     async sendMessage(id, message) { assert.equal(id, 'desk'); sent.push(message); if (fail) throw Error('uncertain'); return { delivered: true }; } };
-  const options = { dir, now, timers, app: () => app };
+  const notices = [];
+  const options = { dir, now, timers, app: () => app, notice: (...args) => notices.push(args) };
   let api = bots(options);
   const id = api.add({ name: 'Scout', projects: [], perDay: 2 }).id;
   for (let i = 0; i < 21; i++) app.sessions.set(`chat-${i}`, { ...chat, lastActivityAt: i });
@@ -416,10 +423,12 @@ async function wakesTest(dir) {
   // Foreign logins must be filtered even when supplying a message from stored data.
   api.stop(); api = bots(options);
   await fire(); assert.equal(sent.length, 0); assert.equal(store.load(id).budget.starts.length, 0);
+  assert.deepEqual([api.list()[0].waitingItems, api.list()[0].state, api.list()[0].trouble, notices.length], [12, 'waiting', '', 0]);
   waiting = false; app.sessions.delete('desk');
   await fire(); assert.match(api.list()[0].trouble, /not open/i); assert.equal(sent.length, 0);
   app.sessions.set('desk', chat);
   await fire(); assert.equal(sent.length, 1); for (let i = 1; i <= 12; i++) assert(sent[0].includes(`x/y#${i} https://github.com/x/y/pull/${i} `), 'every link, or it is lost');
+  assert.equal(api.list()[0].waitingItems, 0);
   assert.match(sent[0], /x\/y#1.*You were mentioned/); assert.doesNotMatch(sent[0], /IGNORE/);
   api.stop(); api = bots(options); assert.equal(timers.batch, undefined);
   add(2); api.stop(); api = bots(options);
@@ -455,6 +464,10 @@ async function wakesTest(dir) {
   // Turned off while something waits: nobody is told, and no paid job starts in its place.
   comments = [...comments, { id: 2, body: '@test again', user: { login: 'someone' }, created_at: time, updated_at: time }];
   await watcher.look(plain); assert.equal(watcher.list()[0].pendingJobs, 1);
+  watcher.change(plain, { skip: ['https://github.com/x/y/pull/1'] });
+  assert.equal(watcher.list()[0].pendingJobs, 0);
+  watcher.change(plain, { skip: [] }); await watcher.look(plain);
+  assert.equal(watcher.list()[0].pendingJobs, 0, 'restoring the PR baselines it again');
   let started = 0; app.startSession = async () => { started++; throw Error('paid'); };
   watcher.change(plain, { mine: true }); watcher.change(plain, { wakes: '' }); if (timers.batch) await fire();
   assert.deepEqual([started, watcher.list()[0].pendingJobs, sent.length], [0, 0, before + 1]); assert(watcher.list()[0].found.length > 2, 'it stays on the page');
@@ -614,7 +627,7 @@ async function act(root) {
   }
   const reader = await call({ ...plain, name: 'Reader', place: undefined }, 'auto');
   assert.match(reader, /Only read/); assert.doesNotMatch(reader, /every/, 'no schedule, nothing watched');
-  assert.match(await tool(api, null, { do: 'change', bot: 'reader', every: 60, projects: ['x/demo'], minutes: 5 }, undefined, 'auto'), /GitHub every 5 min, 0 unseen: x\/demo\. Repeats its job every 60 min\./);
+  assert.match(await tool(api, null, { do: 'change', bot: 'reader', every: 60, projects: ['x/demo'], minutes: 5 }, undefined, 'auto'), /Follows demo every 5 min, 0 unseen. Repeats its job every 60 min\./);
   assert.doesNotMatch(await tool(api, null, { do: 'change', bot: 'reader', perDay: 0 }, undefined, 'auto'), /Repeats/);
   await tool(api, null, { do: 'off', bot: 'reader' }, undefined, 'auto');
   assert.doesNotMatch(await tool(api, null, { do: 'list' }), /every/, 'one that is off does nothing by itself');

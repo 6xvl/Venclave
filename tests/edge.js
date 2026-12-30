@@ -3,7 +3,11 @@ const fs = require('fs'), path = require('path'), os = require('os'), { spawn } 
 const nap = ms => new Promise(r => setTimeout(r, ms));
 
 module.exports = async function edge(html, { width = 1100, height = 900, shots, offline = false } = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'venclave-edge-')), file = home + '/venclave-test.html';
+  const temp = path.join(os.tmpdir(), 'venclave-edge-');
+  if (process.platform === 'win32' && (temp.startsWith('\\\\?\\') || temp.length > 190)) {
+    throw Error('Edge test profile path is too long or uses an extended path. Use a shorter TEMP folder.');
+  }
+  const home = fs.mkdtempSync(temp), file = home + '/venclave-test.html';
   fs.writeFileSync(file, html);
   const app = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless=new', '--disable-gpu', '--remote-debugging-port=0', ...(offline ? ['--disable-background-networking', '--disable-component-update', '--disable-sync', '--no-first-run', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'] : []), `--window-size=${width},${height}`, '--user-data-dir=' + home + '/edge', 'file:///' + file.replace(/\\/g, '/')]);
   let t;

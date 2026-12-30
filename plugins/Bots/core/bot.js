@@ -5,12 +5,12 @@ const { check } = require('./github');
 const { states, read, memory, write } = require('./state');
 
 // `tell` comes before the state is written: what couldn't be told is found again in the next round.
-async function round(dir, repos, get, tell, stopped = () => false, { id = 'scout', now = Date.now, record, store = states(dir) } = {}) {
+async function round(dir, repos, get, tell, stopped = () => false, { id = 'scout', now = Date.now, keep, record, store = states(dir) } = {}) {
   const diary = store.diary(id);
   const { login, repos: known } = store.load(id);
   let result;
   try {
-    result = await check(repos, { login, repos: known }, get);
+    result = await check(repos, { login, repos: known }, get, keep);
   } catch (err) {
     result = { events: [], errors: [{ code: err.code, what: err.message }] };
   }

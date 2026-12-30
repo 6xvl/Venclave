@@ -24,6 +24,15 @@ async function get(endpoint) {
 }
 
 async function test(root) {
+  const { kinds } = require('../plugins/Bots/core/watches');
+  kinds.push({ field: 'ponds', one: 'pond', many: 'ponds', items: b => b.ponds || [] });
+  const watcher = bots({ dir: path.join(root, 'follows'), get, timers: { setTimeout() {}, clearTimeout() {} } });
+  try {
+    const b = watcher.add({ name: 'Garden', ponds: ['me/pond'], job: 'Check the gate' });
+    assert(b.canLook && b.next);
+    assert.match(await tool(watcher, null, { do: 'list' }), /1 pond/);
+    assert.equal(watcher.change(b.id, { skip: ['https://github.com/me/pond'] }).canLook, false);
+  } finally { kinds.pop(); watcher.stop(); }
   const repos = 'Team/Demo, team/other, TEAM/demo';
   await assert.rejects(check('team/demo, team/..', {}, get), /owner\/name/);
   assert.deepEqual(calls, []);
@@ -265,9 +274,8 @@ function boundaries() {
   }
 }
 
-boundaries();
 const root = fs.mkdtempSync(path.join(process.env.SCOUT_TEST_TMP || require('node:os').tmpdir(), 'scout-test-'));
-test(root).then(() => console.log('Bots tests passed')).catch(err => {
+test(root).then(() => { boundaries(); console.log('Bots tests passed'); }).catch(err => {
   console.error(err);
   process.exitCode = 1;
 }).finally(() => fs.rmSync(root, { recursive: true, force: true }));
