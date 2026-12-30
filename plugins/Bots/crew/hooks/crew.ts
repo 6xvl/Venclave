@@ -15,7 +15,7 @@ const field = (maxLength: number) => ({ type: 'string', maxLength })
 type Job = { task: string, notes: string, owner: string | undefined | null }
 type Post = { by: string | undefined, name: string, finding: string }
 // `names` are the helpers who are in it, `listed` all that the lead's `Crew:` line names.
-type Crew = { listed: Set<string>, names: Map<string, string>, active: Set<string>, jobs: Map<number, Job>, posts: Post[], seen: Map<string | undefined, number>, waiting: Map<string, number>, told: Map<string | undefined, string> }
+type Crew = { listed: Set<string>, names: Map<string, string>, active: Set<string>, jobs: Map<number, Job>, posts: Post[], seen: Map<string | undefined, number>, waiting: Map<string, number>, told: Map<string | undefined, string>, offered: Map<string, string> }
 const LEFT = 10 * 60_000   // A claim of somebody who has been silent for so long is free again. Waiting for an answer is no reason to lose it.
 const MOST = 1000, JOBS = 50
 
@@ -34,7 +34,7 @@ export const register: Register = on => {
   // crew: old findings would mislead it, only the jobs still open come along.
   function crewFor(name = '') {
     if (newest && (!newest.names.size || newest.active.size || newest.listed.has(name) && ![...newest.names.values()].includes(name))) return newest
-    crews.push(newest = { listed: new Set(), names: new Map(), active: new Set(), jobs: new Map([...newest?.jobs ?? []].filter(([, job]) => job.owner === null)), posts: [], seen: new Map(), waiting: new Map(), told: new Map() })
+    crews.push(newest = { listed: new Set(), names: new Map(), active: new Set(), jobs: new Map([...newest?.jobs ?? []].filter(([, job]) => job.owner === null)), posts: [], seen: new Map(), waiting: new Map(), told: new Map(), offered: new Map() })
     if (crews.length > 5) for (const id of crews.shift()!.names.keys()) for (const map of [member, called, parts, sign]) map.delete(id)
     return newest
   }
@@ -82,7 +82,7 @@ export const register: Register = on => {
     if (!tool || e.tool !== tool) return next(e)
     // A lead may forget the line: a helper who comes to the board belongs to the crew.
     const by = e.agentId, crew: Crew = by === undefined ? newest ?? crewFor() : member.get(by) ?? join(by, crewFor(called.get(by)))
-    const { listed, names, active, jobs, posts, seen, waiting, told } = crew
+    const { listed, names, active, jobs, posts, seen, waiting, told, offered } = crew
     const name = (id?: string) => id === undefined ? 'lead' : names.get(id) ?? called.get(id) ?? id
     if (by !== undefined) active.add(by)
     for (const job of jobs.values()) if (job.owner !== null && Date.now() - (sign.get(job.owner) ?? 0) >= LEFT) job.owner = null
@@ -175,6 +175,12 @@ export const register: Register = on => {
               if (fresh) return { result: fresh }
               // The lead has the person to answer, so it never waits.
               if (by === undefined) return { result: NOTICE + '\nNothing new.' }
+              // Who is free is told once more what is open, instead of waiting beside it.
+              const free = [...jobs.values()].some(job => job.owner === by) ? '' : open().map(title).join('; ')
+              if (free && offered.get(by) !== free) {
+                offered.set(by, free)
+                return { result: NOTICE + `\nNothing new. Still open: ${free}. If your own part is finished, claim one you can do.` }
+              }
               if (!posts.some(post => post.by === by)) return { result: NOTICE + '\nNothing new. Post a finding before waiting.' }
               if (![...active].some(id => id !== by && !waiting.has(id)) && names.size > 1 && [...listed].every(n => [...names.values()].includes(n))) return { result: NOTICE + '\nNothing new. No other helper is available to post.' + (open().length ? ` Still open: ${open().map(title).join('; ')}.` : '') }
               const left = end - Date.now()

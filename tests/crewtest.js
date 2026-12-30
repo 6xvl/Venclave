@@ -149,6 +149,7 @@ async function test() { try {
   await call('o3', 'claim', { task: '3' }); assert.match((await call('o3', 'done', { task: '3', notes: 'x' })).result, /^Handover/);
   assert.match((await call('o3', 'done', { task: 'never named', failed: true, notes: 'x' })).result, /^Posted\. It was no job/);
   await call(undefined, 'need', { task: 'changelog' }); await call('o1', 'look'); await call('o2', 'look'); finish('o2'); finish('o3');
+  assert.match((await call('o1', 'look')).result, /Nothing new\. Still open: job 4 "changelog"\. If your own part is finished, claim/, 'who is free hears of open jobs again');
   assert.match((await call('o1', 'look')).result, /No other helper is available to post\. Still open: job 4 "changelog"\./, 'nobody stops without hearing what is open');
   await call('o1', 'claim', { task: '4' });
   try { Date.now = () => clock() + 11 * 60_000; assert.match((await call('o2', 'post', { finding: 'back' })).result, /Open, for whoever is free: [^\n]*job 4 "changelog"/, 'a job whose owner went silent is open again'); } finally { Date.now = clock; }
@@ -168,6 +169,14 @@ async function test() { try {
   await call('f1', 'done', { task: '2', notes: 'ok' });
   assert.match((await call('e1', 'claim', { task: '2' })).result, /^There is no job 2/);
   assert.match((await call('f1', 'need', { task: 'more' })).result, /job 3 "more"/);
+  // Free beside an open job: told at once, a second time it may wait. With a job of its own it waits.
+  await start('f2', 'gus', 'fay, gus'); await call('f2', 'look'); await call('f2', 'post', { finding: 'hello' }); await call('f1', 'look');
+  assert.match((await call('f1', 'look')).result, /Still open: job 3 "more"\. If your own part/); assert.equal(sleeps.length, 0);
+  const patient = call('f1', 'look'); assert.equal(sleeps.length, 1, 'who does not take it may wait');
+  await call('f2', 'need', { task: 'other' }); sleeps.shift()(); assert.match((await patient).result, /open job\): job 4 "other"/);
+  await call('f2', 'claim', { task: '3' }); const busy = call('f2', 'look'); assert.equal(sleeps.length, 1, 'with a job it waits');
+  await call('f1', 'post', { finding: 'news' }); sleeps.shift()(); assert.match((await busy).result, /fay: news/);
+  finish('f1'); finish('f2');
   chat = hooks; finish('p'); finish('r');
 
   // The lead may fill the board before anybody starts.
