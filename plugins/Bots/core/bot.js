@@ -6,7 +6,7 @@ const { states, read, memory, write } = require('./state');
 
 // `tell` comes before the state is written: what couldn't be told is found again in the next round.
 async function round(dir, repos, get, tell, stopped = () => false, { id = 'scout', now = Date.now, record, store = states(dir) } = {}) {
-  const diary = path.join(dir, `${id}.log.jsonl`);
+  const diary = store.diary(id);
   const { login, repos: known } = store.load(id);
   let result;
   try {

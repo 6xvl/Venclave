@@ -9,7 +9,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const { pulls, ours, watchKeys } = require('./pulls');
 const fs = require('node:fs');
 const path = require('node:path');
-const { round, read, memory, write } = require('./bot');
+const { round } = require('./bot');
 const { work, applyMemory, redact } = require('./worker');
 const { repositories } = require('./github');
 const { busy } = require('../../_core/chats');
@@ -54,35 +54,38 @@ function fields({ name, projects, minutes = 10, every, job, model, effort, who, 
 }
 
 // `soon` ms after the start, after `add` and after a change of projects comes a first look, so that nothing new is missed.
-function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, timers = globalThis, now = Date.now, soon }) {
-  const file = path.join(dir, 'bots.json');
+function bots({ dir, notice = () => {}, get, refresh, app = () => null, modules = {}, tell = () => {}, timers = globalThis, now = Date.now, soon }) {
   const entries = new Map(), sending = new Set();
   let revision = 0, stopped = false;
   const store = states(dir), handovers = steps(dir, store);
-  const stateFile = id => path.join(dir, `${id}.json`);
-  const memoryFile = id => path.join(dir, `${id}.memory`);
-  const chatFile = id => path.join(dir, `${id}.chat.json`);
+  const file = store.catalog, memoryFile = store.memory;
   const entry = bot => ({ bot, stats: { ...empty(), ...store.load(bot.id).stats }, next: 0, result: store.load(bot.id).finished?.result });
-  const text = read(file, '[]');
   try {
-    const saved = JSON.parse(text);
+    const saved = store.configs();
     if (!Array.isArray(saved) || saved.length > 10) throw Error();
-    for (const { id, on, kind, trusted, ...data } of saved) {
+    for (const { id, on, kind, ...data } of saved) {
       const config = fields(data);
       try { Object.assign(config, access(dir, data)); } catch {}
       if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(id) || id === 'bots' || typeof on !== 'boolean' || entries.has(id)) throw Error();
       if ([...entries.values()].some(e => e.bot.name.toLowerCase() === config.name.toLowerCase())) throw Error();
-      entries.set(id, entry({ id, on, kind: Number.isInteger(kind) ? kind : entries.size, ...config, ...(trusted === true && { trusted }) }));
+      entries.set(id, entry({ id, on, kind: Number.isInteger(kind) ? kind : entries.size, ...config }));
     }
-  } catch {
+    if (saved.length && path.basename(file) === 'bots.json') store.save(saved);
+    for (const { bot: { id } } of entries.values()) {
+      const { active } = store.load(id);
+      if (!active) continue;
+      if (store.tail(id).at(-1)?.id !== active.id) store.append(id, { ...active, state: 'interrupted', result: 'Interrupted' });
+      store.change(id, state => ({ ...state, active: undefined }));
+    }
+  } catch (err) {
+    if (!(err instanceof SyntaxError) && err.code) throw err;
     entries.clear();
     let backup = `${file}.damaged`, i = 0;
     while (fs.existsSync(backup)) backup = `${file}.damaged.${++i}`;
     fs.copyFileSync(file, backup, fs.constants.COPYFILE_EXCL);
   }
   const persist = list => {
-    fs.mkdirSync(dir, { recursive: true });
-    write(file, JSON.stringify(list));
+    store.save(list);
     revision++;
   };
   const configs = () => [...entries.values()].map(e => e.bot);
@@ -107,22 +110,22 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
     const bot = { ...e.bot, memory: memoryFile(e.bot.id) };
     if (rights.may !== bot.may || rights.place !== bot.place) delete bot.may;
     const ctl = new AbortController();
+    const turn = e.turn = { id: randomUUID(), tools: [], model: options.model || bot.model || 'default', outside: true, job: options.job || bot.job, why, time: now() };
     e.working = ctl;
     e.result = e.workTrouble = e.proposals = undefined;
     let charged = false;
     revision++;
     try {
       const folders = options.followUp || !e.bot.code?.length ? options.folders : [
-        ...(options.folders || []), ...await refresh(path.join(dir, `${e.bot.id}.code`), e.bot.code, ctl.signal),
+        ...(options.folders || []), ...await refresh(store.code(e.bot.id), e.bot.code, ctl.signal),
       ];
-      const answer = await work({ waiting(id) {
-        if (e.waitingFor !== id) { e.waitingFor = id; revision++; }
-      }, charge() {
+      const previous = (options.followUp || options.page) && store.tail(bot.id).findLast(t => !t.state || t.state === 'done');
+      const answer = await work({ modules, dir, home: store.home(bot.id), turn, previous, charge() {
         allowance(e, true, options.outbox);
         charged = true;
-      }, app: app(), trust, signal: ctl.signal, bot, why, ...options, folders });
+      }, app: app(), signal: ctl.signal, bot, why, ...options, followUp: options.followUp || !!previous, folders });
       if (ctl.signal.aborted) return;
-      if (answer.busy) e.workTrouble = 'The chat is already busy.';
+      if (answer.busy) e.workTrouble = 'The bot is already busy.';
       else {
         e.workTrouble = answer.trouble;
         e.result = answer.result;
@@ -143,8 +146,17 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
     } catch {
       if (!ctl.signal.aborted) e.workTrouble = e.writeBlocked ? SAVE_ERROR : 'The bot could not finish its work.';
     } finally {
-      if (charged && options.outbox && !e.writeBlocked && store.load(e.bot.id).inFlight) e.workTrouble ||= 'A paid queue job may already have run. Dismiss its queued items before retrying.';
-      e.working = e.waitingFor = undefined;
+      if (entries.get(bot.id) === e) {
+        if (charged && options.outbox && !e.writeBlocked && store.load(e.bot.id).inFlight) e.workTrouble ||= 'A paid queue job may already have run. Dismiss its queued items before retrying.';
+        turn.state = ctl.signal.aborted ? 'interrupted' : e.result ? 'done' : 'stopped';
+        turn.result = e.result || e.workTrouble || 'Interrupted';
+        if (e.workTrouble && !ctl.signal.aborted) notice(bot.name, e.workTrouble);
+        try {
+          store.append(bot.id, turn);
+          if (charged) store.change(bot.id, state => state.active?.id === turn.id ? { ...state, active: undefined } : state);
+        } catch { e.workTrouble = SAVE_ERROR; }
+      }
+      e.turn = e.working = undefined;
       const queued = e.queued;
       e.queued = undefined;
       revision++;
@@ -169,7 +181,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
         if (charge && (next.wait || state.inFlight || (ids && !ids.every(id => state.outbox?.some(row => row.id === id))))) return state;
         if (!charge && state.budget && next.time === old.time && next.starts.length === old.starts?.length) return state;
         if (charge) { next.starts.push(next.time); accepted = true; }
-        return { ...state, budget: { time: next.time, starts: next.starts }, ...(charge && ids && { inFlight: ids }) };
+        return { ...state, budget: { time: next.time, starts: next.starts }, ...(charge && e.turn && { active: e.turn }), ...(charge && ids && { inFlight: ids }) };
       });
     } catch (err) { if (charge) e.writeBlocked = true; throw err; }
     if (charge && !accepted) throw Error('The job is no longer eligible.');
@@ -383,7 +395,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       const saved = store.load(bot.id);
       const trouble = (saved.damaged && DAMAGED) || e.workTrouble || (saved.inFlight && !e.working ? 'A paid queue job may already have run. Dismiss its queued items before retrying.' : '') || stats.trouble;
       const state = e.working ? 'working' : e.pending && !e.ctl.signal.aborted ? 'looking' : !bot.on || stopped ? 'off' : trouble ? 'trouble' : 'waiting';
-      return structuredClone({ ...stats, ...bot, ...(e.waitingFor && { waitingFor: e.waitingFor }), trouble, damaged: !!saved.damaged, pending: (saved.outbox || []).map(row => row.id), pendingJobs: saved.outbox?.length || 0, compacted: saved.compacted || 0, ...((bot.job || e.working || e.result) && { memory: memoryFile(bot.id), result: e.result }), quiet: day(now()) === day(stats.last) ? stats.quiet : 0, next, state });
+      return structuredClone({ ...stats, ...bot, thread: [...store.tail(bot.id), ...e.turn ? [e.turn] : []], trouble, damaged: !!saved.damaged, pending: (saved.outbox || []).map(row => row.id), pendingJobs: saved.outbox?.length || 0, compacted: saved.compacted || 0, ...((bot.job || e.working || e.result) && { memory: memoryFile(bot.id), result: e.result }), quiet: day(now()) === day(stats.last) ? stats.quiet : 0, next, state });
     });
   }
   function unique(name, id) {
@@ -399,7 +411,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
   return {
     list, look, chats, places,
     chatTitle(id) { const chat = openChat(app(), id); return chat && title(chat); },
-    run(id, { job, model, effort, followUp = false, folders = [] } = {}, trusted = false) {
+    run(id, { job, model, effort, followUp = false, folders = [], page = false } = {}) {
       const e = find(id);
       if (!e.bot.on) return 'Turn the bot on first.';
       if (e.writeBlocked) return SAVE_ERROR;
@@ -411,9 +423,9 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       if (!Array.isArray(folders) || folders.length > 10 || folders.some(folder => typeof folder !== 'string')) return 'Supply up to ten absolute folder paths.';
       if (typeof followUp !== 'boolean') return 'Use true or false for followUp.';
       try { if (allowance(e).wait) return 'The daily job limit is reached; no paid job was started.'; } catch { return SAVE_ERROR; }
-      if (trusted && !e.bot.trusted) update(e, { ...e.bot, trusted: true });
       const busy = !!e.working;
-      void wake(e, 'A caller asked you to do this job now.', { job: job.trim(), model, effort, followUp, folders });
+      if (page && busy) return 'Wait for this job to finish.';
+      void wake(e, page ? 'You' : 'A caller asked you to do this job now.', { job: job.trim(), model, effort, followUp, folders, page });
       if (busy) return 'The bot is already working; at most one job waits.';
       return 'The bot started. Use show with its name to see the result.';
     },
@@ -475,17 +487,17 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       return 'Memory proposals saved.';
     },
     rev: () => revision,
-    add(input, trusted = false) {
+    add(input) {
       if (stopped || entries.size >= 10) throw Error('Use an active Bots plugin with fewer than 10 bots.');
       const data = { ...fields(input), ...access(dir, input) };
       if (data.wakes && !openChat(app(), data.wakes)) throw Error('Choose an open local chat.');
       unique(data.name);
       const base = data.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'bot';
       let id = base, i = 1;
-      while (id === 'bots' || entries.has(id) || configs().some(b => b.name.toLowerCase() === id) || fs.existsSync(stateFile(id)) || fs.existsSync(memoryFile(id)) || fs.existsSync(chatFile(id)) || fs.existsSync(path.join(dir, `${id}.log.jsonl`))) id = `${base}-${++i}`;
+      while (id === 'bots' || entries.has(id) || configs().some(b => b.name.toLowerCase() === id) || fs.existsSync(store.home(id))) id = `${base}-${++i}`;
       let kind = 0;   // its colour, which it keeps when another bot goes
       while (configs().some(b => b.kind === kind)) kind++;
-      const bot = { id, ...data, on: true, kind, ...(trusted && { trusted: true }) };
+      const bot = { id, ...data, on: true, kind };
       persist([...configs(), bot]);
       const e = entry(bot);
       entries.set(id, e);
@@ -493,14 +505,14 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       scheduleWork(e);
       return list().find(b => b.id === id);
     },
-    change(id, input, trusted = false) {
+    change(id, input) {
       const e = find(id), data = fields({ ...e.bot, ...input }), more = data.projects.some(p => !e.bot.projects.includes(p)) || data.watch?.some(p => !e.bot.watch?.includes(p));
       unique(data.name, id);
       if (input.wakes && !openChat(app(), input.wakes)) throw Error('Choose an open local chat.');
       if (input.wakes !== undefined) e.workTrouble = undefined;
       const { may, place, ...rest } = e.bot;
       const rights = access(dir, { ...e.bot, ...input });
-      update(e, { ...rest, ...data, ...rights, ...(trusted && { trusted: true }) });
+      update(e, { ...rest, ...data, ...rights });
       if (may !== rights.may || place !== rights.place) e.working?.abort();
       schedule(e, more);
       scheduleWork(e);
@@ -526,8 +538,7 @@ function bots({ dir, get, refresh, app = () => null, trust, tell = () => {}, tim
       entries.delete(id);
       clear(e);
       e.ctl?.abort();
-      fs.rmSync(stateFile(id), { force: true });
-      fs.rmSync(path.join(dir, `${id}.log.jsonl`), { force: true });
+      store.remove(id);
     },
     seen(id) {
       const e = find(id), stats = { ...e.stats, news: 0 };

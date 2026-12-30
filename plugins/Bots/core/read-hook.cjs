@@ -27,17 +27,4 @@ function readPath(event, cwd, roots) {
   return candidate;
 }
 
-if (require.main === module) {
-  try {
-    const [cwd, ...roots] = JSON.parse(Buffer.from(process.argv[2], 'base64').toString('utf8'));
-    const event = JSON.parse(fs.readFileSync(0, 'utf8'));
-    const file_path = readPath(event, cwd, roots);
-    const { offset, limit } = event.tool_input;
-    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { file_path, offset, limit } } }));
-  } catch {
-    console.error('This needs the person: put it in your result.');
-    process.exitCode = 2;
-  }
-}
-
 module.exports = { directory, readPath };

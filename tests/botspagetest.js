@@ -120,6 +120,16 @@ class Port { postMessage() {} close() {} }
     assert.equal(bot().answers, undefined); await ev(`(() => { const s = document.querySelector('select[aria-label="How long the answers are"]'); s.value = 'detailed'; s.dispatchEvent(new Event('change')); })()`); await until('the choice', () => bot().answers === 'detailed');
     assert.match(await ask({ do: 'change', bot: 'scout', answers: 'novel' }), /could not/); assert.equal(bot().answers, 'detailed');
 
+    await nap(400);   // let the last settings revision reach the page before the fixture
+    await ev(`__VenclaveBots.take(${JSON.stringify({ bots: [{ ...bot(), trouble: '', found: [], thread: [
+      { job: 'Check the garden project for new issues.', why: 'You', result: 'The gate squeaks. I found one report from today.' },
+      { job: 'What should I check first?', why: 'You', result: 'Start with the **top hinge**. The gate still closes.\n\n## Details\nCheck the screws.', input: 42, output: 15, model: 'model' },
+    ] }], mine: [], sounds: false })})`);
+    await until('thread', async () => /Check the garden.*top hinge/.test(await text('.b-page')));
+    await click('.b-write textarea'); await shot('thread-dark');
+    await ev(`document.documentElement.dataset.mode='light';document.documentElement.style.cssText='--cds-surface-1:#fff;--cds-surface-2:#faf9f7;--cds-text-primary:#222;--cds-text-secondary:#555;--cds-border-line:#0002;--cds-fill-ghost-hover:#0001';document.body.style.background='#eee'`);
+    await shot('thread-light');
+    await press('Details'); await until('turn details', async () => /Check the screws.*42 tokens in, 15 out/.test(await text('.b-page')));
     mode = 'login'; await press('Look now'); await until('trouble', async () => /sign in/.test(await text('.b-now'))); await shot('4-trouble'); mode = '';
     await press('Remove this bot'); await press('Remove'); await until('no bot', () => !plugin.commands.list().length);
 

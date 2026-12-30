@@ -12,13 +12,21 @@ const HIDDEN = /^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL|ANTH
 const OTHERS = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop-3p', ENABLE_TOOL_SEARCH: 'true' };
 
 // Puts `make(was)` in the place of a method and gives back how to undo it, also when another plugin has wrapped it since.
+const retired = new WeakMap();
 function wrap(owner, name, make) {
   const own = Object.hasOwn(owner, name), was = owner[name];
   if (typeof was !== 'function') throw new Error(`Claude has no ${name} any more`);
   const made = make(was);
   let live = true;
   const now = owner[name] = function (...all) { return (live ? made : was).apply(this, all); };
-  return () => { live = false; if (owner[name] !== now) return; if (own) owner[name] = was; else delete owner[name]; };
+  return () => {
+    live = false;
+    retired.set(now, { own, was });
+    if (owner[name] !== now) return;
+    let prior = retired.get(now);
+    while (retired.has(prior.was)) prior = retired.get(prior.was);
+    if (prior.own) owner[name] = prior.was; else delete owner[name];
+  };
 }
 
 // With `adds` the list only gets more, so that it can be under another one.
@@ -111,6 +119,7 @@ function engines({ childProcess, ports = [], native, app }, providerOf, envOf, g
     const provider = providerOf(model);
     if (!guide && (!provider || (env.ANTHROPIC_AUTH_TOKEN && env.ANTHROPIC_AUTH_TOKEN === envOf(provider, model).ANTHROPIC_AUTH_TOKEN))) return null;   // it goes to us already
     const clean = provider ? { ...Object.fromEntries(Object.entries(env).filter(([k]) => !HIDDEN.test(k))), ...OTHERS, ...envOf(provider, model) } : env;
+    if (env.VENCLAVE_BOT === '1') return provider ? { args, env: clean } : null;
     const extra = provider && guide && recall(args);
     return { args: [...args, ...(guide ? ['--plugin-dir', guide] : []), ...(extra ? ['--plugin-dir', extra.folder] : [])], env: { ...clean, ...more, ...extra?.env, VENCLAVE_ENGINE: file } };
   };
