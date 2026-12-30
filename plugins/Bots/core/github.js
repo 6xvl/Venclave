@@ -1,3 +1,5 @@
+const { asked } = require('./marks');
+
 function repositories(repos) {
   const names = typeof repos === 'string' ? repos.split(',') : repos;
   const list = names.map(name => name.trim().toLowerCase()).filter(Boolean);
@@ -54,6 +56,7 @@ async function check(repos, before = {}, get, keep = () => true) {
 }
 
 function endpointOK(endpoint) {
+  if (endpoint.startsWith('look?')) return !!asked(endpoint);
   const project = '[a-z0-9]+(?:-[a-z0-9]+)*/(?!\\.{1,2}(?:/|$))[a-z0-9_.-]+';
   const root = new RegExp(`^repos/${project}$`, 'i');
   if (endpoint === 'user' || endpoint === 'user/repos?affiliation=owner&sort=pushed&per_page=6' || root.test(endpoint)) return true;

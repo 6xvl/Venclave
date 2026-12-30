@@ -1,5 +1,6 @@
 const { createHash } = require('node:crypto');
 const { redact } = require('./worker');
+const { glance } = require('./marks');
 
 const role = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 const loginOf = item => String(item?.user?.login || '').toLowerCase();
@@ -38,20 +39,23 @@ function classify(item, { login, own, watched, reviewers, repeated, type, edited
   return [false, 'No question or change request for you'];
 }
 
+const TRUSTED = 60 * 60 * 1000;
 const hash = value => createHash('sha256').update(value).digest('hex');
 const date = (...values) => values.map(value => typeof value === 'string' ? Date.parse(value) : NaN).find(Number.isFinite);
 const closeTime = row => date(row.closed_at, row.merged_at);
 const commentTime = row => date(row.updated_at, row.submitted_at, row.created_at);
 
-async function pulls(repos, mine, before, get, look = Date.now(), watch = [], skip = []) {
+async function pulls(repos, mine, before, request, look = Date.now(), watch = [], skip = []) {
   const stamp = at => ({ time: at ?? look, timeSource: at == null ? 'look' : 'github' });
   const when = at => `${new Date(at ?? look).toISOString()} (${at == null ? 'look time' : 'GitHub'})`;
-  const login = String((await get('user')).login || '').toLowerCase();
-  if (!/^[a-z0-9-]{1,39}$/.test(login)) throw Object.assign(Error('Sign in to GitHub.'), { code: 'GH_LOGIN' });
   const previous = before.pulls || {}, after = {}, events = [], skipped = [], errors = [];
   const keep = included(skip);
   const explicit = new Set(watch.filter(keep)), keys = new Set(explicit);
   const since = before.pullSince;
+  const open = [...new Set([...explicit, ...Object.keys(previous).filter(keep)])].filter(key => !previous[key]?.closed);
+  const { marked, get } = await glance({ keys: open, repos, mine, since }, request);
+  const login = String((await get('user')).login || '').toLowerCase();
+  if (!/^[a-z0-9-]{1,39}$/.test(login)) throw Object.assign(Error('Sign in to GitHub.'), { code: 'GH_LOGIN' });
   const newClosing = (row, old) => !old || old.closed && closeTime(row) > old.closedAt;
   let retryNew = false;
   async function pages(route, query, select = x => x, stop = () => false, forPR = false) {
@@ -106,6 +110,10 @@ async function pulls(repos, mine, before, get, look = Date.now(), watch = [], sk
     if (!validRepo.test(repo) || !validNumber(number)) continue;
     const watched = explicit.has(key);
     const base = `repos/${repo}/pulls/${number}`, old = previous[key], skippedBefore = skipped.length;
+    const { mark, mergeable, checks: outcomes } = marked[key] || {};
+    // Only after two reads with the same mark, and for an hour at most: GitHub's answers can lag behind each other.
+    const age = look - old?.sure;
+    if (mark && old?.mark === mark && age >= 0 && age < TRUSTED && (!mine || old.own || watched)) { after[key] = old; continue; }
     const readPages = (route, query) => pages(route, query, undefined, undefined, true);
     try {
       const first = await get(base);
@@ -178,6 +186,8 @@ async function pulls(repos, mine, before, get, look = Date.now(), watch = [], sk
       state.checks = {};
       const reported = [...(checks.check_runs || []).map(c => ({ key: `check:${c.app?.slug}:${c.name}`, name: c.name, at: date(c.completed_at, c.started_at), state: c.status === 'completed' ? c.conclusion : 'pending' })),
         ...(status.statuses || []).map(c => ({ key: `status:${c.context}`, name: c.context, at: date(c.updated_at, c.created_at), state: c.state }))];
+      const bad = list => JSON.stringify([...new Set(list.filter(x => failed.has(x.state)).map(x => `${x.name}\n${x.state}`))].sort());
+      if (mark && first.mergeable != null && first.mergeable === mergeable && bad(outcomes) === bad(reported)) Object.assign(state, { mark, sure: old?.mark === mark ? look : undefined });
       const runs = [...new Map(reported.reverse().map(check => [check.key, check])).values()];
       for (const check of runs) {
         state.checks[check.key] = check.state;

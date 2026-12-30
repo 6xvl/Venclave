@@ -1,5 +1,6 @@
 const { engines, starters } = require('../_core/engines');
 const { endpointOK } = require('./core/github');
+const { asked, question } = require('./core/marks');
 const { refresh } = require('./core/code');
 const { redact } = require('./core/worker');
 const { execFile } = require('child_process');
@@ -38,8 +39,11 @@ function plugin(exec = execFile, timers = globalThis) {
       const get = (endpoint, signal, bot) => new Promise((resolve, reject) => {
         if (!endpointOK(endpoint)) return reject(new Error('That GitHub path is not allowed.'));
         const abort = () => child.kill();
-        const child = exec('gh', ['api', '--method', 'GET', '--hostname', 'github.com', endpoint], {
-          shell: false, windowsHide: true, timeout: 20000, maxBuffer: 32 * 1024 * 1024,
+        const many = asked(endpoint);
+        const args = many ? ['graphql', '-f', `query=${question(many)}`] : ['--method', 'GET', endpoint];
+        // gh sends its usage statistics through a program of its own, and that one opens a window.
+        const child = exec('gh', ['api', '--hostname', 'github.com', ...args], {
+          env: { ...process.env, GH_TELEMETRY: 'false' }, shell: false, windowsHide: true, timeout: 20000, maxBuffer: 32 * 1024 * 1024,
         }, (err, stdout, stderr) => {
           signal.removeEventListener('abort', abort);
           if (signal.aborted) return reject(failure('STOPPED', 'The bot stopped.'));
@@ -47,7 +51,8 @@ function plugin(exec = execFile, timers = globalThis) {
           if (err && /gh auth login|HTTP 401|bad credentials|not logged in/i.test(stderr || '')) {
             return reject(failure('GH_LOGIN', `Run gh auth login to sign in to GitHub for ${bot.name}.`));
           }
-          if (err) return reject(new Error(err.killed ? 'GitHub check timed out.' : 'Could not check GitHub.'));
+          // One pull request that is gone makes gh fail, and the others are in the answer all the same.
+          if (err && !(many && !err.killed && stdout)) return reject(new Error(err.killed ? 'GitHub check timed out.' : 'Could not check GitHub.'));
           try { resolve(JSON.parse(stdout)); } catch { reject(new Error('GitHub returned invalid JSON.')); }
         });
         signal.addEventListener('abort', abort, { once: true });

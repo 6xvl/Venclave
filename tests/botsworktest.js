@@ -474,6 +474,64 @@ async function wakesTest(dir) {
   watcher.stop();
 }
 
+// A pull request that did not change is not read again. Without a whole answer about it, it is.
+async function marksTest() {
+  const { pulls } = require('../plugins/Bots/core/pulls'), { endpointOK } = require('../plugins/Bots/core/github');
+  const at = new Date(1700000000000).toISOString(), row = { number: 1, title: 'Fix', state: 'open', head: { sha: 'a'.repeat(40) }, user: { login: 'test' }, mergeable: true, updated_at: at };
+  const list = (nodes = []) => ({ totalCount: nodes.length, nodes });
+  let asked, state = {}, now = 1700000000000, behind = false, failing = null, shown = false, clash = false, comments = [], answer = pr => ({ data: { p0: { pullRequest: pr } } });
+  const get = async route => {
+    assert(endpointOK(route), route); asked.push(route);
+    if (route === 'user') return { login: 'test' };
+    if (route.startsWith('look?')) return answer({ state: 'OPEN', headRefOid: row.head.sha, mergeable: clash ? 'CONFLICTING' : 'MERGEABLE', comments: list(comments.map(x => ({ databaseId: x.id, updatedAt: x.updated_at }))), reviews: list(), reviewThreads: list(), commits: { nodes: [{ commit: { oid: row.head.sha, statusCheckRollup: failing && { contexts: list(['Lint', 'Build'].map(name => ({ __typename: 'CheckRun', name, status: 'COMPLETED', conclusion: 'FAILURE' }))) } } }] } });
+    if (route.includes('/pulls?')) return route.includes('state=open') ? [row] : [];
+    if (route.endsWith('/pulls/1')) return row;
+    if (route.includes('/check-runs')) return { check_runs: (shown ? ['Build', 'Lint'] : failing ? ['Lint'] : []).map(name => ({ name, status: 'completed', conclusion: 'failure' })) };
+    return route.includes('/issues/1/comments') && !behind ? comments : [];
+  };
+  const look = async () => { asked = []; now += 300000; const seen = await pulls(['x/demo'], false, state, get, now); state = JSON.parse(JSON.stringify(seen.after)); return [seen.events.length, asked.some(route => route.endsWith('/pulls/1'))]; };
+  for (const read of [true, true, true, false, false]) assert.deepEqual(await look(), [0, read]);
+  comments = [{ id: 1, body: '@test please look', user: { login: 'someone' }, created_at: at, updated_at: at }];
+  assert.deepEqual([await look(), await look(), await look()], [[1, true], [0, true], [0, false]]);
+  // The comment is in the mark already, but reading in full does not show it yet.
+  behind = true; comments = [...comments, { ...comments[0], id: 2, body: '@test once more' }];
+  assert.deepEqual([await look(), await look()], [[0, true], [0, true]]); behind = false;
+  let told = 0; for (let i = 0; i < 13; i++) told += (await look())[0];
+  assert.equal(told, 1, 'told within the hour');
+  for (let i = 0; i < 3; i++) await look();
+  // A failed check that only the mark knows of: it is read until both agree, so it is told as soon as it shows.
+  row.user.login = 'test'; failing = true;
+  for (let i = 0; i < 4; i++) assert.deepEqual(await look(), [i ? 0 : 1, true], 'they disagree about one of two');
+  shown = true; assert.deepEqual([await look(), await look(), await look()], [[1, true], [0, true], [0, false]]);
+  clash = true; for (let i = 0; i < 4; i++) assert.deepEqual(await look(), [0, true], 'they disagree about a conflict');
+  clash = false; for (let i = 0; i < 3; i++) await look();
+  const whole = answer;
+  for (const broken of [() => { throw Error('offline'); }, () => ({}), pr => ({ ...whole(pr), errors: [{ path: ['p0', 'pullRequest', 'commits'] }] }), pr => whole({ ...pr, comments: { totalCount: 101, nodes: pr.comments.nodes } }), pr => whole({ ...pr, state: 'CLOSED' })]) {
+    answer = broken; assert.deepEqual(await look(), [0, true], 'read in full');
+    answer = whole; await look(); await look(); assert.deepEqual(await look(), [0, false]);
+  }
+  // The lists come with the same question: a quiet look asks nothing else, and a new pull request is still found.
+  const listed = pr => ({ number: pr.number, updatedAt: at, closedAt: null, mergedAt: null, repository: { nameWithOwner: 'X/Demo' } }), one = [row];
+  answer = pr => ({ data: { ...whole(pr).data, viewer: { login: 'Test' }, open: list(one.map(listed)), closed: list() } });
+  const own = async () => { asked = []; now += 300000; const seen = await pulls([], true, state, get, now); state = JSON.parse(JSON.stringify(seen.after)); return asked; };
+  state = {}; for (let i = 0; i < 4; i++) await own();
+  assert.deepEqual((await own()).map(route => route.split('?')[0]), ['look'], 'one question');
+  one.push({ ...row, number: 2 }); assert((await own()).some(route => route.endsWith('/pulls/2')), 'a new one is read');
+  answer = pr => ({ data: { ...whole(pr).data, viewer: { login: 'Test' }, open: { totalCount: 101, nodes: one.map(listed) }, closed: list() } });
+  assert((await own()).some(route => route.includes('is%3Aopen')), 'a list that is not whole is asked for again');
+  // More closed ones than one page: only used when it reaches back to before the last look.
+  for (const [last, again] of [[now + 1e9, true], [1, false]]) {
+    answer = pr => ({ data: { ...whole(pr).data, viewer: { login: 'Test' }, open: list(one.map(listed)), closed: { totalCount: 150, nodes: Array.from({ length: 100 }, (_, i) => ({ ...listed({ number: 900 + i }), updatedAt: new Date(last).toISOString() })) } } });
+    assert.equal((await own()).some(route => route.includes('is%3Aclosed')), again);
+  }
+  const { glance } = require('../plugins/Bots/core/marks'), old = { nodes: Array.from({ length: 100 }, () => listed(row)), totalCount: 101 };
+  const lists = await glance({ keys: [], repos: ['org/closed-loop'], since: now }, async route => route.startsWith('look?') ? { data: { r0: { open: old, closed: old } } } : 'asked');
+  assert.equal(await lists.get('repos/org/closed-loop/pulls?state=open&per_page=100&page=1'), 'asked', 'open ones only when whole');
+  assert.equal((await lists.get('repos/org/closed-loop/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=1')).length, 100);
+  for (const good of ['look?keys=x/demo#1,a-b/c.d#22', 'look?mine=open', 'look?keys=x/demo#1&mine=2026-12-29', 'look?repos=x/demo,a/b']) assert(endpointOK(good), good);
+  for (const bad of ['look?', 'look?keys=', 'look?keys=x/demo', 'look?keys=x/de"mo#1', 'look?keys=x/demo#1){id}', 'look?keys=x/..#1', 'look?mine=2026-1-1', 'look?mine=open"', 'look?mine=open,open', 'look?repos=x/demo#1', 'look?toString=1', 'look?repos=a/b&repos=a/c', `look?keys=${Array(21).fill('x/demo#1')}`]) assert(!endpointOK(bad), bad);
+}
+
 async function explicitTest(dir) {
   const { pulls, ours } = require('../plugins/Bots/core/pulls');
   const { endpointOK } = require('../plugins/Bots/core/github');
@@ -731,7 +789,7 @@ async function act(root) {
 
 const dir = fs.mkdtempSync(path.join(process.argv.slice(2).find(arg => arg !== '--wakes-only') || require('node:os').tmpdir(), 'bots-work-'));
 process.exitCode = 1;   // until the end is reached
-scheduleTest(path.join(dir, 'schedule')).then(() => act(path.join(dir, 'act'))).then(() => wakesTest(path.join(dir, 'wakes'))).then(() => explicitTest(path.join(dir, 'explicit'))).then(() => process.argv.includes('--wakes-only') ? undefined : test(dir)).then(() => { process.exitCode = 0; console.log('Bots work tests passed'); }, err => {
+scheduleTest(path.join(dir, 'schedule')).then(() => act(path.join(dir, 'act'))).then(() => wakesTest(path.join(dir, 'wakes'))).then(marksTest).then(() => explicitTest(path.join(dir, 'explicit'))).then(() => process.argv.includes('--wakes-only') ? undefined : test(dir)).then(() => { process.exitCode = 0; console.log('Bots work tests passed'); }, err => {
   console.error(err);
   process.exitCode = 1;
 }).finally(() => fs.rmSync(dir, { recursive: true, force: true }));
