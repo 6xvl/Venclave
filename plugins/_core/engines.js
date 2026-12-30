@@ -131,7 +131,7 @@ function engines({ childProcess, ports = [], native, app }, providerOf, envOf, g
     if (!start || !Array.isArray(start.environment)) return was.call(this, start, ...more);
     const args = wordsOf(start.commandLine).slice(1);
     const separate = separateFor(modelOf(args));
-    const it = ours(start.program, args, separate ? process.env : objectOf(start.environment), separate, start.folder);
+    const it = ours(start.program, args, objectOf(start.environment), separate, start.folder);
     if (separate) {
       if (!it?.attach || typeof more[0] !== 'function') throw Error('Cannot filter the desktop login. Nothing started.');
       more[0] = nativeInput(more[0], it.attach);

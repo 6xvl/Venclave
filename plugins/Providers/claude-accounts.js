@@ -6,8 +6,8 @@ const { safeArgs, protect, override } = require('./account-stream');
 const { wrap } = require('../_core/engines');
 const system = /^(PATH|PATHEXT|SystemRoot|SystemDrive|WINDIR|ComSpec|TEMP|TMP|USERPROFILE|HOMEDRIVE|HOMEPATH|HOME|APPDATA|LOCALAPPDATA|ProgramFiles(?:\(x86\))?|ProgramData|USERNAME|USERDOMAIN|PROCESSOR_ARCHITECTURE|NUMBER_OF_PROCESSORS|OS|LANG|VENCLAVE_\w+)$/i;
 
-// Tells the engine it may ask the app for a login that serves Remote Control only.
-const remote = ['CLAUDE_CODE_SDK_HAS_SESSIONS_OAUTH_REFRESH', 'CLAUDE_CODE_SDK_HAS_QUIET_SESSIONS_ASK'];
+// Only with all of these does the engine ask the app for a login that serves Remote Control only. What else it asks for gets no answer, see `watch`.
+const remote = Object.entries({ CLAUDE_CODE_SDK_HAS_SESSIONS_OAUTH_REFRESH: '1', CLAUDE_CODE_SDK_HAS_QUIET_SESSIONS_ASK: '1', CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH: '1', CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' });
 
 // Select by name before accessing any values. In particular, don't inherit the desktop login or its gateway.
 function environment(folder, env = process.env) {
@@ -30,8 +30,9 @@ function accounts(home, records, command, reserved = () => false, report, handed
       const ask = options.getOAuthToken;
       // Remote Control stays with the desktop's account, so the phone keeps the chat. Its login never answers for messages.
       if (account.test(String(options.model).split(':')[0]) && typeof ask === 'function') {
-        options.getOAuthToken = async request => /^sessions(?:_quiet)?$/.test(request?.kind) ? ask(request) : null;
-        mine.remote = true;
+        const only = async request => /^sessions(?:_quiet)?$/.test(request?.kind) ? ask(request) : null;
+        options.getOAuthToken = only;
+        mine.remote = options.getOAuthToken === only;   // not in locked options, and then nothing is handed over
       }
       try { return mine.query = was.apply(this, all); } finally { call = outer; }
     })];
@@ -157,8 +158,8 @@ function accounts(home, records, command, reserved = () => false, report, handed
     const clean = { ...environment(null, env), CLAUDE_SECURESTORAGE_CONFIG_DIR: dir };
     const launchEnv = { ...clean };
     // The engine asks for a separate Remote Control login only when its own one is handed over. Without one all stays as it was.
-    const login = own.remote && remote.every(key => env[key] === '1') ? handed(id) : '';
-    if (login) { for (const key of remote) launchEnv[key] = '1'; launchEnv.CLAUDE_CODE_OAUTH_TOKEN = login; }
+    const login = own.remote && remote.every(([key, value]) => env[key] === value) ? handed(id) : '';
+    if (login) Object.assign(launchEnv, Object.fromEntries(remote), { CLAUDE_CODE_OAUTH_TOKEN: login });
     const attach = (proc => {
       if (!proc.stdin?.write || !proc.stdin.end) throw Error('Cannot filter the desktop login. This chat stopped.');
       protect(proc, () => own.query, () => verify(file, clean, dir, cwd, sources), report, !!login);

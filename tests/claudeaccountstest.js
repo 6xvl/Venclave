@@ -95,7 +95,7 @@ for (const name of names) Object.defineProperty(env, name, { enumerable: true, g
   // Remote Control keeps the desktop's account: the engine may ask for that login by name, never for the one that pays for messages.
   {
     const sessions = 'CLAUDE_CODE_SDK_HAS_SESSIONS_OAUTH_REFRESH', quiet = 'CLAUDE_CODE_SDK_HAS_QUIET_SESSIONS_ASK';
-    const appEnv = { PATH: process.env.PATH, [sessions]: '1', [quiet]: '1', CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH: '1', CLAUDE_CODE_OAUTH_TOKEN: 'fake' };
+    const appEnv = { PATH: process.env.PATH, [sessions]: '1', [quiet]: '1', CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH: '1', CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', CLAUDE_CODE_USER_EMAIL: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'fake' };
     let login = 'given';
     const one = accounts(home, store, command, undefined, undefined, who => who === id ? login : ''), spawner = { spawnSessionQuery: make => make() }, asked = [];
     const leave = one.watch({ sessionQuerySpawner: spawner });
@@ -103,13 +103,15 @@ for (const name of names) Object.defineProperty(env, name, { enumerable: true, g
     const begin = options => spawner.spawnSessionQuery(() => one.start(id, [...args(id), '--input-format=stream-json', '--session-id', 's'], appEnv, program, cwd), null, options);
     const options = { model: id + ':sonnet', sessionId: 's', getOAuthToken: ask }, had = begin(options).env;
     assert.equal(had[sessions], '1'); assert.equal(had[quiet], '1');
-    assert(!had.CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH); assert.equal(had.CLAUDE_CODE_OAUTH_TOKEN, 'given', 'this account\'s own login, never the app\'s');
+    assert.equal(had.CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH, '1'); assert.equal(had.CLAUDE_CODE_ENTRYPOINT, 'claude-desktop'); assert(!had.CLAUDE_CODE_USER_EMAIL); assert.equal(had.CLAUDE_CODE_OAUTH_TOKEN, 'given', 'this account\'s own login, never the app\'s');
     for (const kind of ['sessions', 'sessions_quiet']) assert.equal(await options.getOAuthToken({ kind }), 'fake');
     for (const request of [undefined, {}, { kind: 'gateway' }, { kind: 'sessions_other' }, { kind: 'model' }]) assert.equal(await options.getOAuthToken(request), null);
     assert.deepEqual(asked, ['sessions', 'sessions_quiet']);
     const plain = options => { const { env } = begin(options); assert(!(sessions in env) && !(quiet in env) && !('CLAUDE_CODE_OAUTH_TOKEN' in env)); };
     plain({ model: id + ':sonnet', sessionId: 's' });   // an app that answers no such question
-    delete appEnv[quiet]; plain({ model: id + ':sonnet', sessionId: 's', getOAuthToken: ask }); appEnv[quiet] = '1';
+    for (const [key, value] of Object.entries(appEnv)) if (/^CLAUDE_CODE_(?:SDK|ENTRY)/.test(key)) { delete appEnv[key]; plain({ model: id + ':sonnet', sessionId: 's', getOAuthToken: ask }); appEnv[key] = value; }
+    const sealed = Object.freeze({ model: id + ':sonnet', sessionId: 's', getOAuthToken: ask });
+    plain(sealed);   // where the filter can't be put in, no login is handed over
     login = ''; plain({ model: id + ':sonnet', sessionId: 's', getOAuthToken: ask });
     const usual = { model: 'sonnet', getOAuthToken: ask };
     spawner.spawnSessionQuery(() => {}, null, usual); assert.equal(usual.getOAuthToken, ask, 'chats on the first account stay as they are');

@@ -3,7 +3,7 @@ const { once } = require('node:events');
 const { engines } = require('../plugins/_core/engines');
 const { protect } = require('../plugins/Providers/account-stream');
 const program = 'C:/claude-code/1/abc/claude.exe';
-const start = model => ({program, commandLine:`${program} --model ${model} --input-format stream-json --settings "{\\"permissions\\":{}}"`, environment:['CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH=1']});
+const start = model => ({program, commandLine:`${program} --model ${model} --input-format stream-json --settings "{\\"permissions\\":{}}"`, environment:['VENCLAVE_TEST_START=this one']});
 const original = net.Socket, pipes = new Map();
 const Socket = net.Socket = new Proxy(original, { construct(target,args) { return pipes.get(args[0]?.fd) || Reflect.construct(target,args); } });
 const native = {startProcess(spec, cb) {
@@ -18,7 +18,8 @@ const user = '{"type":"user"}\n', control = '{"type":"control_request"}\n';
 const push = '{"type":"update_environment_variables","variables":{"CLAUDE_CODE_OAUTH_TOKEN":"fake"}}\n';
 (async () => {
   let agree, other, notices = 0;
-  const off = engines({native,childProcess:{spawn(){}}},()=>null,assert.fail,null,null,(id,args) => {
+  const off = engines({native,childProcess:{spawn(){}}},()=>null,assert.fail,null,null,(id,args,env) => {
+    assert.equal(env.VENCLAVE_TEST_START, 'this one', 'the settings of this start, not of the whole app');
     assert.equal(args.at(-1),'{"permissions":{}}');
     const answer = new Promise(resolve => agree = email => resolve(email === 'work' ? {apiProvider:'firstParty',subscriptionType:'pro'} : email === 'empty' ? {} : {apiKeySource:'ANTHROPIC_API_KEY'}));
     return {args,env:{},attach:proc => protect(proc,()=>({accountInfo:()=>answer}),async ()=>true,()=>notices++)};
