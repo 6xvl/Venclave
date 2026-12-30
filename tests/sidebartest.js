@@ -4,7 +4,7 @@ const path = require('path'), assert = require('assert');
 const edge = require('./edge');
 const shots = process.argv[2], DIR = path.join(__dirname, '../plugins/SmoothSidebar');
 const html = `<!doctype html><meta charset=utf8><style>
-  :root{--df-web-sidebar-bg:rgb(12,10,18)}body{margin:0;background:#1a1722;color:#eee;font:14px system-ui}
+  :root{--df-web-sidebar-bg:rgb(12,10,18);--df-peek-width:300px}body{margin:0;background:#1a1722;color:#eee;font:14px system-ui}
   .dframe-root{position:relative;height:100vh;overflow:hidden}
   .dframe-content{position:absolute;inset:0}.dframe-content-inner{box-sizing:border-box;height:100%;padding-inline-start:300px}
   .dframe-sidebar{position:absolute;left:0;top:0;bottom:0;width:300px;padding-top:44px;box-sizing:border-box;display:flex;background:rgb(12,10,18);z-index:2}
@@ -17,8 +17,12 @@ const html = `<!doctype html><meta charset=utf8><style>
   [data-collapsed][data-hovering] .dframe-sidebar-body{opacity:1}
   .dframe-chrome-peek-band{display:none}[data-collapsed] .dframe-chrome-peek-band{display:block;position:absolute;left:0;top:0;width:300px;height:44px;background:rgb(35,31,47);opacity:0}
   [data-collapsed][data-hovering] .dframe-chrome-peek-band{opacity:1}
-</style><div class=dframe-root><div class=dframe-content><div class=dframe-content-inner><div class=text>The chat stays readable while it moves.</div></div></div>
-<aside class=dframe-sidebar><div class=dframe-sidebar-body><div class=df-nav-scroll-box><div class=dframe-nav-scroll>New<br>Inbox<br>Settled</div></div></div></aside><div class=dframe-chrome-bar><div class=dframe-chrome-peek-band></div></div></div>`;
+  .dframe-chrome-bar{position:absolute;left:0;top:0;right:0;height:44px;z-index:3}.lead{position:relative;display:flex;width:300px;height:44px}[data-collapsed] .lead{width:max-content}
+  [data-chrome-history]{width:100px}[data-chrome-switcher]{margin-left:auto;display:flex}[data-chrome-switcher]>*{width:80px}
+  [data-collapsed] [data-chrome-switcher]{position:absolute;top:0;bottom:0;left:100%;width:200px;justify-content:flex-end}
+  [data-collapsed]:not([data-hovering]) [data-chrome-switcher]{opacity:0;visibility:hidden}
+</style><div class=dframe-root data-wco><div class=dframe-content><div class=dframe-content-inner><div class=text>The chat stays readable while it moves.</div></div></div>
+<aside class=dframe-sidebar><div class=dframe-sidebar-body><div class=df-nav-scroll-box><div class=dframe-nav-scroll>New<br>Inbox<br>Settled</div></div></div></aside><div class=dframe-chrome-bar><div class=lead><div data-chrome-history></div><div data-chrome-switcher><i>icons</i></div></div><div class=dframe-chrome-peek-band></div></div></div>`;
 
 (async () => {
   const page = await edge(html, { width: 1000, height: 600, shots }), { ev, nap } = page, made = [];
@@ -28,23 +32,27 @@ const html = `<!doctype html><meta charset=utf8><style>
   // Where the visible edge of the sidebar and the chat's room are, at a part of the way.
   const at = part => ev(`(()=>{document.getAnimations().forEach(a=>{a.pause();a.currentTime=240*${part}});const b=document.querySelector('.dframe-sidebar-body'),s=getComputedStyle(b);
     return {edge:Math.round(b.getBoundingClientRect().right),top:Math.round(b.getBoundingClientRect().top),room:Math.round(parseFloat(getComputedStyle(document.querySelector('.dframe-content-inner')).paddingLeft)),seen:s.opacity,color:s.backgroundColor+' '+getComputedStyle(document.querySelector('.dframe-nav-scroll')).backgroundColor,list:getComputedStyle(document.querySelector('.df-nav-scroll-box')).clipPath,n:document.getAnimations().length}})()`);
+  // The far end of the icons, where they begin to be seen, and whether they are.
+  const icons = part => ev(`(()=>{document.getAnimations().forEach(a=>{a.pause();a.currentTime=240*${part}});const b=document.querySelector('[data-chrome-switcher]'),s=getComputedStyle(b),c=/inset\\(([^)]*)\\)/.exec(s.clipPath);
+    return [Math.round(b.firstElementChild.getBoundingClientRect().right),c?Math.round(b.getBoundingClientRect().left+parseFloat(c[1].split(' ')[3]??c[1].split(' ')[1])):null,s.visibility+s.opacity]})()`);
   const hide = on => ev(`(async()=>{document.querySelector('.dframe-root').toggleAttribute('data-collapsed',${on});await 0})()`);
   const end = () => ev(`(async()=>{document.getAnimations().forEach(a=>a.finish());await new Promise(r=>setTimeout(r,50))})()`);
   try {
     plugin.start(ctx); await nap(50);
     await hide(true);
     const start = await at(0), mid = await at(0.5), last = await at(0.999);
-    assert.deepEqual(start, { edge: 300, top: 44, room: 300, seen: '1', color: 'rgb(12, 10, 18) rgb(12, 10, 18)', list: 'none', n: 2 }, 'it begins where it was, in its colour');
+    assert.deepEqual(start, { edge: 300, top: 44, room: 300, seen: '1', color: 'rgb(12, 10, 18) rgb(12, 10, 18)', list: 'none', n: 3 }, 'it begins where it was, in its colour');
     // The clip and the colour of the list, animated together, end the page in the Chromium of Claude 20.
     assert.equal(await ev(`document.getAnimations().filter(a=>a.effect.target.matches('.dframe-nav-scroll,.df-nav-scroll-box')||a.effect.getKeyframes().some(k=>'backgroundColor' in k)).length`), 0, 'the list is not animated');
     assert(mid.edge > 10 && mid.edge < 290 && Math.abs(mid.edge - mid.room) <= 1, 'the chat follows its edge: ' + JSON.stringify(mid));
     assert(last.edge <= 1 && last.room <= 1);
+    assert.deepEqual(await icons(0.5), [mid.edge, 100, 'visible1'], 'its icons leave with it, behind the ones that stay');
     await at(0.4); await page.shot('sidebar-half');
     // Again in the middle: on from there, not from an end.
     const here = await at(0.4); await hide(false);
     const back = await at(0);
     assert(Math.abs(back.room - here.room) <= 1 && Math.abs(back.edge - here.edge) <= 1, JSON.stringify([here, back]));
-    assert.equal((await at(0.999)).edge, 300);
+    assert.equal((await at(0.999)).edge, 300); const way = await at(0.3); assert.deepEqual(await icons(0.3), [way.edge, 100, 'visible1'], 'and come with it');
     await end();
     assert.deepEqual(await at(0), { edge: 300, top: 44, room: 300, seen: '1', color: 'rgba(0, 0, 0, 0) rgb(12, 10, 18)', list: 'none', n: 0 }, 'nothing is left of it');
     // The one that is shown at the edge is Claude's.
@@ -58,11 +66,12 @@ const html = `<!doctype html><meta charset=utf8><style>
     const first = await at(0.02), inside = await at(0.4), there = await at(0.999);
     assert(first.edge < 60 && inside.edge > first.edge && inside.edge < 300 && there.edge >= 299, 'it slides in: ' + JSON.stringify([first, inside, there]));
     assert.deepEqual([there.seen, there.color], ['1', 'rgb(12, 10, 18) rgb(12, 10, 18)']);
+    assert.deepEqual(await icons(0.4), [inside.edge, 100, 'visible1'], 'the icons slide in it'); assert.equal((await icons(0.999))[0], there.edge);
     // Its part in the title bar has the same colour and goes along.
     const band = part => ev(`(()=>{document.getAnimations().forEach(a=>{a.pause();a.currentTime=240*${part}});const b=document.querySelector('.dframe-chrome-peek-band'),s=getComputedStyle(b);return [Math.round(b.getBoundingClientRect().right),s.backgroundColor,s.opacity]})()`);
     assert.deepEqual(await band(0.4), [inside.edge, 'rgb(12, 10, 18)', '1']); assert.deepEqual(await band(0.999), [there.edge, 'rgb(12, 10, 18)', '1']); await end();
     await ev(`document.querySelector('.dframe-root').removeAttribute('data-hovering')`); const out = await at(0.4);
-    assert(out.edge > 0 && out.edge < 300 && out.seen === '1', 'and out: ' + JSON.stringify(out)); await end(); await hover(true); await end();
+    assert(out.edge > 0 && out.edge < 300 && out.seen === '1', 'and out: ' + JSON.stringify(out)); assert.deepEqual(await icons(0.4), [out.edge, 100, 'visible1']); await end(); await hover(true); await end();
     await ev(`(async()=>{const r=document.querySelector('.dframe-root');for(const a of ['data-hovering','data-peeked','data-collapsed'])r.removeAttribute(a);await 0})()`);
     assert.equal((await at(0)).edge, 300, 'it was in sight already, only the chat moves'); await end();
     // For those who want no motion, and after the plugin is off, it is as before.

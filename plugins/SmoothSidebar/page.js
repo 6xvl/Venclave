@@ -8,7 +8,8 @@ var MS = 240, EASE = 'cubic-bezier(.3,0,.1,1)';
 var root = null, moving = [], open = null, look = null, peek = false;
 var HID = '.dframe-root[data-collapsed]:not([data-phone-sheet])', BODY = ' .dframe-sidebar .dframe-sidebar-body';
 var BAND = ' .dframe-chrome-bar .dframe-chrome-peek-band';   // the part of the floating one that is in the title bar
-function rule(before, end, css) { return [BODY, BAND].map(function (e) { return before + HID + end + e; }).join() + '{' + css + '}'; }
+var SWITCH = ' .dframe-chrome-bar [data-chrome-switcher]';   // the icons at the far end of that part; the ones before it stay on the screen
+function rule(before, end, css) { return [BODY, BAND, SWITCH + '>*'].map(function (e) { return before + HID + end + e; }).join() + '{' + css + '}'; }
 var LIVELY = ':root:not([data-reduce-motion=true]) ', SLIDE = 'transition:transform ' + MS + 'ms ' + EASE + ',opacity 0s ';
 // The list is shown on its way out by a rule and not by an animation: Chromium 156 ends the page when the clip and the colour
 // of the list are animated together.
@@ -19,9 +20,16 @@ sheet.textContent = HID + BODY + ',' + HID + BODY + ' .dframe-nav-scroll{backgro
   // No shadow of the list on its part in the title bar: the two are one.
   + HID + '[data-wco]:is([data-hovering],[data-peeked]:not([data-drawn-as]))' + BODY + ':not([data-closing]){clip-path:inset(0 -60px -60px)}'
   + HID + '[data-ven-closing] .df-nav-scroll-box{clip-path:none!important;transition:none!important}'
-  + '@media (prefers-reduced-motion:no-preference){' + rule(LIVELY, '', 'transform:translateX(-100%)')
-  + rule(':root:is([dir=rtl],[data-sidebar-at-end]):not([data-reduce-motion=true]) ', '', 'transform:translateX(100%)')
+  + '@media (prefers-reduced-motion:no-preference){' + rule(LIVELY, '', 'transform:translateX(calc(-1*var(--df-peek-width)))')
+  + rule(':root:is([dir=rtl],[data-sidebar-at-end]):not([data-reduce-motion=true]) ', '', 'transform:translateX(var(--df-peek-width))')
   + rule(':root' + LIVELY, '[data-hovering]', 'transform:none')
+  // They have all the room after the icons that stay, and are not seen before it.
+  + '.dframe-root[data-wco]' + SWITCH + '{flex:1;justify-content:flex-end;app-region:initial;clip-path:inset(-8px -8px -8px 0)}'
+  + ':root:is([dir=rtl],[data-sidebar-at-end]) .dframe-root[data-wco]' + SWITCH + '{clip-path:inset(-8px 0 -8px -8px)}'
+  + '.dframe-root[data-wco]:not([data-collapsed])' + SWITCH + '>*{app-region:no-drag}'
+  + LIVELY + HID + '[data-peeked]' + SWITCH + '{transition:opacity 0s ' + MS + 'ms,visibility 0s ' + MS + 'ms!important}'
+  + LIVELY + HID + '[data-peeked][data-hovering]' + SWITCH + '{transition:none!important}'
+  + LIVELY + HID + '[data-ven-closing]' + SWITCH + '{opacity:1!important;visibility:visible!important;transition:none!important}'
   + rule(LIVELY, '[data-peeked]', SLIDE + MS + 'ms!important') + rule(LIVELY, '[data-peeked][data-hovering]', SLIDE + '0s!important') + '}';
 document.head.append(sheet);
 
@@ -42,6 +50,10 @@ function remember() {
   var s = getComputedStyle(side), r = side.getBoundingClientRect();
   look = { color: s.backgroundColor, left: r.left, top: r.top, width: r.width };
 }
+// The icons at the far end of the title bar are a part of the sidebar, so they move with it.
+function icons(from, to) {
+  document.querySelectorAll('.dframe-chrome-bar [data-chrome-switcher]>*').forEach(function (e) { move(e, [{ transform: 'translateX(' + from + 'px)' }, { transform: 'translateX(' + to + 'px)' }]); });
+}
 function change() {
   var now = !root.hasAttribute('data-collapsed');
   if (now === open) return;
@@ -56,7 +68,10 @@ function change() {
     remember();
     var full = to || side.getBoundingClientRect().width, start = from === null ? 0 : from;
     move(document.querySelector('.dframe-content-inner'), [{ paddingInlineStart: start + 'px' }, { paddingInlineStart: to + 'px' }]);
-    if (!peek) move(side, [{ transform: 'translateX(' + rtl * (start - full) + 'px)' }, { transform: 'none' }]);
+    if (!peek) {
+      move(side, [{ transform: 'translateX(' + rtl * (start - full) + 'px)' }, { transform: 'none' }]);
+      icons(rtl * (start - full), 0);
+    }
   } else if (look) {
     var wide = look.width, at = from === null ? wide : from, r = body.getBoundingClientRect(), t = new DOMMatrix(getComputedStyle(body).transform);
     var x = look.left - (r.left - t.m41), height = r.top - look.top;   // from where Claude keeps it hidden to where it was
@@ -64,6 +79,7 @@ function change() {
     move(document.querySelector('.dframe-content-inner'), [{ paddingInlineStart: at + 'px' }, { paddingInlineStart: to + 'px' }]);
     root.setAttribute('data-ven-closing', '');
     move(body, [frame(at - wide), frame(-wide)]);
+    icons(rtl * (at - wide), rtl * -wide);
   }
   var mine = moving;
   Promise.allSettled(mine.map(function (a) { return a.finished; })).then(function () { if (moving === mine) { stop(); remember(); } });
