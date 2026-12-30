@@ -20,6 +20,13 @@ async function test() { try {
   assert.equal(open().args.length, 2);
   await plugin.start(ctx('Bots', false));
   assert(!(NAMES in open().env));
+  // Each helper of a crew hears the rules, and no other start is touched, also not one with a name.
+  let spawn; require('../plugins/Bots/crew/hooks/crew.ts').register((event, hook) => { assert.equal(event, 'agent.spawn'); spawn = hook; return { catch() {} }; });
+  const sent = e => spawn({}, { prompt: 'Crew: parser, reviewer\nDo it', subagentType: 'general-purpose', ...e }, now => now);
+  assert.match(sent({ name: 'parser' }).prompt, /^Crew: parser, reviewer\nDo it\n[^]*Ask that helper with SendMessage/); assert.equal(sent({ name: 'parser' }).name, 'parser');
+  // The lead's own first line says who is in the crew, however the engine starts them.
+  for (const member of [{ name: 'a', isTeammate: true }, { name: 'a', fork: true, subagentType: 'fork' }]) assert.match(sent(member).prompt, /SendMessage/);
+  for (const other of [{ name: 'a', prompt: 'Do it' }, { name: 'a', prompt: 'Ask the\nCrew: no' }, { isTeammate: true, name: 'a', prompt: 'Do it' }, { resume: {} }, { workflow: {} }]) assert.doesNotMatch(sent(other).prompt, /SendMessage/);
   console.log('crew ok');
 } finally { plugin.stop(); momus.stop(); childProcess.spawn = real; fs.rmSync(userDir, { recursive: true, force: true }); } }
 test().catch(err => { console.error(err); process.exitCode = 1; });
