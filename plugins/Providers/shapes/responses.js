@@ -1,4 +1,5 @@
 // OpenAI's Responses format. `ask` turns Claude Code's request into one, `answer` turns the reply's events back.
+const { createHash } = require('node:crypto');
 const { short, list, begin } = require('./parts');
 
 const MARK = 'venclave:';   // reasoning goes through the chat as the signature of a thinking block
@@ -43,6 +44,8 @@ function ask(body, { chat, keeps }) {
   // Codex reads `instructions` anew with every call, but keeps the same words as the first message.
   const system = list(body.system).map(b => b.text).join('\n\n'), first = keeps && system;
   if (first) input.unshift({ type: 'message', role: 'developer', content: [{ type: 'input_text', text: system }] });
+  // Not every request says which chat it is of, a helper's never does. How a talk starts stays the same and is its name.
+  const name = keeps ? createHash('sha256').update(JSON.stringify([chat, system, input.find(i => i.role === 'user')])).digest('hex').slice(0, 32) : chat;
   const choice = body.tool_choice || { type: 'auto' }, effort = body.output_config && body.output_config.effort;
   return {
     model: body.model,
@@ -52,7 +55,7 @@ function ask(body, { chat, keeps }) {
     tool_choice: choice.type === 'tool' ? { type: 'function', name: short(choice.name) } : choice.type === 'any' ? 'required' : choice.type,
     reasoning: { ...(effort && { effort }), summary: 'auto' },
     include: ['reasoning.encrypted_content'],
-    ...(chat && { prompt_cache_key: chat }),
+    ...(name && { prompt_cache_key: name }),
     stream: true,
     store: false,
   };

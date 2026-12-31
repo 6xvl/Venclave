@@ -37,21 +37,22 @@ const server = http.createServer(async (req, res) => {
     assert.equal(new Set(seen.map(([, b]) => b.prompt_cache_key)).size, 2);
     for (const [auth, b] of seen) { assert.equal(b.model, model); assert(JSON.stringify(b.input).includes(auth.slice(7))); }
     // Without its own name in every request Codex reads the whole chat again each time, and that is paid.
-    for (const [, b, kept] of seen) {
-      assert.match(kept, /^codex-\d:same$/); assert.equal(kept, b.prompt_cache_key);
-    }
-    const before = seen.length, talk = (system, helper) => fetch(router.env('codex-3').ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', headers: { authorization: 'Bearer ' + kept.secret, 'x-claude-code-session-id': 'same', ...(helper && { 'x-claude-code-agent-id': helper }) }, body: JSON.stringify({ model: 'codex-3:' + model, system, messages: [{ role: 'user', content: 'hi' }] }) }).then(r => r.text());
-    await talk('RULES', 'a1'); await talk('RULES', 'a2'); await talk('', 'not a name');
-    const [one, two, bare] = seen.splice(before);
-    assert.deepEqual([one[2], two[2], bare[2]], ['codex-3:same:a1', 'codex-3:same:a2', 'codex-3:same'], 'each helper has a talk of its own');
+    for (const [, b, kept] of seen) { assert.match(kept, /^[0-9a-f]{32}$/); assert.equal(kept, b.prompt_cache_key); }
+    const before = seen.length, user = content => ({ role: 'user', content }), talk = (system, messages, chat) => fetch(router.env('codex-3').ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', headers: { authorization: 'Bearer ' + kept.secret, ...(chat && { 'x-claude-code-session-id': chat }) }, body: JSON.stringify({ model: 'codex-3:' + model, system, messages }) }).then(r => r.text());
+    const more = [user('hi'), { role: 'assistant', content: 'yes' }, user('go on')], long = [...more, { role: 'assistant', content: 'x'.repeat(70000) }, user('and now')];
+    for (const [system, messages, chat] of [['RULES', more.slice(0, 1)], ['RULES', more], ['RULES', long], ['RULES', [user('another job')]], ['RULES', more, 'same'], ['', more.slice(0, 1)]]) await talk(system, messages, chat);
+    const [one, two, large, other, chat, bare] = seen.splice(before);
+    assert.match(one[2], /^[0-9a-f]{32}$/, 'a helper says no chat, and still has a name');
+    assert.deepEqual([two[2], large[2]], [one[2], one[2]], 'the same all through its talk, also when that gets large');
+    assert.equal(new Set([one, other, chat, bare].map(s => s[2])).size, 4, 'and nobody else has it');
     assert.equal(one[1].input[0].role, 'developer'); assert.equal(one[1].input[0].content[0].text, 'RULES'); assert(!one[1].instructions.includes('RULES') && one[1].instructions);
     assert.deepEqual([bare[1].instructions, bare[1].input.length], ['', 1]);
     const plain = require('../plugins/Providers/shapes/responses').ask({ model, system: 'RULES', messages: [{ role: 'user', content: 'hi' }] }, {});
     assert.deepEqual([plain.instructions, plain.input.length, 'prompt_cache_key' in plain], ['RULES', 1, false], 'other services get what they got');
     const third = accounts['codex-3']; accounts['codex-3'] = { ...third, keeps: undefined };
-    await talk('RULES', 'a1'); accounts['codex-3'] = third;
-    const [other] = seen.splice(before);
-    assert.deepEqual([other[2], other[1].prompt_cache_key, other[1].instructions, other[1].input.length], [undefined, 'codex-3:same', 'RULES', 1], 'a service that keeps nothing gets what it got');
+    await talk('RULES', [user('hi')], 'same'); accounts['codex-3'] = third;
+    const [old] = seen.splice(before);
+    assert.deepEqual([old[2], old[1].prompt_cache_key, old[1].instructions, old[1].input.length], [undefined, 'codex-3:same', 'RULES', 1], 'a service that keeps nothing gets what it got');
     records.remove('codex-2'); delete accounts['codex-2'];
     assert.match(await send(known.of('codex-2:' + model)), /Work 2/);
     assert.equal(seen.length, 2); assert(fs.existsSync(path.join(work, 'codex-2', 'auth.json')));
