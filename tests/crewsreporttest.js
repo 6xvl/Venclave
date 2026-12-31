@@ -24,7 +24,7 @@ const windowOf = pushed => {
   const asked = [];
   return { pushed, ask: command => { if (waiting) { waiting(command); waiting = null; } else asked.push(command); },
     isDestroyed: () => false, getURL: () => 'https://claude.ai/', on() {}, once() {}, removeListener() {}, isFocused: () => true,
-    executeJavaScript: code => code.includes('.next()') ? new Promise(go => { if (asked.length) go(asked.shift()); else waiting = go; }) : (pushed.push(code), Promise.resolve()) };
+    executeJavaScript: code => code.length < 200 && code.includes('.next()') ? new Promise(go => { if (asked.length) go(asked.shift()); else waiting = go; }) : (pushed.push(code), Promise.resolve()) };
 };
 const pushed = [], others = [], window = windowOf(pushed), other = windowOf(others), went = [];
 // What a window was last given, as the page's take gets it.

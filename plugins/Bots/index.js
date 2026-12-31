@@ -81,7 +81,7 @@ function plugin(exec = execFile, timers = globalThis) {
         } else if (!problem && !errors.length) warned.delete(id);
       };
       // Claude asks before it works in a new folder. The bots' own one is asked about once, for all of them.
-      const api = bots({ dir, notice: (title, text) => ctx.venclave.notice({ type: 'note', title, text: redact(text) }).catch(() => {}), get, refresh, modules: modules.local(ctx), tell, timers, soon: SOON, app: () => manager(modules.local(ctx), ctx) });
+      const api = bots({ ctx, dir, notice: (title, text) => ctx.venclave.notice({ type: 'note', title, text: redact(text) }).catch(() => {}), get, refresh, modules: modules.local(ctx), tell, timers, soon: SOON, app: () => manager(modules.local(ctx), ctx) });
       const open = url => { const it = githubUrl(url); if (it && api.list().some(b => b.found.some(f => f.url === url))) ctx.electron.shell.openExternal(it); };
       const onShow = async () => !!await state.pages?.one("(__ClaudePluginsV2.open('bots'), true)");
       const gateway = bridge(async (url, res, body) => {
@@ -131,7 +131,7 @@ function plugin(exec = execFile, timers = globalThis) {
             guide, { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' });
         }
         if (!ctx.electron.app) return;   // a test without windows
-        const loaded = () => modules(ctx), toChat = openchat(loaded);
+        const loaded = () => modules(ctx), toChat = openchat(loaded, ctx);
         state.detach = attach(ctx.electron, loaded(), dir);
         let app;
         const found = () => app ||= manager(loaded(), ctx);

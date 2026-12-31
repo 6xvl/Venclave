@@ -19,7 +19,7 @@ module.exports = definePlugin({
 if (globalThis.__pagePatch) return 'already armed on wc ' + globalThis.__pagePatch;
 const fs = require('fs');
 const MEDIA_CHROME = fs.readFileSync(ctx.pluginDir + '\\assets\\media-chrome.iife.js', 'utf8');
-const wc = electron.webContents.getAllWebContents().find(w => w.getURL().startsWith('https://claude.ai/'));
+const wc = require('../_core/Claude/App/pages').firstPage(electron);
 if (!wc) return 'ERR no claude.ai page';
 
 // --- video: Media Chrome player (Plyr-skinned) swapped in for any data:video <img>. MEDIA_CHROME (the iife, which

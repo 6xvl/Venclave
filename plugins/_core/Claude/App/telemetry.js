@@ -28,4 +28,14 @@ async function find(modules) {
   throw new Error('not found in this version of Claude');
 }
 
-module.exports = { find };
+const telemetry = require('./point')('telemetry settings', 'blocking error reports', [MESSAGE, 'disableEssential']);
+const crashUpload = () => process.mainModule.require('electron').crashReporter.getUploadToServer();
+const sentry = {
+  get off() { return globalThis.__sentryEgressClientOff; },
+  set off(value) { globalThis.__sentryEgressClientOff = value; },
+};
+function consent(value) {
+  const setting = value === 'granted' ? "'granted'" : JSON.stringify(value);
+  return `(function(){try{var r=window.DD_RUM;if(r&&typeof r.setTrackingConsent==='function'){r.setTrackingConsent(${setting});return true;}return false;}catch(e){return false;}})();`;
+}
+module.exports = { find, telemetry, crashUpload, sentry, consent };

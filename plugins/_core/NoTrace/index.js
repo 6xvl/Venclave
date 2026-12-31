@@ -1,5 +1,6 @@
 const { definePlugin } = require('../../_api');
-const { find } = require('./settings');
+const { execute } = require('../Claude/App/pages');
+const settings = require('../Claude/App/telemetry');
 const { block, page } = require('./block');
 
 let active = null;
@@ -16,7 +17,7 @@ async function errorReportsOff(ctx, st) {
   if (st.finding || !st.tries) return;
   st.finding = true;
   try {
-    st.settings = st.settings || await find(require('../Claude/App/modules').required());
+    st.settings = st.settings || await settings.find(require('../Claude/App/modules').required());
     if (active !== st) return;
     // Claude builds its settings anew at times, so the timer runs this again.
     const { telemetry } = st.settings();
@@ -27,7 +28,7 @@ async function errorReportsOff(ctx, st) {
     if (--st.tries || active !== st) return;
     const failed = "Claude's error reports may still be on. Their setting could not be changed: " + e.message;
     plugin.warning = [plugin.warning, failed].filter(Boolean).join(' ');
-    ctx.log(failed);
+    settings.telemetry.check(ctx);
   } finally { st.finding = false; }
 }
 
@@ -40,11 +41,11 @@ async function giveBack(ctx, st) {
   if (st.blockRestore) { st.blockRestore(); st.blockRestore = null; }
 
   for (const wc of electron.webContents.getAllWebContents()) {
-    const js = `(function(){try{var r=window.DD_RUM;if(r&&typeof r.setTrackingConsent==='function'){r.setTrackingConsent('granted');}return true;}catch(e){return false;}})();${page(false)}`;
-    try { if (!wc.isDestroyed()) { const p = wc.executeJavaScript(js, true); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
+    const js = settings.consent('granted') + page(false);
+    try { if (!wc.isDestroyed()) { const p = execute(wc, js, true); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
   }
   if (st.sentrySet) {
-    globalThis.__sentryEgressClientOff = st.sentryPrev;
+    settings.sentry.off = st.sentryPrev;
     st.sentryPrev = undefined;
     st.sentrySet = false;
   }
@@ -84,8 +85,8 @@ const plugin = module.exports = definePlugin({
     plugin.warning = st.blockRestore ? null : 'Could not block Claude\'s usage data and device check.';
 
     const inject = (wc, consent) => {
-      const js = `(function(){try{var r=window.DD_RUM;if(r&&typeof r.setTrackingConsent==='function'){r.setTrackingConsent(${JSON.stringify(consent)});return true;}return false;}catch(e){return false;}})();${page(true)}`;
-      try { if (!wc.isDestroyed()) { const p = wc.executeJavaScript(js, true); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
+      const js = settings.consent(consent) + page(true);
+      try { if (!wc.isDestroyed()) { const p = execute(wc, js, true); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
     };
     const execAll = consent => {
       for (const wc of webContents.getAllWebContents()) inject(wc, consent);
@@ -109,8 +110,8 @@ const plugin = module.exports = definePlugin({
 
     active = st;
 
-    if (!st.sentrySet) { st.sentryPrev = globalThis.__sentryEgressClientOff; st.sentrySet = true; }
-    globalThis.__sentryEgressClientOff = true;
+    if (!st.sentrySet) { st.sentryPrev = settings.sentry.off; st.sentrySet = true; }
+    settings.sentry.off = true;
 
     try {
       if (st.crashPrev === undefined) st.crashPrev = crashReporter.getUploadToServer();
@@ -149,12 +150,12 @@ const plugin = module.exports = definePlugin({
   },
   status() {
     let crashUpload = null;
-    try { crashUpload = process.mainModule.require('electron').crashReporter.getUploadToServer(); } catch (e) {}
+    try { crashUpload = settings.crashUpload(); } catch (e) {}
     const env = {};
     for (const k of Object.keys(ENV)) env[k] = process.env[k] === '1';
     return {
       enabled: !!active,
-      sentryEgressOff: globalThis.__sentryEgressClientOff === true,
+      sentryEgressOff: settings.sentry.off === true,
       crashUpload,
       env,
       privacyRequestsBlocked: !!active && !!active.blockRestore,

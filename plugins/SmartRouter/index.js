@@ -197,9 +197,8 @@ module.exports = Object.assign(definePlugin({
     const feedback = path.join(folder, 'outcomes.json');
     const preferences = path.join(home, 'SmartRouter.settings.json');
     const providers = connected(ctx.userDir);
-    const app = process.mainModule;
     const modules = require('../_core/Claude/App/modules')(ctx);
-    const findPlan = planReader(modules, file => app.require(file));
+    const findPlan = planReader(modules, undefined, ctx);
     const read = reader(() => sources(findPlan, providers, home));
     const gateway = state.gateway = bridge(async (url, res) => {
       if (url.pathname === '/ready') { res.writeHead(204).end(); findPlan().catch(() => {}); return; }   // a chat opens: found before its first question

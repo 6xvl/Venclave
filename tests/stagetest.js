@@ -1,6 +1,6 @@
 // The moving background of the panel: it comes after the panel, goes with it, and the panel does without it when it has to.
 const fs = require('fs'), path = require('path'), assert = require('assert/strict'), edge = require('./edge');
-const P = path.join(__dirname, '../plugins/PluginsV2/'), files = ['mark.js', '../_core/icons.js', '../_core/stage.js', '../_core/sprites.js', 'look/scene.js', 'look/icons.js', 'themes.js', 'providers.js', 'voice.js', 'ui.js'];
+const P = path.join(__dirname, '../plugins/PluginsV2/'), files = ['mark.js', '../_core/Claude/Page/sidebar.js', '../_core/Claude/Page/messagebox.js', '../_core/icons.js', '../_core/stage.js', '../_core/sprites.js', 'look/scene.js', 'look/icons.js', 'themes.js', 'providers.js', 'voice.js', 'ui.js'];
 assert(fs.readFileSync(P + 'index.js', 'utf8').includes(files.map(f => `'${f}'`).join(', ')), 'the plugin loads the same files');
 const ui = '(function(){' + files.map(f => fs.readFileSync(P + f, 'utf8')).join('\n') + '\n})();';
 const LIST = [{ name: 'Inbox', description: 'Chats', enabled: true, started: true, settings: [] }, { name: 'Unknown', description: 'Somebody else\'s', enabled: false, settings: [] }];
@@ -29,6 +29,7 @@ const LIST = [{ name: 'Inbox', description: 'Chats', enabled: true, started: tru
   }
   // The general part alone, with a scene that counts: nothing goes on after the end, and one error is the end.
   const page = await edge(`<!doctype html><meta charset=utf8><body><div id=a style="width:300px;height:200px"></div><script>HTMLCanvasElement.prototype.getContext=(was=>function(k,o){const g=was.call(this,k,{...o,failIfMajorPerformanceCaveat:false});(window.made||=[]).push(g);return g})(HTMLCanvasElement.prototype.getContext);WebGL2RenderingContext.prototype.getParameter=()=>'a card';
+    ${fs.readFileSync(path.join(P, '../_core/Claude/Page/messagebox.js'), 'utf8')}
     ${fs.readFileSync(path.join(P, '../_core/stage.js'), 'utf8')};window.n={rests:0,draws:0};window.go=(bad,long)=>Stage.run(a,{live:on=>n.live=on,build:async s=>{for(let i=0;i<long;i++){await s.rest();n.rests++}return{draw(){n.draws++;if(bad&&n.draws>3)throw new Error('bad')}}}})</script>`), nap = ms => new Promise(r => setTimeout(r, ms));
   try {
     await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });

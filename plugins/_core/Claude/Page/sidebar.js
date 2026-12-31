@@ -65,3 +65,15 @@ var SIDEBAR_CHATS = {
 function artifactsButton() {
   return Array.from(document.querySelectorAll('button[data-row-main-button]')).find(function (b) { return /Artifacts/.test(b.textContent || ''); });
 }
+
+function findPluginsRow(KEY) {
+  var buttons = document.querySelectorAll('button, a, [role=button]');
+  for (var i = 0; i < buttons.length; i++) {
+    var b = buttons[i];
+    var text = (b.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!/^Plugins/.test(text) || text.length >= 20 || b.closest('[' + KEY + '], #venclave, [role=dialog]')) continue;   // Claude's settings have a Plugins row too
+    var row = b.closest('li') || b.parentElement;
+    if (row) return row;
+  }
+  return null;
+}

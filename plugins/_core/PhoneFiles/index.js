@@ -13,9 +13,9 @@ module.exports = definePlugin({
   defaultEnabled: true,
   async start(ctx) {
     leave?.();
-    const main = process.mainModule, modules = require('../Claude/App/modules')(ctx), folder = path.join(ctx.userDir, 'data', 'PhoneFiles');
-    const { send, allowed } = uploader(modules, file => main.require(file)), offs = [];
-    const box = inbox({ fetch: (url, init) => ctx.electron.net.fetch(url, init), allowed });
+    const modules = require('../Claude/App/modules')(ctx), folder = path.join(ctx.userDir, 'data', 'PhoneFiles');
+    const { send, allowed } = uploader(modules, undefined, ctx), offs = [];
+    const box = inbox({ ctx, fetch: (url, init) => ctx.electron.net.fetch(url, init), allowed });
     let over = false, app = null;
     leave = () => { over = true; offs.reverse().forEach(f => f()); };
     const hear = e => box.hear(app, e), look = () => { if (app = manager(modules, ctx)) { clearInterval(timer); app.on('event', hear); } };

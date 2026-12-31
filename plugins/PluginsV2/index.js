@@ -20,9 +20,7 @@ function providersTab() {
 
 const updatesPlugin = () => actions.running(globalThis.__claudePlugins, 'Updates');
 
-function isClaudePage(wc) {
-  try { return !wc.isDestroyed() && /^https:\/\/claude\.ai\//.test(wc.getURL()); } catch (e) { return false; }
-}
+const { isClaudePage, execute } = require('../_core/Claude/App/pages');
 
 module.exports = definePlugin({
   name: 'PluginsV2',
@@ -32,21 +30,21 @@ module.exports = definePlugin({
     if (active) return;
     const { app, webContents } = ctx.electron;
     const { electron, chrome, node } = process.versions, versions = { claude: app.getVersion?.(), electron, chromium: chrome, node };
-    const script = '(function () {' + ['mark.js', '../_core/icons.js', '../_core/stage.js', '../_core/sprites.js', 'look/scene.js', 'look/icons.js', 'themes.js', 'providers.js', 'voice.js', 'ui.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();';
+    const script = '(function () {' + ['mark.js', '../_core/Claude/Page/sidebar.js', '../_core/Claude/Page/messagebox.js', '../_core/icons.js', '../_core/stage.js', '../_core/sprites.js', 'look/scene.js', 'look/icons.js', 'themes.js', 'providers.js', 'voice.js', 'ui.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();';
     const st = { wcs: new Map(), onWcCreated: null, timer: null, busy: new Set(), told: new Map(), toldProviders: new Map() };
 
     const inject = wc => {
       if (!isClaudePage(wc)) return;
       st.told.delete(wc);
       st.toldProviders.delete(wc);
-      try { const p = wc.executeJavaScript(script, true); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+      try { const p = execute(wc, script, true); if (p && p.catch) p.catch(() => {}); } catch (e) {}
     };
 
     const sendRender = (wc, list, err, answered) => {
       if (active !== st || wc.isDestroyed()) return;
       const payload = JSON.stringify({ versions, plugins: (list || []).map(p => ({ ...p, title: title(p.name) })), ...themesNow(), error: err || globalThis.__claudePlugins?.message || null, answered: answered || null });
       const js = `(function(){ try { if (window.__ClaudePluginsV2 && window.__ClaudePluginsV2.render) window.__ClaudePluginsV2.render(${payload}); } catch (e) {} })()`;
-      try { const p = wc.executeJavaScript(js, true); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+      try { const p = execute(wc, js, true); if (p && p.catch) p.catch(() => {}); } catch (e) {}
     };
 
     // Each page hears once about every change in what Updates knows. While Updates is loaded anew the pages keep the last.
@@ -58,7 +56,7 @@ module.exports = definePlugin({
         if (st.told.get(wc) === now.rev || !isClaudePage(wc)) continue;
         st.told.set(wc, now.rev);
         const again = () => { if (st.told.get(wc) === now.rev) st.told.delete(wc); };
-        try { wc.executeJavaScript(js, true).then(ok => { if (!ok) again(); }, again); } catch (e) { again(); }
+        try { execute(wc, js, true).then(ok => { if (!ok) again(); }, again); } catch (e) { again(); }
       }
     };
 
@@ -69,7 +67,7 @@ module.exports = definePlugin({
       st.toldProviders.set(wc, rev);
       const now = tab ? tab.status() : { off: true }, again = () => { st.toldProviders.delete(wc); };
       const js = `(function(){ try { window.__ClaudePluginsV2.providers(${JSON.stringify(now)}, ${JSON.stringify(answer || null)}); return true; } catch (e) { return false; } })()`;
-      try { wc.executeJavaScript(js, true).then(ok => { if (!ok) again(); }, again); } catch (e) { again(); }
+      try { execute(wc, js, true).then(ok => { if (!ok) again(); }, again); } catch (e) { again(); }
     };
 
     const handleCommand = async (wc, cmd) => {
@@ -93,7 +91,7 @@ module.exports = definePlugin({
             await api.add(id, cmd.value);
           }
         } catch { answer.error = 'That voice setting could not be saved. Check its details and try again.'; }
-        if (isClaudePage(wc)) await wc.executeJavaScript(`window.__ClaudePluginsV2?.voice(${JSON.stringify(api ? api.list() : null)},${JSON.stringify(answer)});0`);
+        if (isClaudePage(wc)) await execute(wc, `window.__ClaudePluginsV2?.voice(${JSON.stringify(api ? api.list() : null)},${JSON.stringify(answer)});0`);
         return;
       }
       if (cmd.type === 'provider') {   // it can have a key in it, so it goes nowhere else
@@ -146,7 +144,7 @@ module.exports = definePlugin({
       st.busy.add(wc);
       const done = () => st.busy.delete(wc);
       try {
-        const p = wc.executeJavaScript('window.__ClaudePluginsV2 ? window.__ClaudePluginsV2.poll() : null', true);
+        const p = execute(wc, 'window.__ClaudePluginsV2 ? window.__ClaudePluginsV2.poll() : null', true);
         if (!p || typeof p.then !== 'function') { done(); return; }
         p.then(cmd => {
           done();
@@ -189,7 +187,7 @@ module.exports = definePlugin({
     if (st.onWcCreated) app.removeListener('web-contents-created', st.onWcCreated);
     for (const [wc, onLoad] of st.wcs) {
       try { for (const ev of ['dom-ready', 'did-finish-load', 'did-navigate-in-page']) wc.removeListener(ev, onLoad); } catch (e) {}
-      try { if (!wc.isDestroyed()) { const p = wc.executeJavaScript(UNINSTALL, true); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
+      try { if (!wc.isDestroyed()) { const p = execute(wc, UNINSTALL, true); if (p && p.catch) p.catch(() => {}); } } catch (e) {}
     }
     st.wcs.clear();
     st.busy.clear();

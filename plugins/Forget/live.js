@@ -3,21 +3,17 @@ const path = require('node:path');
 const { busy } = require('../_core/Claude/App/chats');
 const { caller, locate, read, plan, rewrite } = require('./rows');
 
-const readers = ['readTranscriptForRenderer', 'getTranscript', 'getTranscriptTail', 'getTranscriptPage', 'getTranscriptToCopy'];
-const required = [...readers, 'applyModelByRestart', 'warmSession', 'canRestartForModelNow', 'restartLosesWorkKind'];
+const { readers, supported } = require('../_core/Claude/App/transcripts');
 const limits = 'Other tool inputs are unchanged. Screen history and a local Venclave copy retain the originals. No changes to memory files, CLAUDE.md, account data or other chats.';
 
 const { wrap } = require('../_core/engines');
 
-function live(app, root, folder, notify, delay = 1000, timeout = 10000) {
+function live(app, root, folder, notify, delay = 1000, timeout = 10000, ctx) {
   const jobs = new Map(), wraps = new Map();
   let stopped = false, undo;
   const store = session => path.join(folder, session + '.json');
   const saved = session => new Map(fs.existsSync(store(session)) ? JSON.parse(read(store(session))) : []);
-  const supported = () => required.every(name => typeof app[name] === 'function') &&
-    [app.permissionBroker, app.userDialogBroker].every(b => !b || typeof b.hasPendingFor === 'function');
-
-  if (supported()) for (const name of readers) {
+  if (supported(app, ctx)) for (const name of readers) {
     const original = app[name];
     function wrapped(...args) {
       const renderer = name === 'readTranscriptForRenderer';
@@ -47,7 +43,7 @@ function live(app, root, folder, notify, delay = 1000, timeout = 10000) {
     app[name] = wrapped;
     wraps.set(name, { wrapped, original });
   }
-  const intact = () => !stopped && supported() && readers.every(name => app[name] === wraps.get(name)?.wrapped);
+  const intact = () => !stopped && supported(app, ctx) && readers.every(name => app[name] === wraps.get(name)?.wrapped);
   function waiting(id, chat) {
     return chat.isRunning || chat.hasPendingApproval || chat.liveStatus === 'awaiting' ||
       [chat.pendingPermissions, chat.queuedMessages, chat.messageQueue, chat.pendingMessages, chat.queue, chat.queuedMessage]

@@ -6,7 +6,7 @@ function claude(wc) {
 
 function run(wc, code, gesture = true) {
   if (!claude(wc)) return Promise.reject(new Error('no page'));
-  return Promise.resolve(gesture ? wc.executeJavaScript(code, true) : wc.executeJavaScript(code));
+  return Promise.resolve(execute(wc, code, gesture));
 }
 
 async function install(ctx, wc, script, signal, send = run) {
@@ -67,4 +67,10 @@ function onPages(ctx, script, name, asked, ready = () => '0') {
     leave: stop,
   };
 }
-module.exports = { windows, run, install, onPages };
+function isClaudePage(wc) {
+  try { return !wc.isDestroyed() && /^https:\/\/claude\.ai\//.test(wc.getURL()); } catch (e) { return false; }
+}
+
+function execute(wc, code, gesture) { return gesture ? wc.executeJavaScript(code, true) : wc.executeJavaScript(code); }
+function firstPage(electron) { return electron.webContents.getAllWebContents().find(w => w.getURL().startsWith('https://claude.ai/')); }
+module.exports = { firstPage, execute, isClaudePage, windows, run, install, onPages };

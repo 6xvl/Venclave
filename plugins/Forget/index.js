@@ -29,7 +29,7 @@ module.exports = definePlugin({
     const connect = () => {
       if (active !== state || state.live) return;
       const app = manager(modules, ctx);
-      if (app) state.live = live(app, path.join(home, 'projects'), data, notify);
+      if (app) state.live = live(app, path.join(home, 'projects'), data, notify, undefined, undefined, ctx);
       else state.timer = setTimeout(connect, 1000);
     };
     const server = state.server = bridge(async (url, res) => {

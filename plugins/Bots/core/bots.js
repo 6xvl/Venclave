@@ -56,7 +56,7 @@ function fields({ name, projects, minutes = 10, every, job, model, effort, who, 
 }
 
 // `soon` ms after the start, after `add` and after a change of projects comes a first look, so that nothing new is missed.
-function bots({ dir, notice = () => {}, get, refresh, app = () => null, modules = {}, tell = () => {}, timers = globalThis, now = Date.now, soon }) {
+function bots({ ctx, dir, notice = () => {}, get, refresh, app = () => null, modules = {}, tell = () => {}, timers = globalThis, now = Date.now, soon }) {
   const entries = new Map(), sending = new Set();
   let revision = 0, stopped = false;
   const store = states(dir), handovers = steps(dir, store);
@@ -122,7 +122,7 @@ function bots({ dir, notice = () => {}, get, refresh, app = () => null, modules 
         ...(options.folders || []), ...await refresh(store.code(e.bot.id), e.bot.code, ctl.signal),
       ];
       const previous = (options.followUp || options.page) && store.tail(bot.id).findLast(t => !t.state || t.state === 'done');
-      const answer = await work({ modules, dir, home: store.home(bot.id), turn, previous, charge() {
+      const answer = await work({ ctx, modules, dir, home: store.home(bot.id), turn, previous, charge() {
         allowance(e, true, options.outbox);
         charged = true;
       }, app: app(), signal: ctl.signal, bot, why, ...options, followUp: options.followUp || !!previous, folders });

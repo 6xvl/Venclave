@@ -20,7 +20,7 @@ module.exports = definePlugin({
     const script = `(()=>{${scripts.join('\n')}\n})();`;
     const waiting = new Map();
     let worker, idle, indexing, serial = 0, chats;
-    const modules = () => loaded(ctx), toChat = openchat(modules);
+    const modules = () => loaded(ctx), toChat = openchat(modules, ctx);
     function end() {
       clearTimeout(idle);
       clearTimeout(indexing);

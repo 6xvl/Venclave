@@ -328,7 +328,7 @@ const plugin = definePlugin({
     const heard = path.join(ctx.userDir, 'data', 'ProvidersChats');   // the chats whose engine has the plugin, by its own word
     fs.rmSync(heard, { recursive: true, force: true }); fs.mkdirSync(heard, { recursive: true });   // an older word could be of an engine that is gone
     const has = c => !!c.cliSessionId && fs.existsSync(path.join(heard, path.basename(c.cliSessionId)));
-    const namer = await titleModule(modules, f => process.mainModule.require(f));
+    const namer = await titleModule(modules, undefined, ctx);
     if (over()) return;
     const hook = left => {
       const app = manager(modules, ctx);
@@ -347,7 +347,7 @@ const plugin = definePlugin({
       turn.undo.push(engines(starters(ctx.electron, modules), providerOf, router.env, agents, undefined, accounts.start));
       turn.undo.push(() => turn.given?.());
       turn.undo.push(catchUp(app, c => has(c) || !providerOf(c.model), ctx.log));
-      const titles = untitled(app, namer, text => calledBy(Object.values(told(agents)))(text), model => !!providerOf(model) && !Object.hasOwn(providers, providerOf(model)));
+      const titles = untitled(app, namer, text => calledBy(Object.values(told(agents)))(text), model => !!providerOf(model) && !Object.hasOwn(providers, providerOf(model)), ctx);
       if (titles) turn.undo.push(titles); else ctx.log('Claude names chats in another way now, so a private message could reach it by that. @ offers no agents.');
       const safe = () => titles ? [...app.sessions.values()].filter(c => c.query && has(c)).map(c => c.sessionId).sort() : [];
       const chatSize = async id => {

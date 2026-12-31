@@ -5,7 +5,7 @@ const told = new Set(), resting = new Map();
 function tell(ctx, { point, without, page, tell: notice }) {
   if (told.has(page + point)) return;   // a plugin that starts again looks again, in the same page
   told.add(page + point);
-  const version = 'Claude ' + (ctx.electron.app.getVersion?.() || '(version unknown)');
+  const version = 'Claude ' + (ctx.electron?.app?.getVersion?.() || '(version unknown)');
   ctx.log(`${version}: "${point}" is missing in the ${page === 'app' ? 'app' : 'page'}. Without it: ${without}`);
   const host = globalThis.__claudePlugins;
   if (!notice || resting.has(point) || !host?.entries?.get('Notices')?.started) return;   // the host may have refused its files

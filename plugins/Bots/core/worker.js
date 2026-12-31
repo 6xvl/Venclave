@@ -99,9 +99,9 @@ function modeFor(dir, bot, acting) {
   return acting ? access(dir, bot).may : 'dontAsk';
 }
 
-async function work({ app, modules, dir, home, turn, signal, outside, dossier, handover, charge, folders = [], bot, why, job = bot.job, model, effort, followUp, previous }) {
-  const engine = find(modules);
-  if (!engine || !app?.managerOAuthAccount) return { trouble: 'Claude’s bot engine is unavailable. No job started.' };
+async function work({ ctx, app, modules, dir, home, turn, signal, outside, dossier, handover, charge, folders = [], bot, why, job = bot.job, model, effort, followUp, previous }) {
+  const engine = find(modules, ctx);
+  if (!engine || !app || !require('../../_core/Claude/App/account').available(app, ctx)) return { trouble: 'Claude’s bot engine is unavailable. No job started.' };
   if (running.has(home)) return { busy: true };
   running.add(home);
   let timer;

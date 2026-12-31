@@ -1,5 +1,5 @@
 const { spawn, execFile } = require('node:child_process');
-const { loadedModule, unloadedModule } = require('../_core/Claude/App/app-modules');
+const { planReader } = require('../_core/Claude/App/usage');
 
 const ids = { claude: ['Claude', 'subscription'], codex: ['Codex', 'subscription'], local: ['Qwen', 'free'], deepseek: ['DeepSeek', 'money'] };
 const percent = x => typeof x === 'number' && Number.isFinite(x) && x >= 0;
@@ -7,13 +7,6 @@ function windowOf(label, used, reset) {
   if (!percent(used)) return [];
   const ms = typeof reset === 'number' && reset > 0 ? reset * 1000 : typeof reset === 'string' ? Date.parse(reset) : NaN;
   return [{ label, used: Math.min(100, used), resets: Number.isFinite(ms) && Math.abs(ms) <= 8.64e15 ? new Date(ms).toISOString() : null }];
-}
-
-const readsPlan = api => typeof api?.readPlanUsage === 'function' && typeof api.readGatewayUsage !== 'function';
-function planReader(modules, load) {
-  const written = text => text.includes('exports.readPlanUsage=') && !text.includes('exports.readGatewayUsage=');
-  let search;   // one at a time, also when it takes longer than an answer may
-  return async () => loadedModule(modules, readsPlan) ?? (search ??= unloadedModule(modules, load, readsPlan, written).finally(() => { search = null; }));
 }
 
 async function claude(findPlan) {

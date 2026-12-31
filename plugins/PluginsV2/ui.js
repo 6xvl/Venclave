@@ -736,23 +736,11 @@
     }, 200);
   }
 
-  function findPluginsRow() {
-    var buttons = document.querySelectorAll('button, a, [role=button]');
-    for (var i = 0; i < buttons.length; i++) {
-      var b = buttons[i];
-      var text = (b.textContent || '').replace(/\s+/g, ' ').trim();
-      if (!/^Plugins/.test(text) || text.length >= 20 || b.closest('[' + KEY + '], #venclave, [role=dialog]')) continue;   // Claude's settings have a Plugins row too
-      var row = b.closest('li') || b.parentElement;
-      if (row) return row;
-    }
-    return null;
-  }
-
   // The sidebar entry is a copy of Claude's own Plugins row, with our name and icon.
   function ensure() {
     ensureStyle();
     if (document.querySelector('[' + KEY + ']')) return;
-    var row = findPluginsRow();
+    var row = findPluginsRow(KEY);
     if (!row) return;
     var clone = row.cloneNode(true);
     clone.setAttribute(KEY, '1');
