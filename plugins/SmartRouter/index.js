@@ -11,6 +11,7 @@ const { wallet, reader, claude, further, planReader, codex, codexLimits, loaded,
 const { kinds, history, record, read: readSettings } = require('./learning');
 const { manager } = require('../_core/Claude/App/chats');
 const { inventory, nativeCatalog } = require('./engine');
+const { measure } = require('./size');
 
 function walletKey(home, id = 'deepseek') {
   const { keyIn, settings } = require('../Providers');
@@ -76,14 +77,14 @@ function sources(findPlan, providers, home) {
 }
 
 function withAccounts(input) {
-  const { limits, kind, size, job, shares } = input;
+  const { limits, kind, size, job, shares, failed } = input;
   const extra = l => l.provider === 'codex';
   if (!limits.some(extra)) return choose(input);
-  const tier = size === 'large' || job === 'review' || kind === 'review' ? 'strong' : 'middle';
+  const tier = failed || size === 'large' || job === 'review' || kind === 'review' ? 'strong' : 'middle';
   const rows = limits.filter(l => extra(l) || l.id === 'codex').map(l => {
     const strip = m => m?.replace(`${l.id}:`, '');
     const source = { ...l, id: 'codex', own: false, model: strip(l.model), models: l.models?.map(strip) };
-    const model = kind ? selectModel(source, tier) : legacyModel(size, job);
+    const model = kind ? selectModel(source, tier) : legacyModel(size, job, failed);
     const { raw } = pressure(source, model, Date.now());
     const tight = [...l.windows, ...(l.modelWindows?.[model] || [])].find(w => w.used === raw);
     return { l, source, raw, tight, eligible: l.ready && l.windows.length && raw < 100 && source.models?.includes(model) };
@@ -108,11 +109,12 @@ function withAccounts(input) {
   return result;
 }
 
-async function advise(size, job, read, shares, inventory = () => [], kind, preferences, results, native, chatModel, issue) {
+async function advise(size, job, read, shares, inventory = () => [], kind, preferences, results, native, chatModel, issue, grown) {
   if (!sizes.includes(size) || !jobs.includes(job)) return 'Use size toggle, small, medium or large and job read, code, review or plan.';
   if (kind != null && !kinds.includes(kind)) return 'Use kind ui, code, debug, review, research, writing or plan.';
   const fresh = (kind || job !== 'plan') && inventory().some(p => p.model && (p.id === 'deepseek' ? shares?.deepseek > 0 : p.own && p.paid && p.share > 0));
-  const [limits, catalog] = await Promise.all([read(fresh), native]);
+  const asked = size, [limits, catalog, sized] = await Promise.all([read(fresh), native, grown]);
+  size = sized?.size ?? size;
   const connected = catalog ? [...inventory().filter(p => p.id !== 'claude'), catalog] : inventory();
   const options = limits.map(l => {
     if (kind && l.id === 'claude') {
@@ -127,17 +129,17 @@ async function advise(size, job, read, shares, inventory = () => [], kind, prefe
   for (const { id, name, model, models, own, paid, share } of connected) {
     if (own && share > 0 && !options.some(l => l.id === id)) options.push({ id, name, own, paid, share, model, models, kind: paid ? 'money' : 'free', windows: [], ready: !!model, why: paid ? 'paid; you added it, usage unknown' : 'your own server' });
   }
-  const input = { size, job, limits: options, shares, fresh, kind, preferences, history: results, chatModel };
+  const input = { size, job, failed: sized?.failed, limits: options, shares, fresh, kind, preferences, history: results, chatModel };
   const { best, next, delegateSize, why } = withAccounts(input);
   const unknown = connected.filter(p => p.provider === 'claude').map(p => ` ${p.name} (${p.id}): limits unknown; not selected.`).join('');
   const show = route => route ? `${route.agent} (${route.model})` : 'none';
   if (kind) {
     const name = best?.agent === 'providers:codex' ? 'Codex' : best?.agent === 'general-purpose' ? 'Claude' : best?.agent === 'this chat' ? 'This chat' : options.find(l => `providers:${l.id}` === best?.agent)?.name ?? best?.agent;
     const ai = best?.agent === 'providers:codex' ? 'codex' : ['this chat', 'general-purpose'].includes(best?.agent) ? 'claude' : null;
-    const id = ai && issue?.({ ai, kind, size });
-    return `${best ? `${name} (${best.model}): ` : ''}${why}${unknown}${id ? ` [${id}]` : ''}`;
+    const id = ai && issue?.({ ai, kind, size, asked });
+    return `${sized?.note ?? ''}${best ? `${name} (${best.model}): ` : ''}${why}${unknown}${id ? ` [${id}]` : ''}`;
   }
-  return [...options.map(l => `${l.name}: ${l.windows.length ? l.windows.map(w => `${w.label} ${w.used}%${w.resets ? ` (resets ${w.resets})` : ''}`).join(', ') : l.why}${l.staleAt == null ? '' : `, ${Math.floor((Date.now() - l.staleAt) / 60000) || '<1'} min old`}`),
+  return [...(sized?.note ? [sized.note.trim()] : []), ...options.map(l => `${l.name}: ${l.windows.length ? l.windows.map(w => `${w.label} ${w.used}%${w.resets ? ` (resets ${w.resets})` : ''}`).join(', ') : l.why}${l.staleAt == null ? '' : `, ${Math.floor((Date.now() - l.staleAt) / 60000) || '<1'} min old`}`),
     `Best: ${show(best)}; next: ${show(next)}; work item: ${delegateSize}. ${why}${unknown}`].join('\n');
 }
 
@@ -157,7 +159,7 @@ function receipts(now = Date.now) {
       const route = pending.get(input.id);
       if (!route) return false;
       if (route.expires <= now()) { forget(input.id); return false; }
-      if (route.ai !== input.ai || route.kind !== input.kind || route.size !== input.size || !save(input)) return false;
+      if (route.ai !== input.ai || route.kind !== input.kind || ![route.size, route.asked].includes(input.size) || !save({ ...input, size: route.size })) return false;
       forget(input.id);
       return true;
     },
@@ -216,9 +218,10 @@ module.exports = Object.assign(definePlugin({
         return;
       }
       if (url.pathname !== '/route') { res.writeHead(404).end(); return; }
-      const kind = url.searchParams.get('kind');
+      const kind = url.searchParams.get('kind'), size = url.searchParams.get('size'), job = url.searchParams.get('job');
+      const grown = measure({ size, job, folder: url.searchParams.get('folder'), names: url.searchParams.getAll('names'), failed: url.searchParams.get('failed') === 'true' });
       const chatModel = currentChatModel(manager(modules, ctx), url.searchParams.get('session')), its = forChat(chatModel, read, providers, home);
-      res.end(await advise(url.searchParams.get('size'), url.searchParams.get('job'), its.read, shares, its.providers, kind, kind && readSettings(preferences), kind && history(feedback), kind ? nativeCatalog(ctx.electron) : null, kind ? chatModel : undefined, tickets.issue));
+      res.end(await advise(size, job, its.read, shares, its.providers, kind, kind && readSettings(preferences), kind && history(feedback), kind ? nativeCatalog(ctx.electron) : null, kind ? chatModel : undefined, tickets.issue, grown));
     });
     try {
       await gateway.listen();

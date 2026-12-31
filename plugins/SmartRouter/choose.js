@@ -27,10 +27,10 @@ function pressure(source, model, now) {
 
 function choose(input) {
   if (!input.kind) return legacy(input);
-  const { size, job, kind, limits, shares, fresh, preferences, history, chatModel, now = Date.now() } = input;
+  const { size, job, kind, limits, shares, fresh, preferences, history, chatModel, failed, now = Date.now() } = input;
   const weight = { ...defaults, ...shares };
   const by = Object.fromEntries(limits.map(l => [l.id, l]));
-  const tier = size === 'large' || job === 'review' || kind === 'review' ? 'strong' : 'middle';
+  const tier = failed || size === 'large' || job === 'review' || kind === 'review' ? 'strong' : 'middle';
   const model = { claude: selectModel(by.claude, tier) ?? 'Opus', codex: selectModel(by.codex, tier) };
   const usage = Object.fromEntries(Object.keys(model).map(id => [id, pressure(by[id], model[id], now)]));
   const cap = { claude: 95, codex: 90 };
@@ -54,7 +54,7 @@ function choose(input) {
       agent: id === 'claude' ? 'general-purpose' : 'providers:codex', model: model[id] });
   }
   const known = fresh && ['claude', 'codex'].every(id => by[id]?.ready && by[id].staleAt == null && usage[id].known);
-  for (const l of limits) {
+  for (const l of failed ? [] : limits) {
     if (!l.ready || !l.model) continue;
     if (l.id === 'local' && job === 'read' && size === 'large' && weight.local > 0) candidates.push({ agent: 'providers:local', model: l.model, score: weight.local });
     if (l.id === 'deepseek' && known && weight.deepseek > 0) candidates.push({ agent: 'providers:deepseek', model: l.model, score: weight.deepseek, paid: true });
@@ -63,7 +63,7 @@ function choose(input) {
   candidates.sort((a, b) => b.score - a.score);
   const [winner, runner] = candidates;
   const route = c => c && ({ agent: c.agent, model: c.model });
-  if (!override && job !== 'review' && kind !== 'review' && ['toggle', 'small'].includes(size) && chatModel && by.claude?.ready && chat.known && chat.raw < 100 && chat.effective < weight.orchestrate)
+  if (!override && !(failed && winner) && job !== 'review' && kind !== 'review' && ['toggle', 'small'].includes(size) && chatModel && by.claude?.ready && chat.known && chat.raw < 100 && chat.effective < weight.orchestrate)
     return result({ agent: 'this chat', model: chatModel }, route(winner), 'A handoff would take longer than the change.');
   if (!winner) return result(null, null, 'No eligible helper; tell the user before proceeding.');
   if (!winner.id) return result(route(winner), route(runner), winner.paid ? 'It is the highest-ranked eligible paid helper.' : 'It is the highest-ranked eligible helper.');
