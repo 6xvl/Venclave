@@ -2,7 +2,7 @@
 const fs = require('node:fs'), path = require('node:path');
 const { definePlugin } = require('../_api');
 const { manager } = require('../_core/Claude/App/chats');
-const { onPages } = require('../_core/pages');
+const { onPages } = require('../_core/Claude/App/pages');
 const { carried, rowsOf } = require('./rows');
 const logoFor = require('../_core/logos');
 const limits = require('../_core/ai-limits');

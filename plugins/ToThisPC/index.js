@@ -2,8 +2,8 @@
 // through its own link. The chat in the cloud stays as it is.
 const fs = require('fs');
 const path = require('path');
+const { windows, run, install } = require('../_core/Claude/App/pages');
 const { definePlugin } = require('../_api');
-const { listen: reports } = require('../_core/Claude/report');
 const { bring, claudeCode, Refused } = require('./fetch');
 
 const CLOUD = /^(session|cse)_[A-Za-z0-9_]{1,80}$/;
@@ -14,11 +14,9 @@ module.exports = definePlugin({
   description: 'Adds a button to cloud chats that continues them on this PC, with the whole conversation.',
   defaultEnabled: true,
   start(ctx) {
-    const st = active = { pages: new Map() };
+    const st = active = {};
     const script = '(function(){' + ['../_core/Claude/find.js', '../_core/Claude/Page/chatof.js', '../_core/Claude/Page/titlebar.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();0';
-    const { app, webContents, dialog, shell, BrowserWindow } = ctx.electron;
-    const claude = wc => { try { return !wc.isDestroyed() && new URL(wc.getURL()).origin === 'https://claude.ai'; } catch (e) { return false; } };
-    const run = (wc, code) => claude(wc) ? Promise.resolve(wc.executeJavaScript(code, true)) : Promise.reject(new Error('no page'));
+    const { app, dialog, shell, BrowserWindow } = ctx.electron;
     const over = (wc, show, options) => {
       const window = (!wc.isDestroyed() && BrowserWindow.fromWebContents(wc)) || BrowserWindow.getFocusedWindow();
       return window ? show.call(dialog, window, options) : show.call(dialog, options);
@@ -51,38 +49,15 @@ module.exports = definePlugin({
       run(wc, `window.__VenclaveToThisPC && window.__VenclaveToThisPC.done(${JSON.stringify(chat)});0`).catch(() => {});
     };
     // Waits in the page for a press, again and again. A new page begins a new wait.
-    const listen = async (wc, turn) => {
-      while (active === st && st.pages.get(wc)?.turn === turn) {
+    const { stop } = windows(ctx, async (wc, signal) => {
+      await install(ctx, wc, script, signal);
+      while (!signal.aborted) {
         const chat = await run(wc, 'window.__VenclaveToThisPC ? window.__VenclaveToThisPC.next() : null');
-        if (!chat || active !== st) return;
+        if (!chat || signal.aborted) return;
         if (CLOUD.test(chat)) answer(wc, chat);
       }
-    };
-    const track = wc => {
-      const page = { turn: 0 };
-      page.ready = () => {
-        if (active !== st || !claude(wc)) return;
-        const turn = ++page.turn;
-        run(wc, script).then(() => { reports(ctx, code => run(wc, code)); return listen(wc, turn); }).catch(() => {});
-      };
-      page.gone = () => st.pages.delete(wc);
-      st.pages.set(wc, page);
-      wc.on('dom-ready', page.ready);
-      wc.once('destroyed', page.gone);
-      page.ready();
-    };
-    const made = (_e, wc) => track(wc);
-    st.leave = () => {
-      app.removeListener('web-contents-created', made);
-      for (const [wc, page] of st.pages) {
-        if (wc.isDestroyed()) continue;
-        wc.removeListener('dom-ready', page.ready);
-        wc.removeListener('destroyed', page.gone);
-        run(wc, 'window.__VenclaveToThisPC && window.__VenclaveToThisPC.leave();0').catch(() => {});
-      }
-    };
-    app.on('web-contents-created', made);
-    webContents.getAllWebContents().forEach(track);
+    }, wc => run(wc, 'window.__VenclaveToThisPC && window.__VenclaveToThisPC.leave();0'));
+    st.leave = stop;
   },
   stop() {
     const st = active;

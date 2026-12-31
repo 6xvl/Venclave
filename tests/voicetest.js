@@ -54,7 +54,7 @@ async function test() {
     speak(text, { onstate }) { window.speechState = onstate; const entry = { text, stopped: false }; window.spoken.push(entry); return { stop() { entry.stopped = true; } }; },
     leave() { if (window.spoken.length) window.spoken.at(-1).stopped = true; delete window.__VenclaveSpeech; }
   };`;
-  const pages = new Function('fs', 'path', 'AbortSignal', `${index.slice(start, end)}; return pages;`)({ readFileSync: f => f.endsWith('voice.js') ? voice : f.endsWith('speech.js') ? speaker : '' }, require('node:path'), signals);
+  const pages = new Function('fs', 'path', 'AbortSignal', '{ windows, run }', `${index.slice(start, end)}; return pages;`)({ readFileSync: f => f.endsWith('voice.js') ? voice : f.endsWith('speech.js') ? speaker : '' }, require('node:path'), signals, require('../plugins/_core/Claude/App/pages'));
   const ctx = { pluginDir: '', electron: { app, webContents: { getAllWebContents: () => [a.wc, b.wc] } } };
   let models = [{ name: 'One', id: 'one' }, { name: 'Two', id: 'two' }];
   const ask = (model, messages, signal) => new Promise((resolve, reject) => asks.push({ model, messages: JSON.parse(JSON.stringify(messages)), signal, resolve, reject }));
