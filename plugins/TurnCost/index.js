@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
 const { windows, run: execute } = require('../_core/Claude/App/pages');
+const { listen, owned } = require('../_core/Claude/report');
 const { definePlugin } = require('../_api');
 const { manager } = require('../_core/Claude/App/chats');
 let leave;
@@ -12,7 +13,7 @@ module.exports = definePlugin({
   name: 'TurnCost',
   async start(ctx) {
     const doneOnly = await ctx.venclave.setting('when') === 'Only when done';
-    const scripts = await Promise.all(['../_core/Claude/Page/chatof.js', 'page.js'].map(file => fs.readFile(path.join(ctx.pluginDir, file), 'utf8')));
+    const scripts = await Promise.all(['../_core/Claude/find.js', '../_core/Claude/Page/chatof.js', '../_core/Claude/Page/answers.js', 'page.js'].map(file => fs.readFile(path.join(ctx.pluginDir, file), 'utf8')));
     const boot = `(()=>{const doneOnly=${doneOnly};\n${scripts.join('\n')}\n})();0`;
     const waits = new Map();
     let worker, ticket = 0, chats;
@@ -29,7 +30,8 @@ module.exports = definePlugin({
     const run = (wc, code) => execute(wc, code, false);
     const { stop } = windows(ctx, async (wc, signal) => {
       const current = () => !signal.aborted;
-      await run(wc, boot);
+      await run(wc, owned(ctx, boot));
+      if (current()) listen(ctx, code => current() ? run(wc, code) : undefined);
       while (current()) {
         const request = await run(wc, 'window.__VenclaveTurnCost?.next()');
         if (!Array.isArray(request) || !current()) break;

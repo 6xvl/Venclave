@@ -26,8 +26,8 @@ const html = `<!doctype html><meta charset=utf8><style>
 
 (async () => {
   const page = await edge(html, { width: 1000, height: 600, shots }), { ev, nap } = page, made = [];
-  const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/x', on: () => made.push(1), once: () => made.push(1), removeListener: () => made.pop(), executeJavaScript: c => ev(c) };
-  const ctx = { pluginDir: DIR, electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
+  const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/x', on: () => made.push(1), once: () => made.push(1), removeListener: () => made.pop(), executeJavaScript: c => ev(c.replaceAll('SURE = 5000', 'SURE = 700')) };
+  const logs = [], ctx = { pluginDir: DIR, log: t => logs.push(t), electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
   const plugin = require(DIR);
   // Where the visible edge of the sidebar and the chat's room are, at a part of the way.
   const at = part => ev(`(()=>{document.getAnimations().forEach(a=>{a.pause();a.currentTime=240*${part}});const b=document.querySelector('.dframe-sidebar-body'),s=getComputedStyle(b);
@@ -80,6 +80,16 @@ const html = `<!doctype html><meta charset=utf8><style>
     plugin.stop(); await nap(50);
     assert.equal((await at(0)).n, 0); await hide(true); assert.equal((await at(0)).n, 0);
     assert.equal(made.length, 0);
+    // A missing sidebar is told once. A page without Claude's list of chats, or a small window's sheet, is no fault.
+    plugin.start(ctx); await nap(50);
+    const look = async js => { await ev(`${js};document.body.append(document.createElement('i'));0`); await nap(1400); return logs.filter(l => /is missing/.test(l)); };
+    const root = `document.querySelector('.dframe-root')`;
+    assert.deepEqual(await look(`document.querySelector('.dframe-nav-scroll').innerHTML='<div data-recents-list></div>'`), [], 'all there');
+    assert.deepEqual(await look(`${root}.setAttribute('data-phone-sheet','');document.querySelector('.dframe-sidebar-body').className='renamed'`), [], 'a small window');
+    assert.deepEqual(await look(`document.querySelector('[data-recents-list]').removeAttribute('data-recents-list');${root}.removeAttribute('data-phone-sheet')`), [], 'nothing shows that it should be there');
+    const told = await look(`document.querySelector('.dframe-nav-scroll>div').setAttribute('data-recents-list','')`);
+    assert.equal(told.length, 1, told.join()); assert.match(told[0], /"the sidebar" is missing in the page\. Without it: the sliding sidebar/);
+    plugin.stop(); await nap(50);
     console.log('sidebar ok');
     return 0;
   } catch (e) { console.log(e.stack); return 1; } finally { plugin.stop(); await page.close(); }

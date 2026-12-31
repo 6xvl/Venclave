@@ -82,45 +82,11 @@ function set(e, text) { if (e.textContent !== text) e.textContent = text; }
 
 // ---- What Claude's sidebar was given to draw
 
-function isChat(v) { return !!v && typeof v === 'object' && !!v.ref && typeof v.ref === 'object' && 'updatedAtMs' in v && 'title' in v; }
-function fiberOf(e) { for (var k in e) if (k.indexOf('__reactFiber$') === 0) return e[k]; return null; }
-// React keeps two versions of everything; an element can point at the old one. This goes down from the top to the one shown.
-function shown(fiber) {
-  if (!fiber) return null;
-  var path = [], at = fiber;
-  for (; at; at = at.return) path.push(at);
-  var top = path.pop();
-  at = top.stateNode && top.stateNode.current || top;
-  while (path.length) {
-    var want = path.pop(), next = at.child;
-    while (next && next !== want && next !== want.alternate) next = next.sibling;
-    if (!next) return null;
-    at = next;
-  }
-  return at;
-}
-function nativeList() {
-  var e = document.querySelector('[data-recents-list]');
-  if (!e) return null;
-  // The whole block that belongs to it, next to what else is in the sidebar.
-  var all = e.closest('[data-todays-list]');
-  while (all && e.parentElement !== all) e = e.parentElement;
-  return e;
-}
 function readChats(list) {
-  var from = list.querySelector('[data-row-key]') || list.querySelector('[data-recents-list]') || list;
-  var found = new Map(), opens = null;
-  for (var f = shown(fiberOf(from)); f; f = f.return) {
-    var p = f.memoizedProps;
-    if (!p || typeof p !== 'object') continue;
-    for (var k in p) {
-      if (Array.isArray(p[k]) && isChat(p[k][0])) p[k].forEach(function (c) { if (isChat(c) && !found.has(c.ref.id)) found.set(c.ref.id, c); });
-    }
-    if (found.size && typeof p.onOpen === 'function') opens = p.onOpen;
-  }
-  if (!found.size || !opens) return null;   // without a way to open them, Claude's own list stays
-  open = opens;
-  return Array.from(found.values()).filter(function (c) { return !(c.source && c.source.data && c.source.data.isArchived); }).map(function (c) {
+  var found = sidebarChats(list);
+  if (!found) return null;   // Claude's own list stays
+  open = found.open;
+  return found.chats.filter(function (c) { return !(c.source && c.source.data && c.source.data.isArchived); }).map(function (c) {
     var d = c.source && c.source.data || {}, last = d.postTurnSummary || {};
     var at = Math.max(c.updatedAtMs || 0, d.lastWorkAtMs || 0);
     var status = InboxRules.status(Object.hasOwn(liveRows, c.ref.id) ? liveRows[c.ref.id] : null, {
@@ -188,7 +154,7 @@ function sorted(shelf, now, also) {
   var all = chats.filter(function (c) { return c.id === also || InboxRules.shelf(c, mineOf(c.id), now) === shelf; });
   return InboxRules.sort(shelf, all, mineOf);
 }
-function isHere(chat) { return location.pathname.split('/').indexOf(chat.id) >= 0; }
+function isHere(chat) { return inAddress(chat.id); }
 function go(chat, event) {
   put(chat, 'open');
   if (open) open(chat.ref, null, event);
@@ -312,7 +278,7 @@ function draw(byItself) {
 function refresh() {
   later = 0;
   if (!ready) return;
-  var list = nativeList();
+  var list = sidebarList();
   if (!list) { chats = []; open = null; draw(); return; }
   if (!box) { box = el('div'); box.id = ID; listen(box); }
   if (box.nextElementSibling !== list) list.before(box);
@@ -406,15 +372,15 @@ function move(e) {
   if (!press || !e.isTrusted) return;
   if (!(e.buttons & 1)) { press = null; return; }
   if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return;
-  var p = press, key = ':' + p.row.dataset.chat;
+  var p = press;
   press = null; unlay();
-  var own = watched && Array.from(watched.querySelectorAll('[data-row-key]')).find(function (n) { return n.dataset.rowKey.endsWith(key); });
+  var own = watched && sidebarRow(watched, p.row.dataset.chat);
   if (!own) return;   // Claude's list doesn't hold it, in a folded group for example
   var at = p.row.getBoundingClientRect(), lay = function (k, v) { watched.style.setProperty(k, v, 'important'); };
   drag = { list: watched, id: p.row.dataset.chat, x: p.x, y: p.y, timer: 0 };
   [['display', 'block'], ['position', 'fixed'], ['left', at.left + 'px'], ['top', '0px'], ['width', at.width + 'px'], ['opacity', '0'], ['pointer-events', 'none']].forEach(function (a) { lay(a[0], a[1]); });
-  lay('top', at.top - own.getBoundingClientRect().top + 'px');
-  pointer('pointerdown', own.querySelector('[data-row-main-button]') || own, p, p.event);
+  lay('top', at.top - own.row.getBoundingClientRect().top + 'px');
+  pointer('pointerdown', own.main, p, p.event);
 }
 function release(e) {
   if (!e.isTrusted) return;
@@ -422,7 +388,7 @@ function release(e) {
   setTimeout(function () { held = false; if (over) draw(over === 'later'); }, 0);
   if (!drag) return;
   // Over the sidebar are Claude's rows and groups that nobody sees: back to where it began, so that nothing is moved there.
-  var side = box && box.closest('.dframe-sidebar'), r = side && side.getBoundingClientRect();
+  var side = box && sidebarOf(box), r = side && side.getBoundingClientRect();
   if (e.type === 'pointerup' && r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
     e.stopImmediatePropagation();
     var under = document.elementFromPoint(drag.x, drag.y) || document.body;
@@ -445,6 +411,8 @@ window.addEventListener('pointermove', move, true);
 window.addEventListener('focus', soon);
 if (window.navigation) navigation.addEventListener('currententrychange', soon);
 
+var unwatch = watchPoints([SIDEBAR_CHATS]);
+
 window.__VenclaveInbox = {
   load: function (data) { if (data) kept = { on: data.on !== false, chats: data.chats || {}, folded: data.folded || FOLDED }; ready = true; soon(); },
   update: function (models, live) { liveRows = live; window.__VenclaveInbox.models(models); },
@@ -458,7 +426,7 @@ window.__VenclaveInbox = {
   // Answers when there is something to keep.
   next: function () { return new Promise(function (done) { tell = done; if (dirty) keep(); }); },
   leave: function () {
-    claude.disconnect(); sidebar.disconnect(); clearTimeout(later); clearTimeout(logoWait); clearTimeout(wake); clearTimeout(pause); clearTimeout(aiming); unlay(); window.removeEventListener('pointermove', move, true); ready = false;
+    unwatch(); claude.disconnect(); sidebar.disconnect(); clearTimeout(later); clearTimeout(logoWait); clearTimeout(wake); clearTimeout(pause); clearTimeout(aiming); unlay(); window.removeEventListener('pointermove', move, true); ready = false;
     ['pointerup', 'pointercancel'].forEach(function (n) { window.removeEventListener(n, release, true); });
     window.removeEventListener('focus', soon);
     if (window.navigation) navigation.removeEventListener('currententrychange', soon);

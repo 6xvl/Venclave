@@ -249,12 +249,12 @@
   // (the name) and --ven-logo (a white picture, and a black one in --ven-logo-dark) on it, or --ven-mark (a letter) for one
   // without a logo. Circle and logo are one layer: as two they came apart while Claude worked.
   function faces(theme) {
-    var ink = names.brand || names.accent, fill = ink ? 'var(' + ink + ')' : '#d97757', answer = '[role="article"]>[data-epitaxy-entry]:has(>[data-row-gap="own"])';
+    var ink = names.brand || names.accent, fill = ink ? 'var(' + ink + ')' : '#d97757', answer = ANSWER_START;
     var circle = read(theme ? theme.accent : probe('color', fill)), light = !!circle && lab(circle).l > 0.72, on = light ? '#000' : '#fff';   // as inkOn does
     if (!logo) claudeLogo().then(function (path) { if (path) { logo = path; soon(); } });
     return answer + '::before{content:var(--ven-mark,"' + (logo ? '' : 'C') + '");position:absolute;top:0;box-sizing:border-box;width:24px;height:24px;margin-left:-26px;border-radius:50%;'
       + 'display:grid;place-items:center;font:600 12px/1 system-ui;color:' + on + ';background:' + (light ? 'var(--ven-logo-dark,' : '') + 'var(--ven-logo,' + (logo ? logoOf(logo, on) : 'linear-gradient(#0000,#0000)') + ')' + (light ? ')' : '') + ' center/15px 15px no-repeat,' + fill + '}\n'
-      + answer + '>[data-row-gap]::before{content:var(--ven-who,"Claude");display:block;margin:0 0 2px 4px;font-size:12px;line-height:18px;font-weight:600;opacity:.75}\n';
+      + answer + ANSWER_PART + '::before{content:var(--ven-who,"Claude");display:block;margin:0 0 2px 4px;font-size:12px;line-height:18px;font-weight:600;opacity:.75}\n';
   }
 
   function build() {
@@ -265,6 +265,7 @@
     family();
     sheet.replaceSync('');
     var c = chosen, out = '', theme = c[mode()];
+    watchFaces(c.faces);
     var font = function (name) { return '"' + name.replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 60) + '"'; };
     var length = function (v) { return /^\d{1,4}(px|%)$/.test(v) ? v : ''; };
     if (theme || c.contrast !== 100) out += colours(theme, c.contrast);
@@ -283,6 +284,11 @@
     sheet.replaceSync(out);
   }
   function soon() { if (!later) later = setTimeout(build, 60); }
+  var unwatch = null;
+  function watchFaces(on) {
+    if (on && !unwatch) unwatch = watchPoints([ANSWER_STARTS]);
+    else if (!on && unwatch) { unwatch(); unwatch = null; }
+  }
 
   // Claude loads more styles as it goes, and changes its mode here.
   var styles = new MutationObserver(function (changes) {
@@ -313,9 +319,10 @@
       return out;
     },
     // A changed setting starts the plugin again. Its next self takes over, so nothing flashes in between.
-    leave: function () { clearTimeout(leaving); leaving = setTimeout(function () { chosen = null; sheet.replaceSync(''); if (inks) inks.remove(); }, 1500); },
+    leave: function () { clearTimeout(leaving); leaving = setTimeout(function () { chosen = null; watchFaces(false); sheet.replaceSync(''); if (inks) inks.remove(); }, 1500); },
     hand: function () {
       chosen = null;   // a style that was still loading must not bring this one back
+      watchFaces(false);
       clearTimeout(leaving); clearTimeout(later);
       styles.disconnect(); modes.disconnect();
       dark.removeEventListener('change', build); window.removeEventListener('load', soon);

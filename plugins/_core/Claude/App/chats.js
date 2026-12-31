@@ -24,7 +24,7 @@ function manager(modules, ctx) {
     if (!ready(ctx.electron)) since = undefined;
     else if (Date.now() - (since ??= Date.now()) >= 10000) {
       reported = true;
-      require('../report').tell(ctx, { page: 'app', point: 'the list of chats', without: 'Reload, Inbox, live chat tools, phone files and per-chat limits and costs' });
+      require('../report').tell(ctx, { page: 'app', point: 'the list of chats', tell: true, without: 'Reload, Inbox, live chat tools, phone files and per-chat limits and costs' });
     }
   }
   return null;

@@ -1,4 +1,4 @@
-const { listen: reports } = require('../report');
+const { listen: reports, owned } = require('../report');
 
 function claude(wc) {
   try { return !wc.isDestroyed() && new URL(wc.getURL()).origin === 'https://claude.ai'; } catch { return false; }
@@ -10,7 +10,7 @@ function run(wc, code, gesture = true) {
 }
 
 async function install(ctx, wc, script, signal, send = run) {
-  await run(wc, script);
+  await run(wc, owned(ctx, script));
   if (!signal.aborted) reports(ctx, code => signal.aborted ? undefined : send(wc, code));
 }
 

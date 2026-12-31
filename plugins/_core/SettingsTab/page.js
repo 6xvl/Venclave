@@ -1,4 +1,4 @@
-// The Venclave entry in Claude's settings and its page. Needs mark.js.
+// The Venclave entry in Claude's settings and its page. Needs mark.js, find.js and settings.js.
 //   __VenclaveTab.show(status)   what Updates say
 //   __VenclaveTab.next()         a promise of the next thing the person pressed. leave() takes everything out again
 //
@@ -7,12 +7,12 @@
 // Claude's panel, which is hidden meanwhile. An animation on the search field, which both forms have, tells when a list is
 // new: nobody has to watch the page for that.
 if (!window.__VenclaveTab) {
-  const NAME = 'Venclave', ROW = '[data-testid=settings-nav-row]', TAB = '[role=tablist] [role=tab]', OURS = 'data-venclave-entry', OPEN = 'data-venclave-open';
+  const NAME = 'Venclave', OURS = 'data-venclave-entry', OPEN = 'data-venclave-open';
   const MARKS = ['class', 'aria-current', 'aria-selected', 'data-active'];   // how Claude shows which one is open
   const CSS = `
     @keyframes venclave-settings{to{--venclave-settings:1}}
-    [data-settings-search]{animation:venclave-settings 1ms!important}
-    [${OPEN}] [data-perf-region=settings_panel]{display:none!important}
+    ${SETTINGS_SEARCH}{animation:venclave-settings 1ms!important}
+    [${OPEN}] ${SETTINGS_PANEL}{display:none!important}
     [${OURS}] svg{pointer-events:none}
     #venclave-tab{--t-dim:var(--cds-text-secondary,#ffffff91);--t-line:var(--cds-alpha-1,#ffffff12);--t-accent:var(--cds-fill-accent,#257de0);box-sizing:border-box;flex:1;min-width:0;min-height:0;overflow:hidden auto;scrollbar-gutter:stable;padding:16px;background:var(--cds-surface-2,transparent);border-end-end-radius:inherit;color:var(--cds-text-primary,#ffffffed);font:400 14px/20px var(--cds-font-sans,system-ui,sans-serif)}
     #venclave-tab *{box-sizing:border-box;margin:0}
@@ -53,14 +53,14 @@ if (!window.__VenclaveTab) {
   const isOurs = e => !!e.closest(`[${OURS}]`);
   const marks = e => MARKS.map(name => e.getAttribute(name));
   const mark = (e, values) => MARKS.forEach((name, i) => { if (values[i] === null) e.removeAttribute(name); else e.setAttribute(name, values[i]); });
-  const shown = dialog => [...dialog.querySelectorAll(`${ROW}[aria-current=page],${TAB}[aria-selected=true]`)].find(e => !isOurs(e));
+  const shown = dialog => [...dialog.querySelectorAll(SETTINGS_OPEN_ROW)].find(e => !isOurs(e));
 
   // The entry is a copy of one of Claude's that isn't open, so it looks like them in every version.
   function add(search) {
     const dialog = search.closest('[role=dialog]');
     if (!dialog || dialog.querySelector(`[${OURS}]`)) return;
-    const like = [...dialog.querySelectorAll(`${ROW}:not([aria-current]),${TAB}[aria-selected=false]`)].pop(), item = like && like.closest('li');
-    const copy = like && (item || like).cloneNode(true), entry = copy && (item ? copy.querySelector('button') : copy), icon = entry && entry.querySelector('[data-cds=Icon]');
+    const like = [...dialog.querySelectorAll(`${SETTINGS_ROW}:not([aria-current]),${SETTINGS_TAB}[aria-selected=false]`)].pop(), item = like && like.closest('li');
+    const copy = like && (item || like).cloneNode(true), entry = copy && (item ? copy.querySelector('button') : copy), icon = entry && entry.querySelector(SETTINGS_ICON);
     const label = icon ? icon.nextElementSibling : entry && !item && entry.querySelector('span');
     if (!label || item && !item.parentElement.matches('ul')) return missing('no row to copy');
     for (const e of [copy, ...copy.querySelectorAll('*')]) for (const name of ['id', 'data-testid', 'data-last-page', 'aria-controls', 'aria-describedby']) e.removeAttribute(name);
@@ -78,7 +78,7 @@ if (!window.__VenclaveTab) {
 
   function select(dialog, entry) {
     if (open) return;
-    const current = shown(dialog), panel = dialog.querySelector('[data-perf-region=settings_panel]');
+    const current = shown(dialog), panel = dialog.querySelector(SETTINGS_PANEL);
     if (!current || !panel) return missing(current ? 'no panel' : 'no open row');
     const before = { entry: marks(entry), current: marks(current) };
     mark(entry, before.current);
@@ -108,9 +108,9 @@ if (!window.__VenclaveTab) {
     if (!other) mark(current, before.current);   // or else Claude has marked the one it opened
   }
   // Before Claude hears of the press, so it finds its list as it left it.
-  function onPress(e) { const to = e.target.closest(`${ROW},${TAB}`); if (to && !isOurs(to)) close(); }
+  function onPress(e) { const to = e.target.closest(`${SETTINGS_ROW},${SETTINGS_TAB}`); if (to && !isOurs(to)) close(); }
   // What the search finds is on Claude's pages.
-  function onSearch(e) { if (e.target.matches('[data-settings-search]')) close(); }
+  function onSearch(e) { if (e.target.matches(SETTINGS_SEARCH)) close(); }
 
   function row(title, text, ...controls) {
     const e = el('div', 't-row'), words = el('div', 't-words'), name = el('div', '', title), about = el('p', '', text);
@@ -201,7 +201,7 @@ if (!window.__VenclaveTab) {
 
   // Claude's dialog keeps the focus to itself, so it closes first. It can ask back, and then it stays and so does the panel.
   function toPanel() {
-    const { dialog } = open, shut = [...dialog.querySelectorAll('[data-testid=settings-top-row] button,[data-testid=dialog-close]')].pop();
+    const { dialog } = open, shut = [...dialog.querySelectorAll(SETTINGS_CLOSE)].pop();
     if (!shut) return missing('no button to close it');
     shut.click();
     const until = performance.now() + 1500;
@@ -215,10 +215,16 @@ if (!window.__VenclaveTab) {
     if (e.animationName !== 'venclave-settings') return;
     close();   // settings that open again begin on Claude's page
     add(e.target);
+    watch.look();
   }
-  // Only for the log: settings are open, and no list that we know came.
-  function onAddress() { if (!told && location.hash.startsWith('#settings')) setTimeout(() => { if (location.hash.startsWith('#settings') && !document.querySelector(`[${OURS}]`)) missing('no list'); }, 5000); }
+  // Settings are open: what is missing of them is told. And for the log, that no list that we know came.
+  function onAddress() {
+    if (!location.hash.startsWith('#settings')) return;
+    watch.look();
+    if (!told) setTimeout(() => { if (location.hash.startsWith('#settings') && !document.querySelector('[data-venclave-entry]')) missing('no list'); }, 5000);
+  }
 
+  const watch = watchPoints(SETTINGS_POINTS, null, true);   // only settings that open are looked at
   const style = el('style', '', CSS);
   document.head.append(style);
   document.addEventListener('animationstart', onNew, true);
@@ -231,7 +237,8 @@ if (!window.__VenclaveTab) {
       close();
       document.removeEventListener('animationstart', onNew, true);
       if (window.navigation) navigation.removeEventListener('currententrychange', onAddress);
-      for (const e of document.querySelectorAll(`[${OURS}]`)) {
+      watch();
+      for (const e of document.querySelectorAll('[data-venclave-entry]')) {
         const group = e.closest('li') && e.closest('ul'), line = group && group.previousElementSibling;
         if (line && line.matches('[aria-hidden]')) line.remove();
         (group || e).remove();

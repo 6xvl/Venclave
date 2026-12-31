@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { windows, run } = require('../Claude/App/pages');
+const { listen, owned } = require('../Claude/report');
 const { definePlugin } = require('../../_api');
 const check = require('./check');
 
@@ -95,10 +96,13 @@ module.exports = definePlugin({
   async start(ctx) {
     const st = { ours: path.join(ctx.pluginDir, 'themes'), own: path.join(ctx.userDir, 'themes'), chosen: {}, watch: null, soon: null };
     for (const key of Object.keys(SETTINGS)) st.chosen[key] = await ctx.venclave.setting(key);
-    const script = `(function(){${['../icons.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n')}\n})()`;
+    const script = `(function(){${['../icons.js', '../Claude/find.js', '../Claude/Page/answers.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n')}\n})()`;
     const put = () => `window.__VenclaveThemes && window.__VenclaveThemes.apply(${JSON.stringify(wanted(st))});0`;
     active = st;
-    const { pages, stop } = windows(ctx, wc => run(wc, script + ';' + put()),
+    const { pages, stop } = windows(ctx, async (wc, signal) => {
+      await run(wc, owned(ctx, script + ';' + put()));
+      if (!signal.aborted) listen(ctx, code => signal.aborted ? undefined : run(wc, code));
+    },
       wc => run(wc, 'window.__VenclaveThemes && window.__VenclaveThemes.leave();0'));
     st.apply = () => { if (active === st) for (const wc of pages.keys()) run(wc, put()).catch(() => {}); };
     st.leave = stop;

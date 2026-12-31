@@ -2,7 +2,7 @@
 // page.js draws it in the sidebar; what was done with the chats is kept here, in %APPDATA%\Venclave\data.
 const fs = require('fs');
 const path = require('path');
-const { windows, run } = require('../_core/Claude/App/pages');
+const { windows, run, install } = require('../_core/Claude/App/pages');
 const { definePlugin } = require('../_api');
 
 const { manager } = require('../_core/Claude/App/chats');
@@ -41,13 +41,13 @@ module.exports = definePlugin({
   async start(ctx) {
     const st = { kept: await ctx.venclave.get('inbox') };
     const model = await models(ctx).catch(() => null);
-    const script = '(function(){' + ['../_core/icons.js', 'rules.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();0';
+    const script = '(function(){' + ['../_core/Claude/find.js', '../_core/Claude/Page/chatof.js', '../_core/Claude/Page/sidebar.js', '../_core/icons.js', 'rules.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();0';
     const load = wc => run(wc, `window.__VenclaveInbox && window.__VenclaveInbox.load(${JSON.stringify(st.kept)});0`);
     // Waits in the page until there is something to keep, again and again. A new page begins a new wait.
     active = st;
     const { pages, stop } = windows(ctx, async (wc, signal, page) => {
       page.rows = undefined;
-      await run(wc, model ? `${script};window.__VenclaveInbox?.modelAssets(${JSON.stringify(model.logos)});0` : script);
+      await install(ctx, wc, model ? `${script};window.__VenclaveInbox?.modelAssets(${JSON.stringify(model.logos)});0` : script, signal);
       if (!signal.aborted) await load(wc);
       while (!signal.aborted) {
         const said = await run(wc, 'window.__VenclaveInbox ? window.__VenclaveInbox.next() : null');

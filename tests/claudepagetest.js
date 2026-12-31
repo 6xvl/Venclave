@@ -17,8 +17,8 @@ const html = `<!doctype html><meta charset=utf8><style>.epitaxy-titlebar>div{dis
 </script>`;
 
 (async () => {
-  const page = await edge(html, { width: 700, height: 500 }), { ev, nap } = page, logs = [];
-  const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/x', on: (e, f) => { if (e === 'dom-ready') wc.ready = f; }, once() {}, removeListener() {}, executeJavaScript: c => ev(c.replaceAll('SURE = 5000', 'SURE = 700')) };
+  const page = await edge(html, { width: 700, height: 500 }), { ev, nap } = page, logs = [], sent = [];
+  const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/x', on: (e, f) => { if (e === 'dom-ready') wc.ready = f; }, once() {}, removeListener() {}, executeJavaScript: c => (sent.push(c), ev(c.replaceAll('SURE = 5000', 'SURE = 700'))) };
   const ctx = name => ({ pluginDir: path.join(__dirname, '../plugins', name), modules: {}, log: t => logs.push(t), venclave: { get: async () => {} }, electron: { app: { getVersion: () => '9.9.9', getPath: () => '', on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] }, dialog: {}, shell: {}, BrowserWindow: {} } });
   const plugins = Object.fromEntries(['ReloadChat', 'ToThisPC'].map(n => [n, require('../plugins/' + n)])), on = n => plugins[n].start(ctx(n)), off = n => plugins[n].stop();
   const there = () => ev(`[1,2].map(n=>document.querySelectorAll('#bar'+n+' [data-ven-reload]').length+''+document.querySelectorAll('#bar'+n+' [data-venclave-pc]').length).join()`);
@@ -40,9 +40,12 @@ const html = `<!doctype html><meta charset=utf8><style>.epitaxy-titlebar>div{dis
     await nap(1200); assert.deepEqual(missing(), [], 'a new chat');
     await ev(`document.querySelectorAll('.epitaxy-prompt').forEach(p=>{p.dataset.sessionId='x'});build(1,'local_1');build(2,'session_2')`); await is('10,01');
     // The host refused the notices: only the log, and nothing of theirs is loaded.
-    const report = require(CORE + '/Claude/report'), one = [{ point: 'refused', without: 'x', page: 'p' }], calm = queue.show;
+    const report = require(CORE + '/Claude/report'), one = [{ point: 'refused', without: 'x', page: 'p', tell: true }], calm = queue.show;
     queue.show = () => { throw new Error('loaded'); }; await report.listen(ctx('ReloadChat'), async () => one.shift()); queue.show = calm;
     assert.match(logs.join(), /"refused" is missing/); assert.doesNotMatch(logs.join(), /loaded/); host.entries.set('Notices', { started: true });
+    // Only a point that is sure says so to the person; every other one is in the log alone.
+    const unsure = [{ point: 'not sure', without: 'y', page: 'p' }]; await report.listen(ctx('ReloadChat'), async () => unsure.shift());
+    assert.match(logs.join(), /"not sure" is missing/); assert.equal(notices().length, 0, 'only the log');
     // The old way is gone and the second one works.
     await ev(`build(1,'local_1','renamed');build(2,'session_2','renamed')`); await is('10,01', 'the second way'); await nap(1000); assert.deepEqual(missing().filter(l => /bar buttons/.test(l)), []);
     // Both are gone: told once, the points beside it work on, and it is found again later.
@@ -71,6 +74,7 @@ const html = `<!doctype html><meta charset=utf8><style>.epitaxy-titlebar>div{dis
     // Nothing changes: nothing is looked for. The last one takes the finder along.
     await nap(400); await ev('slow.length=0'); await nap(1300); assert.equal(await ev('slow.length'), 0, 'no polling');
     await ev('other();calm();0'); off('ReloadChat'); assert.equal(await ev('!!window.__VenclaveClaude'), true); off('ToThisPC'); await is('00,00'); assert.equal(await ev('typeof window.__VenclaveClaude'), 'undefined');
+    assert.equal(await ev('window.__VenclaveOwner'), undefined); assert.equal(sent.some(c => c.includes(JSON.stringify(ctx('ReloadChat').pluginDir))), false, 'the path stays out of the page');
     assert.deepEqual(await ev('errors'), []); console.log('claude page ok');
   } finally { await page.close(); }
 })().catch(e => { console.log(e.stack.slice(0, 1500)); process.exit(1); });

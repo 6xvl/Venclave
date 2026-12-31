@@ -5,6 +5,21 @@ globalThis.__claudePlugins = { dir: root, entries: new Map() };
 const tick = () => new Promise(resolve => setImmediate(resolve));
 class Port { postMessage() {} close() {} }
 
+// What the plugins' own loops can't show, for all of them: a loop ends with its page, and stop takes out what is in one.
+function lifecycle() {
+  const { windows } = require(path.join(root, '_core/Claude/App/pages'));
+  const app = new EventEmitter(), signals = [], left = [];
+  const at = url => Object.assign(new EventEmitter(), { getURL: () => url, isDestroyed: () => false });
+  const claude = at('https://claude.ai/new'), other = at('https://example.org/');
+  const { stop } = windows({ electron: { app, webContents: { getAllWebContents: () => [claude, other] } } },
+    async (wc, signal) => { signals.push(signal); }, wc => { left.push(wc); });
+  claude.emit('dom-ready');
+  assert.deepEqual(signals.map(s => s.aborted), [true, false], 'a reload ends the loop of the page before');
+  stop();
+  assert.equal(signals[1].aborted, true, 'stop ends the loop');
+  assert.deepEqual(left, [claude], 'stop leaves each page of Claude, and no other');
+}
+
 async function check(name) {
   const pluginDir = path.join(root, name), plugin = require(pluginDir);
   const userDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'windows-'));
@@ -46,6 +61,7 @@ async function check(name) {
 }
 
 (async () => {
+  lifecycle();
   for (const name of ['ContextView', 'SmoothSidebar', 'ReloadChat', 'ToThisPC', 'Inbox', 'TurnCost', 'ChatSearch', '_core/SettingsTab', '_core/Themes', 'Limits', 'Bots', 'Providers']) await check(name);
   console.log('window lifecycles passed');
 })();

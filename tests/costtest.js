@@ -100,7 +100,7 @@ async function main() {
     assert.ok(delay.max < 50e6);
   } finally { await worker.terminate(); fs.rmSync(root, { recursive: true, force: true }); }
 
-  const script = fs.readFileSync(path.join(plugin, 'page.js'), 'utf8');
+  const script = ['../_core/Claude/find.js', '../_core/Claude/Page/answers.js', 'page.js'].map(f => fs.readFileSync(path.join(plugin, f), 'utf8')).join('\n');
   const html = `<!doctype html><style>body{font:14px system-ui;padding:32px}.dark{background:#242424;color:#ddd}.light{background:#faf9f5;color:#444}[data-cds-row]{display:flex;gap:8px}.timer{display:inline-flex;color:inherit;font-variant-numeric:tabular-nums}</style>
   <main></main><script>
   const chatOf=()=> 'chat'; let doneOnly=false;

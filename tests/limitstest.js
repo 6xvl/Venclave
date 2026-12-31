@@ -41,8 +41,8 @@ const html = `<!doctype html><meta charset=utf8><style>body{margin:0;background:
   router.sources = () => ({}); router.connected = () => () => [...accounts.map(a => ({ ...a, provider: 'claude' })), { id: 'codex', name: 'Codex', provider: 'codex', model: 'm' }]; limits.reader = () => async () => { reads++; return give; };
   require('../plugins/_core/ai-limits').give({ sources: router.sources, connected: router.connected, reader: limits.reader, planReader: limits.planReader });
   const app = Object.assign(new EventEmitter(), { sessions: new Map([['local_1', { model: 'claude-2:claude-opus-5-6' }], ['local_2', { model: 'claude-opus-5-6' }], ['local_3', { model: 'claude-3:claude-opus-5-6' }]]) });
-  const wc = { isDestroyed: () => false, isFocused: () => true, getURL: () => 'https://claude.ai/x', on() {}, once() {}, removeListener() {}, executeJavaScript: c => ev(c.replaceAll('location.pathname', "(window.at || '')")) };
-  const plugin = require(DIR), ctx = { pluginDir: DIR, userDir: home, log() {}, modules: { a: { exports: { claudeCodeSessionManager: app } } }, electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
+  const wc = { isDestroyed: () => false, isFocused: () => true, getURL: () => 'https://claude.ai/x', on() {}, once() {}, removeListener() {}, executeJavaScript: c => ev(c.replaceAll('location.pathname', "(window.at || '')").replaceAll('SURE = 5000', 'SURE = 700')) };
+  const plugin = require(DIR), logs = [], ctx = { pluginDir: DIR, userDir: home, log: t => logs.push(t), modules: { a: { exports: { claudeCodeSessionManager: app } } }, electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
   const say = (sessionId, rate_limit_info) => app.emit('event', { type: 'message', sessionId, message: { type: 'rate_limit_event', rate_limit_info } });
   const text = () => ev(`(document.querySelector('.vl-box')||{innerText:''}).innerText`), until = async (what, why) => { for (let i = 0; i < 60; i++) { if (await ev(what)) return; await nap(50); } assert.fail(why); };
   try {
@@ -115,6 +115,13 @@ const html = `<!doctype html><meta charset=utf8><style>body{margin:0;background:
     plugin.stop(); await nap(150);
     assert.equal(await ev(`document.querySelectorAll('.vl-ring,.vl-on,.vl-pop').length + (window.__VenclaveLimits ? 1 : 0)`), 0); assert.equal(app.listenerCount('event'), 0);
     await page.click('#ring'); assert.equal(await ev('theirs'), 2, 'the original works again');
+    // A ring without its drawing is told. No usage ring, or a button of that name that opens nothing, is no fault.
+    logs.length = 0; await ev(`ring.remove(),document.body.insertAdjacentHTML('beforeend','<button aria-label="Usage: settings">u</button>'),0`); plugin.start(ctx);
+    const look = async js => { await ev(`${js};document.body.append(document.createElement('i'));0`); await nap(1400); return logs.filter(l => /is missing/.test(l)); };
+    assert.deepEqual(await look('0'), [], 'no usage ring');
+    const told = await look(`document.body.insertAdjacentHTML('beforeend','<button aria-haspopup=dialog aria-label="Usage: 5%"><svg><circle data-new-arc r=6></circle></svg></button>')`);
+    assert.equal(told.length, 1, told.join()); assert.match(told[0], /"the usage ring" is missing in the page\. Without it: the limits blossom/);
+    plugin.stop(); await nap(100);
     console.log('limitstest ok');
   } finally { plugin.stop(); [router.sources, router.connected, limits.reader] = was; await page.close(); fs.rmSync(home, { recursive: true, force: true }); }
 })().then(() => process.exit(0), e => { console.error(e); process.exit(1); });

@@ -4,7 +4,7 @@
 //   text, news }, with Claude's name for the icon. `text` stands beside the button. picture() can give an element for the icon
 var ICON_BUTTON = 'button[data-cds-icon-only]';
 var TITLE_BAR = {
-  name: 'the title bar buttons', many: true,   // one in each pane
+  name: 'the title bar buttons', many: true, tell: true,   // one in each pane
   when: OPEN_CHAT,
   ways: ['.epitaxy-titlebar-end', function () { return Array.from(document.querySelectorAll('.epitaxy-titlebar [data-titlebar-share-slot]'), function (b) { return b.parentElement; }); }],
   right: function (bar) { return !!chatOf(bar) && !!bar.querySelector(ICON_BUTTON); },

@@ -42,8 +42,8 @@ const html = `<!doctype html><meta charset=utf8><style>body{background:#1a1722;c
   assert.deepEqual([999, 1849, 9949, 9950, 115623, 999499, 999500, 1.2e6].map(short), ['999', '1.8K', '9.9K', '10K', '116K', '999K', '1.0M', '1.2M']);
 
   const page = await edge(html, { width: 420, height: 520, shots: process.argv[2] }), { ev, nap } = page, made = [];
-  const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/x', on: () => made.push(1), once: () => made.push(1), removeListener: () => made.pop(), executeJavaScript: c => ev(c) };
-  const plugin = require(DIR), ctx = { pluginDir: DIR, electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
+  const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/x', on: () => made.push(1), once: () => made.push(1), removeListener: () => made.pop(), executeJavaScript: c => ev(c.replaceAll('SURE = 5000', 'SURE = 700')) };
+  const logs = [], plugin = require(DIR), ctx = { pluginDir: DIR, log: t => logs.push(t), electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
   const seen = sel => ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});return !!e&&e.getBoundingClientRect().height>0})()`), text = () => ev(`(document.querySelector('.vc-ctx')||{innerText:''}).innerText`);
   const put = u => ev(`answer=${JSON.stringify(u)};0`), press = async () => { await page.click('#b'); await nap(200); };
   try {
@@ -90,6 +90,15 @@ const html = `<!doctype html><meta charset=utf8><style>body{background:#1a1722;c
     // Off while it is open.
     await put(real()); await press(); assert(await seen('.vc-ctx')); plugin.stop(); await nap(60);
     assert.deepEqual([await seen('.vc-ctx'), await seen('#head'), await seen('#list'), await ev('typeof window.__VenclaveContext'), made.length], [false, true, true, 'undefined', 0]);
+    // The Context popup without its numbers is told. A closed one, another's popup, or a chat not begun yet is no fault.
+    plugin.start(ctx); await nap(60);
+    const look = async js => { await ev(`${js};document.body.append(document.createElement('i'));0`); await nap(1400); return logs.filter(l => /Context popup" is missing/.test(l)); };
+    const open = on => `document.getElementById('b').setAttribute('aria-expanded','${on}')`;
+    assert.deepEqual(await look(`document.getElementById('host').innerHTML='<div id=pop>new</div>';var b=document.getElementById('b');b.setAttribute('aria-label','Context window');b.setAttribute('aria-controls','pop');${open(true)}`), [], 'no open chat');
+    assert.deepEqual(await look(`${open(false)};document.body.insertAdjacentHTML('beforeend','<div class=dframe-pane><div class=epitaxy-prompt data-session-id=local_1></div></div>')`), [], 'closed, and another button is open');
+    const told = await look(open(true));
+    assert.equal(told.length, 1, logs.join()); assert.match(told[0], /Without it: the short view/);
+    plugin.stop(); await nap(60);
     console.log('context ok');
   } finally { await page.close(); }
 })().catch(e => { console.log(e.stack.slice(0, 1000)); process.exit(1); });

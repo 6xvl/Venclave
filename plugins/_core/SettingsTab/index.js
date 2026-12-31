@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { windows, run: execute } = require('../Claude/App/pages');
+const { listen, owned } = require('../Claude/report');
 const { definePlugin } = require('../../_api');
 const { watch } = require('../updating');
 
@@ -40,11 +41,12 @@ module.exports = definePlugin({
   defaultEnabled: true,
   start(ctx) {
     const { shell } = ctx.electron;
-    const files = ['../../PluginsV2/mark.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8'));
+    const files = ['../../PluginsV2/mark.js', '../Claude/find.js', '../Claude/Page/settings.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8'));
     const st = active = { log: ctx.log, open: url => shell.openExternal(url), missing: false };
     const script = `(function () {${files.join('\n')}\n})();`;
     const { pages, stop } = windows(ctx, async (wc, signal) => {
-      await run(wc, script + show(now()));
+      await run(wc, owned(ctx, script + show(now())));
+      if (!signal.aborted) listen(ctx, code => signal.aborted ? undefined : execute(wc, code));
       while (!signal.aborted) {
         const said = await run(wc, 'window.__VenclaveTab ? window.__VenclaveTab.next() : null');
         if (!said) return;

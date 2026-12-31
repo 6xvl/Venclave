@@ -399,7 +399,7 @@ const plugin = definePlugin({
 });
 
 function pages(ctx, turn, shown, ask, chatSize, want, pick) {
-  const code = ['../_core/motion.js', '../_core/icons.js', '../_core/speech.js', 'switchline.js', 'menu.js', 'pings.js', 'pingpanel.js', 'slashmenu.js', 'page.js', 'voice.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
+  const code = ['../_core/motion.js', '../_core/icons.js', '../_core/speech.js', 'switchline.js', 'menu.js', 'pings.js', 'pingpanel.js', 'slashmenu.js', '../_core/Claude/Page/answers.js', 'page.js', 'voice.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
   let now = shown();
   const script = () => `(function(all){var MODELS=all[0],PROVIDERS=[{name:'Anthropic'}].concat(all[1]),TOP=all[2],AGENTS=all[3],SENDERS=all[4],SAFE=all[5];\n${code}\n})(${now});0`;
   const voiceLoop = async (wc, signal) => {

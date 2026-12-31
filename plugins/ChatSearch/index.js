@@ -3,6 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
 const { windows, run } = require('../_core/Claude/App/pages');
+const { listen, owned } = require('../_core/Claude/report');
 const { definePlugin } = require('../_api');
 const { open } = require('./recall-tool');
 const { register } = require('../_core/recall');
@@ -15,7 +16,8 @@ module.exports = definePlugin({
   description: 'Find words in local chat messages from Search.',
   defaultEnabled: true,
   async start(ctx) {
-    const script = await fs.readFile(path.join(ctx.pluginDir, 'page.js'), 'utf8');
+    const scripts = await Promise.all(['../_core/Claude/find.js', '../_core/Claude/Page/search.js', 'page.js'].map(file => fs.readFile(path.join(ctx.pluginDir, file), 'utf8')));
+    const script = `(()=>{${scripts.join('\n')}\n})();`;
     const waiting = new Map();
     let worker, idle, indexing, serial = 0, chats;
     const modules = () => loaded(ctx), toChat = openchat(modules);
@@ -92,7 +94,8 @@ module.exports = definePlugin({
     const { stop: unhook } = windows(ctx, async (wc, signal) => {
       let latest;
       const alive = () => !signal.aborted;
-      if (!await run(wc, `${script}\ntrue`)) return;
+      if (!await run(wc, owned(ctx, `${script}\ntrue`))) return;
+      if (alive()) listen(ctx, code => alive() ? run(wc, code) : undefined);
       while (alive()) {
         const request = await run(wc, 'window.__VenclaveChatSearch?.next()');
         if (!request || !alive()) break;
