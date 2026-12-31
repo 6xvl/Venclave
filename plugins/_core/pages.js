@@ -1,7 +1,7 @@
 // A script in each of Claude's windows, for as long as a plugin runs. In the page it sets `window[name]` with
 //   next()   a promise of the next thing the person asked for      leave()  takes everything away again
 // onPages(ctx, script, name, asked, ready) gives
-//   all(code)  runs in every window     one(code)  in the one in front, else the first; its value, or undefined
+//   all(code)  runs in every window, `code` may be a function of the window     one(code)  in the one in front, else the first; its value, or undefined
 // `asked(command)` may give code that answers in the window that asked. `ready()` gives code for a window that has just loaded.
 function onPages(ctx, script, name, asked, ready = () => '0') {
   const { app, webContents } = ctx.electron, pages = new Map();
@@ -12,7 +12,7 @@ function onPages(ctx, script, name, asked, ready = () => '0') {
     while (!over && pages.get(wc)?.turn === turn) {
       const command = await run(wc, `window.${name}.next()`);
       if (!command || over) return;
-      const answer = await asked(command);
+      const answer = await asked(command, wc);
       if (answer && !over) await run(wc, answer);
     }
   };
@@ -21,7 +21,7 @@ function onPages(ctx, script, name, asked, ready = () => '0') {
     page.ready = () => {
       if (over || !claude(wc)) return;
       const turn = ++page.turn;
-      wc.executeJavaScript(`(function(){${script}\n})();0`, true).then(() => run(wc, ready())).then(() => listen(wc, turn)).catch(e => { if (!over && !/no page|destroyed/i.test(e.message)) ctx.log(`${name}: ${e.message}`); });
+      wc.executeJavaScript(`(function(){${script}\n})();0`, true).then(() => run(wc, ready(wc))).then(() => listen(wc, turn)).catch(e => { if (!over && !/no page|destroyed/i.test(e.message)) ctx.log(`${name}: ${e.message}`); });
     };
     page.gone = () => pages.delete(wc);
     pages.set(wc, page);
@@ -33,7 +33,7 @@ function onPages(ctx, script, name, asked, ready = () => '0') {
   app.on('web-contents-created', made);
   webContents.getAllWebContents().forEach(track);
   return {
-    all: code => { for (const wc of pages.keys()) run(wc, code).catch(() => {}); },
+    all: code => { for (const wc of pages.keys()) run(wc, typeof code === 'function' ? code(wc) : code).catch(() => {}); },
     one: code => { const all = [...pages.keys()].filter(claude), front = all.find(wc => { try { return wc.isFocused(); } catch { return false; } }) || all[0]; return front ? run(front, code).catch(() => undefined) : Promise.resolve(); },
     leave() {
       over = true; app.removeListener('web-contents-created', made);

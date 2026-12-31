@@ -240,5 +240,5 @@ const VenclaveBots = (() => {
       h('div', 'b-feet', '', lookNow(kit, b, 'b-btn b-go'), press('b-btn', status.bots.length > 1 ? 'All bots' : 'Show all', () => kit.send({ do: 'show' }))));
     run(kit); return it;
   }
-  return { CSS, briefed, parts, page, card, mini, first, saying, shown: () => open };
+  return { CSS, coloursOf, briefed, parts, page, card, mini, first, saying, shown: () => open };
 })();

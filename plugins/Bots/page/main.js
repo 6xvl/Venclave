@@ -79,23 +79,31 @@ function draw() {
   if (down) { late = true; return; }
   late = false;
   for (const c of minis) if (c.isConnected) fillMini(c); else minis.delete(c);
-  button.look(); if (card) drawCard(); host()?.page('bots');
+  button.look(); if (card) drawCard(); host()?.page('bots'); if (map) host()?.page('crewmap');
 }
 const away = e => { if (card && !card.contains(e.target) && !e.target.closest?.('[data-ven-bots]')) close(); };
 const key = e => { if (card && e.key === 'Escape') { e.stopPropagation(); close(); } };
 addEventListener('pointerdown', pressed, true); addEventListener('pointerup', released, true); addEventListener('pointercancel', released, true); addEventListener('pointerdown', away, true); addEventListener('keydown', key, true);
 const minute = setInterval(() => { if (!document.hidden && !busy(card) && !busy(document.getElementById('venclave'))) draw(); }, 30000);
 
+let map = null;
 pages.set('bots', { title: 'Bots', draw: () => { const it = VenclaveBots.page(kit, status); look(status.bots.find(b => b.id === VenclaveBots.shown())); return it; }, opened: () => { tell({ do: status.mine.length ? 'chats' : 'mine' }); } });
+// The map is there only while Crews are on: what comes with the bots lists the crews only then.
+function crewMap(now) {
+  if (now.crews && !map) map = VenclaveMap.join(kit, pages, VenclaveBots.coloursOf);
+  else if (now.bots && !now.crews && map) { map.leave(); map = null; } else return;
+  host()?.page('crewmap');
+}
 host()?.page('bots');
 
 window.__VenclaveBots = {
   next: () => asked.length ? Promise.resolve(asked.shift()) : new Promise(r => { waiting = r; }),
   take(now, answer) {
-    status = now;
+    status = { ...status, ...now };   // a crew comes alone: the bots stay as they are
+    crewMap(now); map?.take(now);
     if (answer) { const ok = answers.get(answer.n); answers.delete(answer.n); kit.error = answer.error || ''; if (!answer.error) ok?.(answer.id); }
     draw();
   },
   sound,
-  leave() { waiting?.(null); close(); button.leave(); clearInterval(minute); clearTimeout(seen); removeEventListener('pointerdown', pressed, true); removeEventListener('pointerup', released, true); removeEventListener('pointercancel', released, true); removeEventListener('pointerdown', away, true); removeEventListener('keydown', key, true); pages.delete('bots'); host()?.page('bots'); vars.remove(); audio?.close(); delete window.__VenclaveBots; },
+  leave() { waiting?.(null); close(); button.leave(); clearInterval(minute); clearTimeout(seen); removeEventListener('pointerdown', pressed, true); removeEventListener('pointerup', released, true); removeEventListener('pointercancel', released, true); removeEventListener('pointerdown', away, true); removeEventListener('keydown', key, true); pages.delete('bots'); map?.leave(); host()?.page('bots'); vars.remove(); audio?.close(); delete window.__VenclaveBots; },
 };
