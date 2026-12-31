@@ -9,7 +9,7 @@ const { choose, sizes, jobs, defaults, pressure } = require('./choose');
 const { wallet, reader, claude, further, planReader, codex, codexLimits, loaded, gpu, gpuReady } = require('./limits');
 
 const { kinds, history, record, read: readSettings } = require('./learning');
-const { manager } = require('../_core/chats');
+const { manager } = require('../_core/Claude/App/chats');
 const { inventory, nativeCatalog } = require('./engine');
 
 function walletKey(home, id = 'deepseek') {
@@ -198,7 +198,7 @@ module.exports = Object.assign(definePlugin({
     const preferences = path.join(home, 'SmartRouter.settings.json');
     const providers = connected(ctx.userDir);
     const app = process.mainModule;
-    const modules = ctx.modules || app?.require('module')._cache || {};
+    const modules = require('../_core/Claude/App/modules')(ctx);
     const findPlan = planReader(modules, file => app.require(file));
     const read = reader(() => sources(findPlan, providers, home));
     const gateway = state.gateway = bridge(async (url, res) => {
@@ -218,7 +218,7 @@ module.exports = Object.assign(definePlugin({
       }
       if (url.pathname !== '/route') { res.writeHead(404).end(); return; }
       const kind = url.searchParams.get('kind');
-      const chatModel = currentChatModel(manager(modules), url.searchParams.get('session')), its = forChat(chatModel, read, providers, home);
+      const chatModel = currentChatModel(manager(modules, ctx), url.searchParams.get('session')), its = forChat(chatModel, read, providers, home);
       res.end(await advise(url.searchParams.get('size'), url.searchParams.get('job'), its.read, shares, its.providers, kind, kind && readSettings(preferences), kind && history(feedback), kind ? nativeCatalog(ctx.electron) : null, kind ? chatModel : undefined, tickets.issue));
     });
     try {

@@ -1,7 +1,7 @@
 // Files get to the phone and from it, also in a chat on a further Claude account. See engine/hooks/files.ts.
 const fs = require('node:fs'), path = require('node:path');
 const { definePlugin } = require('../../_api');
-const { manager } = require('../chats');
+const { manager } = require('../Claude/App/chats');
 const { bridge, attach } = require('../bridge');
 const { uploader } = require('./upload');
 const { inbox } = require('./fetch');
@@ -13,12 +13,12 @@ module.exports = definePlugin({
   defaultEnabled: true,
   async start(ctx) {
     leave?.();
-    const main = process.mainModule, modules = ctx.modules || main?.require('module')._cache || {}, folder = path.join(ctx.userDir, 'data', 'PhoneFiles');
+    const main = process.mainModule, modules = require('../Claude/App/modules')(ctx), folder = path.join(ctx.userDir, 'data', 'PhoneFiles');
     const { send, allowed } = uploader(modules, file => main.require(file)), offs = [];
     const box = inbox({ fetch: (url, init) => ctx.electron.net.fetch(url, init), allowed });
     let over = false, app = null;
     leave = () => { over = true; offs.reverse().forEach(f => f()); };
-    const hear = e => box.hear(app, e), look = () => { if (app = manager(modules)) { clearInterval(timer); app.on('event', hear); } };
+    const hear = e => box.hear(app, e), look = () => { if (app = manager(modules, ctx)) { clearInterval(timer); app.on('event', hear); } };
     const timer = setInterval(look, 2000);
     timer.unref();
     offs.push(() => { clearInterval(timer); app?.removeListener('event', hear); });

@@ -7,11 +7,25 @@
 //                          only when its engine starts, and one with work in the background may not start anew for days. An engine
 //                          that can't take it is started anew when that costs nothing. Given again, a changed one is read again.
 //                          `find()` gives the app, or null while it isn't there yet. Gives back how to call it off
-function manager(modules) {
+let since, reported;
+function ready({ app, webContents }) {
+  return app?.isReady?.() && webContents?.getAllWebContents().some(wc => {
+    try { return !wc.isLoadingMainFrame() && /^https:\/\/claude\.ai\/epitaxy\/local_[\w-]+/.test(wc.getURL()); } catch { return false; }
+  });
+}
+
+function manager(modules, ctx) {
   for (const m of Object.values(modules)) {
     let found;
     try { found = m.exports && m.exports.claudeCodeSessionManager; } catch (e) { continue; }
-    if (found) return found;
+    if (found) { since = undefined; return found; }
+  }
+  if (ctx && !reported) {
+    if (!ready(ctx.electron)) since = undefined;
+    else if (Date.now() - (since ??= Date.now()) >= 10000) {
+      reported = true;
+      require('../report').tell(ctx, { page: 'app', point: 'the list of chats', without: 'Reload, Inbox, live chat tools, phone files and per-chat limits and costs' });
+    }
   }
   return null;
 }

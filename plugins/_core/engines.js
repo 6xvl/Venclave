@@ -4,7 +4,7 @@
 //   engines   the engine starts: with another provider it talks to the router instead of Claude
 const fs = require('fs'), path = require('path');
 const { recall } = require('./recall');
-const { manager, give } = require('./chats');
+const { manager, give } = require('./Claude/App/chats');
 
 const HIDDEN = /^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL|ANTHROPIC_CUSTOM_HEADERS)/i;   // model API credentials and address; keep Claude's OAuth login so voice can be offered
 // Claude's app starts engines like this itself when a company uses another provider. As "claude-desktop" the engine prefers

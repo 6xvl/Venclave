@@ -1,7 +1,7 @@
 // The limits of all AIs in one popup. rows.js sorts the numbers, page.js shows them, tree.js draws the branch.
 const fs = require('node:fs'), path = require('node:path');
 const { definePlugin } = require('../_api');
-const { manager } = require('../_core/chats');
+const { manager } = require('../_core/Claude/App/chats');
 const { onPages } = require('../_core/pages');
 const { carried, rowsOf } = require('./rows');
 const logoFor = require('../_core/logos');
@@ -15,7 +15,7 @@ module.exports = definePlugin({
   name: 'Limits',
   start(ctx) {
     leave?.();
-    const main = process.mainModule, modules = ctx.modules || main?.require('module')._cache || {}, file = path.join(ctx.userDir, 'data', 'Limits.json');
+    const main = process.mainModule, modules = require('../_core/Claude/App/modules')(ctx), file = path.join(ctx.userDir, 'data', 'Limits.json');
     let from = null, providers = () => [], read = async () => [{ id: 'claude', name: 'Claude', windows: [], why: 'unknown' }];
     const ready = () => {   // the router's folder may be loaded after this one, or again
       const it = limits.get();
@@ -46,7 +46,7 @@ module.exports = definePlugin({
     };
     const changed = () => pages.all('window.__VenclaveLimits.changed()');
     const look = () => {
-      if (!app && (app = manager(modules))) app.on('event', hear);
+      if (!app && (app = manager(modules, ctx))) app.on('event', hear);
       if (![...shown].some(([chat, model]) => modelOf(chat) !== model)) return;   // a chat was given another one
       shown.clear(); changed();
     };

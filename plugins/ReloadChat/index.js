@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { definePlugin } = require('../_api');
 const { listen: reports } = require('../_core/Claude/report');
-const { manager, reload } = require('../_core/chats');
+const { manager, reload } = require('../_core/Claude/App/chats');
 
 const CHAT = /^local_[\w-]{1,80}$/;
 let active = null;
@@ -24,7 +24,7 @@ module.exports = definePlugin({
 
     const press = id => {
       if (st.waits.has(id)) { if (st.waits.get(id)()) { st.waits.delete(id); show(id, ''); } return; }
-      const chats = manager(ctx.modules || process.mainModule.require('module')._cache);
+      const chats = manager(require('../_core/Claude/App/modules').required(ctx), ctx);
       if (!chats) { ctx.log('Claude keeps its chats in another way now'); return show(id, 'failed'); }
       show(id, 'waits');
       let over = false;

@@ -252,7 +252,7 @@ const pick = (data, size = 'medium', job = 'code', shares) => choose({ limits: d
     return module.exports;
   };
   const baseline = loadOrigin('choose.js', requireRouter);
-  const oldAdvise = loadOrigin('index.js', id => id === './choose' ? baseline : requireRouter(id)).advise;
+  const oldAdvise = loadOrigin('index.js', id => id === './choose' ? baseline : requireRouter(id === '../_core/chats' ? '../_core/Claude/App/chats' : id)).advise;
   for (const size of baseline.sizes) for (const job of baseline.jobs) {
     for (const a of [null, 0, 50, 79, 80, 95, 100]) for (const b of [null, 0, 50, 89, 90, 100]) {
       for (const catalog of [[], [{ id: 'codex', model: models[0], models }, { id: 'local', model: 'Qwen' }], [{ id: 'codex', model: 'unknown', models: ['unknown'] }, { id: 'deepseek', model: 'deepseek-flash' }]]) {

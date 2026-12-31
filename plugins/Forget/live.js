@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { busy } = require('../_core/chats');
+const { busy } = require('../_core/Claude/App/chats');
 const { caller, locate, read, plan, rewrite } = require('./rows');
 
 const readers = ['readTranscriptForRenderer', 'getTranscript', 'getTranscriptTail', 'getTranscriptPage', 'getTranscriptToCopy'];

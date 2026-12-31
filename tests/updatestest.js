@@ -58,7 +58,7 @@ globalThis.ran = [];
 const plugin = (name, v, on = true) => `globalThis.ran.push('${name} ${v} read');\nmodule.exports = { name: '${name}', description: 'It\\'s ${name}, ${v}.', defaultEnabled: ${on}, start() { globalThis.ran.push('${name} ${v} on'); }, stop() { globalThis.ran.push('${name} ${v} off'); } };\n`;
 const real = {};
 for (const [from, to] of [['src/tools', 'src/tools/'], ['plugins/_core/Updates', 'plugins/_core/Updates/'], ['plugins/_core/Notices', 'plugins/_core/Notices/'], ['plugins/PluginsV2', 'plugins/PluginsV2/']]) for (const f of walk(path.join(REPO, from))) real[to + f] = fs.readFileSync(path.join(REPO, from, f));
-for (const p of ['plugins/_api.js', 'plugins/_core/motion.js', 'plugins/_core/titles.js', 'plugins/_core/chats.js', 'plugins/_core/updating.js', 'plugins/_core/stage.js', 'plugins/_core/sprites.js', 'plugins/_core/icons.js', 'plugins/_core/plugin-actions.js']) real[p] = fs.readFileSync(path.join(REPO, p));
+for (const p of ['plugins/_api.js', 'plugins/_core/motion.js', 'plugins/_core/titles.js', 'plugins/_core/Claude/App/chats.js', 'plugins/_core/Claude/App/modules.js', 'plugins/_core/Claude/report.js', 'plugins/_core/updating.js', 'plugins/_core/stage.js', 'plugins/_core/sprites.js', 'plugins/_core/icons.js', 'plugins/_core/plugin-actions.js']) real[p] = fs.readFileSync(path.join(REPO, p));
 const ONE = {
   ...real, 'src/door.js': 'door 1\n', 'src/hook/a.dll': 'dll 1', 'installer/asar_index.js': 'stub 1\n', 'docs/PLUGINS.md': 'guide 1\n', 'plugins/_core/shared.js': 'module.exports = 1;\n',
   'plugins/Alpha/index.js': plugin('Alpha', 1), 'plugins/Alpha/old.js': 'old\n', 'plugins/Alpha/part.js': 'a\nb\n', 'plugins/Beta/index.js': plugin('Beta', 1), 'plugins/Gone/index.js': plugin('Gone', 1), 'plugins/Kept/index.js': plugin('Kept', 1),
@@ -315,7 +315,7 @@ const tests = {
   async '0.2.0 installs the list before the new host runs'() {
     const git = (...args) => require('child_process').execFileSync('git', args, { cwd: REPO });
     const old = without(ONE, 'src/tools/released', 'plugins/_core/Updates/');
-    for (const file of ['src/tools/plugin-host.js', ...git('ls-tree', '-r', '--name-only', 'v0.2.0', 'plugins/_core/Updates').toString().trim().split('\n')]) {
+    for (const file of ['src/tools/plugin-host.js', 'plugins/_core/chats.js', ...git('ls-tree', '-r', '--name-only', 'v0.2.0', 'plugins/_core/Updates').toString().trim().split('\n')]) {
       assert(!/private/i.test(file));
       old[file] = git('show', 'v0.2.0:' + file);
     }

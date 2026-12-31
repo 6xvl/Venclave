@@ -6,7 +6,7 @@ function tell(ctx, { point, without, page }) {
   if (told.has(page + point)) return;   // a plugin that starts again looks again, in the same page
   told.add(page + point);
   const version = 'Claude ' + (ctx.electron.app.getVersion?.() || '(version unknown)');
-  ctx.log(`${version}: "${point}" is missing in the page. Without it: ${without}`);
+  ctx.log(`${version}: "${point}" is missing in the ${page === 'app' ? 'app' : 'page'}. Without it: ${without}`);
   const host = globalThis.__claudePlugins;
   if (resting.has(point) || !host?.entries?.get('Notices')?.started) return;   // the host may have refused its files
   resting.set(point, without);
@@ -21,4 +21,4 @@ async function listen(ctx, run) {
   try { for (let it; (it = await run('window.__VenclaveClaude && window.__VenclaveClaude.next()'));) tell(ctx, it); }
   catch (e) { if (!/no page|destroyed/i.test(e.message)) ctx.log('missing points: ' + e.message); }
 }
-module.exports = { listen };
+module.exports = { listen, tell };

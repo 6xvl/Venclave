@@ -5,7 +5,7 @@ const { Worker } = require('node:worker_threads');
 const { definePlugin } = require('../_api');
 const { open } = require('./recall-tool');
 const { register } = require('../_core/recall');
-const { manager } = require('../_core/chats');
+const { manager } = require('../_core/Claude/App/chats');
 const loaded = require('../_core/Claude/App/modules'), openchat = require('../_core/Claude/App/openchat');
 
 let stop;
@@ -65,7 +65,7 @@ module.exports = definePlugin({
     const search = async (text, chats) => (await request({ text, chats })).hits || [];
     // The files of the app's chats. A chat has a new one after some restarts, and keeps the names of the old.
     function filesOf() {
-      chats ||= manager(modules());
+      chats ||= manager(modules(), ctx);
       const files = new Map();
       for (const [id, chat] of chats?.sessions || []) for (const file of [chat.cliSessionId, ...(chat.priorCliSessionIds || [])]) if (file) files.set(file, { id, title: chat.title, isArchived: !!chat.isArchived });
       return files;
@@ -116,7 +116,7 @@ module.exports = definePlugin({
       wc.once('destroyed', gone);
       ready();
     }
-    const bridge = await open(() => (chats ||= manager(modules()))?.sessions || new Map(), async (chats, toolId) => {
+    const bridge = await open(() => (chats ||= manager(modules(), ctx))?.sessions || new Map(), async (chats, toolId) => {
       refresh();
       const answer = await request({ type: 'recall', chats, toolId, distinguishPending: true });
       return answer.recall;

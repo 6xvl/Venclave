@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
 const { definePlugin } = require('../_api');
-const { manager } = require('../_core/chats');
+const { manager } = require('../_core/Claude/App/chats');
 let leave;
 
 module.exports = definePlugin({
@@ -38,7 +38,7 @@ module.exports = definePlugin({
           while (current()) {
             const request = await run(wc, 'window.__VenclaveTurnCost?.next()');
             if (!Array.isArray(request) || !current()) break;
-            chats ||= manager(ctx.modules || process.mainModule?.require('module')._cache || {});
+            chats ||= manager(require('../_core/Claude/App/modules')(ctx), ctx);
             const rows = [];
             for (const [id, keys] of request) {
               if (!current()) break;

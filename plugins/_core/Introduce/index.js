@@ -120,7 +120,7 @@ module.exports = definePlugin({
       }
       catch (e) { ctx.log(e.message); }
     };
-    const modules = ctx.modules || process.mainModule.require('module')._cache;
+    const modules = require('../Claude/App/modules').required(ctx);
     const detach = engines(starters(ctx.electron, modules), () => null, null, folder);
     active = { file, stateFile, detach, timer: setInterval(check, 250).unref() };
     check();

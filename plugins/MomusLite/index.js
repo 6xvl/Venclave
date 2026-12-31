@@ -7,7 +7,7 @@ module.exports = definePlugin({
   name: 'MomusLite',
   // Claude Code reads the skill from `addon`, so nothing is written to the user's own skills.
   start(ctx) {
-    const modules = ctx.modules || process.mainModule.require('module')._cache;
+    const modules = require('../_core/Claude/App/modules').required(ctx);
     undo = engines(starters(ctx.electron, modules), () => null, null, path.join(ctx.pluginDir, 'addon'));
   },
   stop() { undo?.(); undo = null; },

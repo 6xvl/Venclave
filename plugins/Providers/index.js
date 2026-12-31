@@ -6,7 +6,7 @@ const { definePlugin } = require('../_api');
 const { open } = require('./router');
 const older = require('./claude');
 const { claudeRooms } = require('./rooms');
-const { reload, give } = require('../_core/chats');
+const { reload, give } = require('../_core/Claude/App/chats');
 const { manager, mostUsed, untitled, titleModule, agentEnv } = require('./app');
 const { chats, engines, starters } = require('../_core/engines');
 const { known: knownIn, isClaude, EARLIER } = require('../_core/known');
@@ -181,7 +181,7 @@ const plugin = definePlugin({
     const turn = active = { undo: [] }, over = () => active !== turn;
     const data = path.join(ctx.userDir, 'data'), agents = path.join(data, 'Providers');
     fs.mkdirSync(data, { recursive: true });
-    const modules = ctx.modules || process.mainModule.require('module')._cache;
+    const modules = require('../_core/Claude/App/modules').required(ctx);
     const known = knownIn(path.join(data, 'ProviderModels.json'), told(agents));
     const providerOf = known.of;
     const file = await ctx.venclave.setting('keys');
@@ -189,7 +189,7 @@ const plugin = definePlugin({
     const builtIn = load(path.join(ctx.pluginDir, 'providers')), records = recordsIn(path.join(data, 'ProviderList'), id => Object.hasOwn(builtIn, id)), keys = keysIn(path.join(data, 'ProviderKeys'));
     const logins = require('./handed').handed(keys, records, ctx.electron.safeStorage);
     const accounts = require('./claude-accounts').accounts(ctx.electron.app?.getPath?.('home') || require('os').homedir(), records,
-      file => [file || require('../_core/claude-code').claudeCode(ctx.electron.app.getPath('userData'))], id => !!known.providers()[id], text => ctx.venclave.notice({ type: 'problem', title: 'Claude account', text }), logins.get);
+      file => [file || require('../_core/Claude/Files/claude-code').claudeCode(ctx.electron.app.getPath('userData'))], id => !!known.providers()[id], text => ctx.venclave.notice({ type: 'problem', title: 'Claude account', text }), logins.get);
     turn.voices = voiceServices.create(data);
     turn.voiceLoop = voiceServices.loop;
     const providers = {};   // those that are on, as the router and the menu have them
@@ -330,7 +330,7 @@ const plugin = definePlugin({
     const namer = await titleModule(modules, f => process.mainModule.require(f));
     if (over()) return;
     const hook = left => {
-      const app = manager(modules);
+      const app = manager(modules, ctx);
       if (!app) {
         if (left) turn.timer = setTimeout(() => { try { hook(left - 1); } catch (e) { ctx.log(e.message); } }, AGAIN);
         else ctx.log('Claude keeps its chats in another way now, so nothing is changed');

@@ -26,7 +26,7 @@ module.exports = definePlugin({
       if (active !== state) return;
       fs.cpSync(path.join(ctx.pluginDir, 'engine'), folder, { recursive: true });
       server.publish(folder);
-      state.detach = attach(ctx.electron, ctx.modules || process.mainModule.require('module')._cache, folder);
+      state.detach = attach(ctx.electron, require('../Claude/App/modules').required(ctx), folder);
     } catch (error) {
       if (active === state) this.stop();
       throw error;

@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { Worker } = require('worker_threads');
-const { manager } = require('../_core/chats');
+const { manager } = require('../_core/Claude/App/chats');
 const { currentModel, recent, stack } = require('../_core/chat-models');
 
 async function models(ctx) {
@@ -57,7 +57,7 @@ async function models(ctx) {
   return {
     logos,
     async read(ids) {
-      app ||= manager(ctx.modules || process.mainModule?.require('module')._cache || {});
+      app ||= manager(require('../_core/Claude/App/modules')(ctx), ctx);
       const out = Object.create(null);
       for (const id of ids) {
         if (typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id)) continue;

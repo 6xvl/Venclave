@@ -1,6 +1,6 @@
 // The reload of one chat on stand-ins shaped like Claude's manager: node tests/reloadtest.js
 const assert = require('assert');
-const { manager, reload } = require('../plugins/_core/chats');
+const { manager, reload } = require('../plugins/_core/Claude/App/chats');
 const nap = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
@@ -12,6 +12,26 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
   };
   assert.equal(manager({ a: { get exports() { throw new Error('x'); } }, b: { exports: { claudeCodeSessionManager: app } } }), app);
   assert.equal(manager({ a: { exports: {} } }), null);
+  const logs = [], queue = require('../plugins/_core/Notices/queue'), now = Date.now;
+  const open = 'https://claude.ai/epitaxy/local_abc';
+  let started = false, loading = false, url = open, time = 0;
+  const wc = { getURL: () => url, isLoadingMainFrame: () => loading };
+  const ctx = { log: line => logs.push(line), electron: { app: { isReady: () => started, getVersion: () => '42' }, webContents: { getAllWebContents: () => [wc] } } };
+  globalThis.__claudePlugins = { dir: require('path').join(__dirname, '../plugins'), entries: new Map([['Notices', { started: true }]]) };
+  Date.now = () => time;
+  const cache = {}, check = () => { time += 30000; manager(cache, ctx); };
+  check(); check();
+  started = true; url = 'https://claude.ai/login'; check(); check();
+  url = open; loading = true; check(); check();
+  loading = false; check();
+  cache.bad = { get exports() { throw Error(); } };
+  cache.last = { exports: { claudeCodeSessionManager: app } }; check();
+  delete cache.last; check();
+  assert.deepEqual(logs, []);
+  check(); check();
+  Date.now = now; delete globalThis.__claudePlugins;
+  assert.equal(logs.length, 1); assert.match(logs[0], /Claude 42.*list of chats.*Reload/);
+  assert.equal(queue.visible().filter(n => n.slot === 'claude' && /Inbox/.test(n.text)).length, 1);
   const said = {}, whys = {}, go = id => reload(app, id, (e, how) => { assert(!(id in said), 'told once'); said[id] = e ? e.message : how; }, why => (whys[id] = (whys[id] || []).concat(why)), 5);
 
   // A free one at once, on the model it has.
@@ -51,7 +71,7 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
   assert.deepEqual(calls.map(c => c[0]), ['old']); assert.equal(log.length, 1); stopAll(); sessions.get('busy').isRunning = false; await nap(1200); assert.equal(calls.length, 1);
 
   // What a plugin has for chats comes to those that are open, while they run. Nothing is started anew that can take it.
-  const { give } = require('../plugins/_core/chats');
+  const { give } = require('../plugins/_core/Claude/App/chats');
   sessions.clear(); calls.length = 0; const got = [], busyTimes = { back: 2 };
   const engine = (id, within = 0) => ({ async reloadPlugins(how) {
     assert.equal(within++, 0, 'one at a time'); await nap(3); within--;

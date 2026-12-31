@@ -42,7 +42,7 @@ module.exports = definePlugin({
     if (active !== turn) return;
     if (!(limit > 0)) throw new Error('the minutes could not be read');
     // Claude loads this part when it needs it, which can be after the plugins.
-    const modules = ctx.modules || process.mainModule.require('module')._cache;
+    const modules = require('../_core/Claude/App/modules').required(ctx);
     let left = TRIES;
     const look = () => {
       const timer = find(modules, TIMER), cards = timer && find(modules, CARDS);

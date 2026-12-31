@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { bridge, attach } = require('../_core/bridge');
 const { onPages } = require('../_core/pages');
-const { manager } = require('../_core/chats');
+const { manager } = require('../_core/Claude/App/chats');
 const { bots } = require('./core/bots');
 const { crews } = require('./core/crews');
 const modules = require('../_core/Claude/App/modules'), openchat = require('../_core/Claude/App/openchat');
@@ -81,7 +81,7 @@ function plugin(exec = execFile, timers = globalThis) {
         } else if (!problem && !errors.length) warned.delete(id);
       };
       // Claude asks before it works in a new folder. The bots' own one is asked about once, for all of them.
-      const api = bots({ dir, notice: (title, text) => ctx.venclave.notice({ type: 'note', title, text: redact(text) }).catch(() => {}), get, refresh, modules: ctx.modules || require('module')._cache, tell, timers, soon: SOON, app: () => manager(ctx.modules || require('module')._cache) });
+      const api = bots({ dir, notice: (title, text) => ctx.venclave.notice({ type: 'note', title, text: redact(text) }).catch(() => {}), get, refresh, modules: modules.local(ctx), tell, timers, soon: SOON, app: () => manager(modules.local(ctx), ctx) });
       const open = url => { const it = githubUrl(url); if (it && api.list().some(b => b.found.some(f => f.url === url))) ctx.electron.shell.openExternal(it); };
       const onShow = async () => !!await state.pages?.one("(__ClaudePluginsV2.open('bots'), true)");
       const gateway = bridge(async (url, res, body) => {
@@ -127,14 +127,14 @@ function plugin(exec = execFile, timers = globalThis) {
           const guide = path.join(ctx.userDir, 'data', 'BotsCrew');
           fs.cpSync(path.join(ctx.pluginDir || __dirname, 'crew'), guide, { recursive: true });
           gateway.publish(guide);
-          if (ctx.electron.MessageChannelMain) state.uncrew = engines(starters(ctx.electron, ctx.modules || require('module')._cache), () => null, null,
+          if (ctx.electron.MessageChannelMain) state.uncrew = engines(starters(ctx.electron, modules.local(ctx)), () => null, null,
             guide, { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' });
         }
         if (!ctx.electron.app) return;   // a test without windows
         const loaded = () => modules(ctx), toChat = openchat(loaded);
         state.detach = attach(ctx.electron, loaded(), dir);
         let app;
-        const found = () => app ||= manager(loaded());
+        const found = () => app ||= manager(loaded(), ctx);
         const seen = () => state.crews?.list(found());
         const watching = new WeakMap();   // window > the chat whose crew it shows
         const take = (...args) => `__VenclaveBots.take(${args.map(a => JSON.stringify(a)).join(', ')})`;

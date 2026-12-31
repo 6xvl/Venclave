@@ -16,7 +16,7 @@ async function errorReportsOff(ctx, st) {
   if (st.finding || !st.tries) return;
   st.finding = true;
   try {
-    st.settings = st.settings || await find(process.mainModule.require('module')._cache);
+    st.settings = st.settings || await find(require('../Claude/App/modules').required());
     if (active !== st) return;
     // Claude builds its settings anew at times, so the timer runs this again.
     const { telemetry } = st.settings();

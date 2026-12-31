@@ -1,7 +1,7 @@
 // What Providers needs from Claude's app besides `chats` and `engines`, which are in _core/engines.js.
-const { manager } = require('../_core/chats');
+const { manager } = require('../_core/Claude/App/chats');
 const { OTHERS, wrap } = require('../_core/engines');
-const { loadedModule, unloadedModule } = require('../_core/app-modules');
+const { loadedModule, unloadedModule } = require('../_core/Claude/App/app-modules');
 
 // The models of the chats from the last 30 days, the one with the most turns first.
 function mostUsed(app) {

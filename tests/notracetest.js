@@ -7,6 +7,7 @@ const P = path.join(base, 'Venclave/plugins'), NT = path.join(P, '_core/NoTrace'
 fs.mkdirSync(NT, { recursive: true }); fs.mkdirSync(path.join(base, 'root/loader'), { recursive: true });
 fs.cpSync(path.join(REPO, 'src/tools'), path.join(base, 'root/tools'), { recursive: true });
 fs.copyFileSync(path.join(REPO, 'plugins/_api.js'), path.join(P, '_api.js'));
+fs.cpSync(path.join(REPO, 'plugins/_core/Claude/App/modules.js'), path.join(P, '_core/Claude/App/modules.js'));
 fs.cpSync(process.argv[2] || path.join(REPO, 'plugins/_core/NoTrace'), NT, { recursive: true });
 fs.writeFileSync(path.join(base, 'Venclave', 'developer.json'), JSON.stringify({ source: path.join(base, 'Venclave') }));
 process.env.APPDATA = base;

@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { definePlugin } = require('../_api');
 
-const { manager } = require('../_core/chats');
+const { manager } = require('../_core/Claude/App/chats');
 const { models } = require('./models');
 
 const KEEP = 90 * 24 * 60 * 60 * 1000;   // a chat that is gone this long is forgotten; page.js marks the others every day
@@ -79,7 +79,7 @@ module.exports = definePlugin({
           const turn = page.turn;
           const ids = await run(wc, 'window.__VenclaveInbox?.modelIds()');
           if (!Array.isArray(ids) || page.turn !== turn || active !== st) continue;
-          if (ids.length) sessions ||= manager(ctx.modules || process.mainModule?.require('module')._cache || {});
+          if (ids.length) sessions ||= manager(require('../_core/Claude/App/modules')(ctx), ctx);
           const rows = JSON.stringify([ids.length && model ? await model.read(ids) : {}, activity(sessions, ids, Date.now())]);
           if (rows === page.rows || page.turn !== turn || active !== st) continue;
           await run(wc, `window.__VenclaveInbox?.update(...${rows});0`);
