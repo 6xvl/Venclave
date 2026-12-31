@@ -162,8 +162,8 @@ const HTML = `<!doctype html><style>
 
 async function menu() {
   const index = fs.readFileSync(path.join(plugin, 'index.js'), 'utf8'), start = index.indexOf('function pages(');
-  const { windows, run } = require('../plugins/_core/Claude/App/pages');
-  const pages = new Function('fs', 'path', 'windows', 'run', index.slice(start, index.indexOf('\nmodule.exports', start)) + '; return pages;')(fs, path, windows, run);
+  const { windows, run, install } = require('../plugins/_core/Claude/App/pages');
+  const pages = new Function('fs', 'path', 'windows', 'run', 'install', index.slice(start, index.indexOf('\nmodule.exports', start)) + '; return pages;')(fs, path, windows, run, install);
   const browser = await edge(HTML, { width: 1000, height: 560, shots: process.env.SHOTS }), { ev, over } = browser;
   const wc = Object.assign(new EventEmitter(), { isDestroyed: () => false, getURL: () => 'https://claude.ai/', executeJavaScript: code => ev(code) });
   const ago = Date.now() - MIN, asked = [], chats = { local_a: { size: 427000, shown: null, answered: { 'claude-wide': ago } }, local_b: { size: 90000, shown: null, answered: {} } };

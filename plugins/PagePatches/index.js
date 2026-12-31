@@ -25,6 +25,7 @@ if (!wc) return 'ERR no claude.ai page';
 // --- video: Media Chrome player (Plyr-skinned) swapped in for any data:video <img>. MEDIA_CHROME (the iife, which
 // defines the <media-*> elements) is prepended to this script at inject time, so the elements exist before swap runs. ---
 const VIDEO_OBSERVER = `(function(){
+${['messagebox', 'sidebar'].map(f => fs.readFileSync(ctx.pluginDir + '/../_core/Claude/Page/' + f + '.js', 'utf8')).join('\n')}
   var MEDIA_URL="http://127.0.0.1:8113/media/";          // media.js gives the real bytes; the chat only carries this URL
   function human(bytes){ var k=1024,u=["B","KB","MB","GB"],i=bytes?Math.floor(Math.log(bytes)/Math.log(k)):0; return (bytes/Math.pow(k,i)).toFixed(i?1:0)+" "+u[i]; }
   var SKIN="media-controller.plyr-skin{display:block;width:100%;background:#000;border-radius:10px;overflow:hidden;--media-primary-color:#fff;--media-icon-color:#fff;--media-control-background:transparent;--media-control-hover-background:transparent;--media-range-track-height:5px;--media-range-track-border-radius:3px;--media-range-track-background:rgba(255,255,255,.25);--media-range-bar-color:#00b2ff;--media-time-range-buffered-color:rgba(255,255,255,.4);--media-range-thumb-background:#fff;--media-range-thumb-width:13px;--media-range-thumb-height:13px;--media-font-size:13px;--media-button-icon-width:18px}"
@@ -130,7 +131,7 @@ const VIDEO_OBSERVER = `(function(){
       cont.appendChild(dl);
       var edit=document.createElement("button"); edit.textContent="Edit"; edit.title="Describe a change in the chat";
       edit.style.cssText="position:absolute;left:10px;bottom:10px;padding:6px 14px;border:none;border-radius:999px;background:rgba(18,18,20,.72);color:#fff;font:600 13px ui-sans-serif,system-ui,sans-serif;opacity:0;transition:opacity .25s;cursor:pointer";
-      edit.onclick=function(e){ e.preventDefault(); var pm=document.querySelector('[contenteditable=true]'); if(pm){ pm.focus(); try{ document.execCommand("insertText",false,"Edit this image: "); }catch(_){} } };
+      edit.onclick=function(e){ e.preventDefault(); var pm=editableField(); if(pm){ pm.focus(); try{ document.execCommand("insertText",false,"Edit this image: "); }catch(_){} } };
       cont.appendChild(edit);
       cont.addEventListener("mouseenter",function(){dl.style.opacity="1";edit.style.opacity="1"});
       cont.addEventListener("mouseleave",function(){dl.style.opacity="0";edit.style.opacity="0"});
@@ -171,7 +172,7 @@ const VIDEO_OBSERVER = `(function(){
   function ensureGalleryNav(){
     try{
       if(document.querySelector('[data-gallery-btn]')) return;
-      var art=[].slice.call(document.querySelectorAll('button[data-row-main-button]')).find(function(b){ return /Artifacts/.test(b.textContent||""); });
+      var art=artifactsButton();
       if(!art) return;
       var row=art.parentElement, clone=row.cloneNode(true);
       clone.setAttribute("data-gallery-btn","1");

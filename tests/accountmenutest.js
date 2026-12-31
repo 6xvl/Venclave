@@ -11,7 +11,7 @@ button{color:inherit;font:inherit;left:54px;top:330px;padding:8px 16px}#main{lef
   const page = await require('./edge')(html,{width:640,height:510,offline:true,shots});
   const {ev,nap,shot} = page;
   try {
-    const button = await ev(`(()=>{${read('_core/icons')}\n${read('_core/motion')}\n${read('Providers/menu')}\n${read('Providers/page').split('if (window.__VenclaveProviders)')[0]}
+    const button = await ev(`(()=>{${read('_core/icons')}\n${read('_core/motion')}\n${read('_core/Claude/Page/messagebox')}\n${read('_core/Claude/Page/modelmenu')}\n${read('Providers/menu')}\n${read('Providers/page').split('if (window.__VenclaveProviders)')[0]}
       window.TOP=[]; window.native=['opus-5-6','fable-5-2','opus-4-6','haiku-4-5-20251001','old'].map((v,i)=>({id:'claude-'+v,name:['Opus 5.6','Fable 5.2','Opus 4.6',null,'Old'][i]||'claude-'+v,section:i===4?'deprecated':i<2?'main':'overflow'}));
       window.MODELS=native.map(m=>({id:'claude-2:'+m.id,native:m.id,name:m.id,provider:'Claude 2',own:true})).reverse();
       window.arranged=arranged; list=arranged(native); var b=document.querySelector('button'); b.textContent=list.find(m=>m.id===MODELS.at(-1).id).short_name;

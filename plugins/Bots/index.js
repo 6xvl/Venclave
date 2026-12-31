@@ -14,7 +14,7 @@ const { crews } = require('./core/crews');
 const modules = require('../_core/Claude/App/modules'), openchat = require('../_core/Claude/App/openchat');
 const { tool, off } = require('./core/tool');
 
-const PAGE = ['../_core/Claude/find.js', '../_core/Claude/Page/chatof.js', '../_core/icons.js', '../_core/Claude/Page/titlebar.js', 'page/flat.js', 'page/spirits.js', 'page/sounds.js', 'page/view.js', 'page/map.js', 'page/main.js'];
+const PAGE = ['../_core/Claude/find.js', '../_core/Claude/Page/chatof.js', '../_core/Claude/Page/messagebox.js', '../_core/icons.js', '../_core/Claude/Page/titlebar.js', 'page/flat.js', 'page/spirits.js', 'page/sounds.js', 'page/view.js', 'page/map.js', 'page/main.js'];
 const SOON = 2000;
 
 function failure(code, message) { return Object.assign(new Error(message), { code }); }

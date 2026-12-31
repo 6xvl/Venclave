@@ -16,7 +16,7 @@ const html = `<!doctype html><style>body{background:#232321;color:#faf9f5;font:1
   const {ev,nap,shot,over} = page, picture = name=>shots && shot(name,{x:0,y:0,width:720,height:540,scale:2});
   try {
     await page.send("Emulation.setDeviceMetricsOverride",{width:720,height:540,deviceScaleFactor:1,mobile:false});
-    await ev(`(()=>{${['_core/icons','_core/motion','Providers/switchline','Providers/menu'].map(read).join('\n')}
+    await ev(`(()=>{${['_core/icons','_core/motion','Providers/switchline','_core/Claude/Page/messagebox','_core/Claude/Page/modelmenu','Providers/menu'].map(read).join('\n')}
       window.__VenclaveIcons={'claude logo':Promise.resolve(Array.from({length:12},(_,i)=>{const p=(a,r)=>[50+r*Math.cos(a),50+r*Math.sin(a)];return 'M50 50L'+p(i*.524,48)+'L'+p(i*.524+.17,47)+'L'+p(i*.524+.33,17)+'Z'}).join(''))};
       window.times=[];window.picked=[];window.brought=[];new PerformanceObserver(l=>times.push(...l.getEntries().map(e=>e.duration))).observe({type:'longtask'});
       main.onpointerover=e=>main.querySelectorAll('[data-model-id]').forEach(r=>r.toggleAttribute('data-highlighted',r.contains(e.target)));

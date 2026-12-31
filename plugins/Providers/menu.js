@@ -2,7 +2,7 @@
 // A provider's row opens Claude's one submenu, "More models", with a panel in it: a line for each family, a chip for each
 // version. A chip presses Claude's own row for that model, which is there but not seen, so picking stays Claude's.
 function modelMenu(providers) {
-  var MENU = '[role="menu"][data-cds="ModelSelector"]', open = [];
+  var open = [];
   var sheet = document.createElement('style');
   sheet.textContent = [
     '.ven-models .cds-menu-scroller{display:flex;flex-direction:column;position:relative}',
@@ -40,7 +40,6 @@ function modelMenu(providers) {
 
   var el = function (name, text) { var e = document.createElement('div'); e.className = name; if (text) e.textContent = text; return e; };
   var providerOf = function (m) { return m.venProvider || 'Anthropic'; };
-  function popupOf(trigger) { var id = trigger.getAttribute('aria-expanded') === 'true' && trigger.getAttribute('aria-controls'); return id ? document.getElementById(id) : null; }
 
   // "GPT-6.2 Sol" is Sol 6.2, "Opus 4.5" is Opus 4.5, "DeepSeek V4.1 Flash" is Flash V4.1. Newest first.
   function families(models) {
@@ -57,21 +56,21 @@ function modelMenu(providers) {
   }
 
   function dress(menu, api, button) {
-    var config = api.models(), scroller = menu.querySelector('.cds-menu-scroller');
-    var subs = scroller && scroller.querySelectorAll(':scope>[role="menuitem"][aria-haspopup="menu"]');
+    var config = api.models(), scroller = modelScroller(menu);
+    var subs = scroller && modelSubmenus(scroller);
     if (!subs || !subs.length || menu.classList.contains('ven-models')) return;
     // Laid out in another way than the one this knows: then it stays Claude's.
     if (!config.some(function (m) { return m.section === 'overflow'; })) return;
-    if (config.some(function (m) { return m.section === 'overflow' && menu.querySelector('[data-model-id="' + CSS.escape(m.id) + '"]'); })) return;
-    var more = subs[subs.length - 1], line = scroller.querySelector(':scope>[role="separator"]'), rows = [], at = -1, glides = [], panel = null, inPanel = false;
+    if (config.some(function (m) { return m.section === 'overflow' && modelRow(menu, m.id); })) return;
+    var more = subs[subs.length - 1], line = modelLine(scroller), rows = [], at = -1, glides = [], panel = null, inPanel = false;
     var using = function () { return config.filter(function (m) { return button.textContent.indexOf(m.name) === 0; }).sort(function (a, b) { return b.name.length - a.name.length; })[0]; };
     var picked = using();
     var of = function (p) { return config.filter(function (m) { return providerOf(m) === p && !(m.section === 'deprecated' && !m.venWaits); }); };
 
     // What a switch to the marked model reads. The pane of the menu's button says which chat it is, and can
     // get another one while the menu is open. A new chat has nothing to read, and no line.
-    var pane = button.closest('[data-session-id]'), chat = null, asked = null, marked = null;
-    var here = function () { var id = button.isConnected && pane && pane.getAttribute('data-session-id'); return id && id !== 'new' ? id : null; };
+    var pane = messagePane(button), chat = null, asked = null, marked = null;
+    var here = function () { var id = button.isConnected && pane && pane.getAttribute(SESSION); return id && id !== 'new' ? id : null; };
     var reads = el('ven-reads'), restore = function () {};
     reads.setAttribute('aria-hidden', 'true');
     function describe(target, line, chip) {
@@ -104,13 +103,13 @@ function modelMenu(providers) {
       if (claude && !inUse && !api.rooms[m.venNative || m.id]) api.want([m.venNative || m.id]);
       var line = m && switchLine(chat, { id: m.id, room: claude ? api.rooms[m.venNative || m.id] : m.venRoom, claude: claude, inUse: inUse }, Date.now());
       if (line) {
-        var chip = chipOn(), target = chip && chip.venModel === m ? chip : scroller.querySelector('[data-model-id][data-highlighted]');
+        var chip = chipOn(), target = chip && chip.venModel === m ? chip : markedModel(scroller);
         if (target) describe(target, line, target === chip);
       }
       if (other) api.want(of('Anthropic').map(function (m) { return m.id; }));   // after the marked one, which goes first
     };
     var mark = function () {
-      var row = scroller.querySelector('[data-model-id][data-highlighted]'), chip = chipOn();
+      var row = markedModel(scroller), chip = chipOn();
       say(row ? config.find(function (m) { return m.id === row.getAttribute('data-model-id'); }) : chip && chip.venModel);
     };
     var marks = new MutationObserver(mark);
@@ -125,7 +124,7 @@ function modelMenu(providers) {
         if (m.id !== (using() || {}).id) api.pick(id, m.id);
         return;
       }
-      var press = function () { var r = document.querySelector('[role^="menuitem"][data-model-id="' + CSS.escape(m.id) + '"]'); if (r) r.click(); return !!r; };
+      var press = function () { var r = modelRow(document, m.id); if (r) r.click(); return !!r; };
       if (press() || !api.bring(m.id)) return;
       var end = Date.now() + 2000, wait = function () { if (menu.isConnected && !press() && Date.now() < end) requestAnimationFrame(wait); };
       requestAnimationFrame(wait);
@@ -182,14 +181,14 @@ function modelMenu(providers) {
       rows.forEach(function (r, i) { r.toggleAttribute('data-highlighted', i === n); });
       if (n < 0 || n === at) { at = n; return; }
       at = n;
-      var popup = popupOf(more);
+      var popup = modelPopup(more);
       if (popup && panel) Motion.change(popup, function () { fill(rows[n].dataset.provider); anchor(popup); });
     };
     var enter = function (n) { show(n); if (more.getAttribute('aria-expanded') !== 'true') more.click(); };
 
     // Both of Claude's submenus, also Effort, open beside their row.
     var opened = function (trigger, tries) {
-      var popup = popupOf(trigger), inside = popup && popup.querySelector('.cds-menu-scroller');
+      var popup = modelPopup(trigger), inside = popup && modelScroller(popup);
       if (!inside) { if (tries && trigger.getAttribute('aria-expanded') === 'true') requestAnimationFrame(function () { opened(trigger, tries - 1); }); return; }
       if (trigger === more) {
         if (at < 0) show(0);
@@ -252,11 +251,11 @@ function modelMenu(providers) {
     more.classList.add('ven-more');
     scroller.appendChild(list);
     subs.forEach(function (s) { state.observe(s, { attributes: true, attributeFilter: ['aria-expanded'] }); });
-    var unaim = Motion.aim(rows, function () { return popupOf(more); }, function (row) { enter(rows.indexOf(row)); });
+    var unaim = Motion.aim(rows, function () { return modelPopup(more); }, function (row) { enter(rows.indexOf(row)); });
     glides.push(Motion.glide(scroller, '[role^="menuitem"]:not(.ven-more)'));
 
     var chipOn = function () { return panel && panel.querySelector('.ven-chip[data-highlighted]:not(.ven-glide)'); };
-    if (pane) marks.observe(pane, { attributes: true, attributeFilter: ['data-session-id'] });
+    if (pane) marks.observe(pane, { attributes: true, attributeFilter: [SESSION] });
     marks.observe(button, { attributes: true, attributeFilter: ['aria-expanded'] });
     marks.observe(scroller, { subtree: true, attributes: true, attributeFilter: ['data-highlighted'] });
     mark();
@@ -309,17 +308,18 @@ function modelMenu(providers) {
     // The button says when the menu opens. The menu itself follows within a few frames.
     watch: function (api) {
       var find = function (button, tries) {
+        if (tries === 30 && api.check) api.check();
         if (!button.isConnected || button.getAttribute('aria-expanded') !== 'true') return;   // the menu that is open now is another button's
-        var menu = document.querySelector(MENU + '[data-open]');   // only one can be open
+        var menu = openModels();   // only one can be open
         if (menu) dress(menu, api, button);
         else if (tries) requestAnimationFrame(function () { find(button, tries - 1); });
       };
       var seen = new MutationObserver(function (changes) {
-        changes.forEach(function (c) { if (c.target.matches('button[data-cds="ModelSelector"]')) { tidy(); if (c.target.getAttribute('aria-expanded') === 'true') find(c.target, 30); } });
+        changes.forEach(function (c) { if (c.target.matches(MODEL_BUTTON)) { tidy(); if (c.target.getAttribute('aria-expanded') === 'true') find(c.target, 30); } });
       });
       seen.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['aria-expanded'] });
       // One that is open already, when this starts in the middle of it.
-      var now = document.querySelector('button[data-cds="ModelSelector"][aria-expanded="true"]');
+      var now = modelButton();
       if (now) find(now, 30);
       return function () { seen.disconnect(); };
     },

@@ -13,7 +13,7 @@ document.head.append(vars);
 const still = () => { try { return localStorage.getItem('venclave-still') === '1'; } catch { return false; } };
 const kit = {
   error: '',
-  moving: () => !still() && !matchMedia('(prefers-reduced-motion: reduce)').matches && !document.querySelector('[data-reduce-motion="true"]'),
+  moving: () => !still() && !matchMedia('(prefers-reduced-motion: reduce)').matches && !reducedMotion(),
   accent: () => getComputedStyle(document.documentElement).getPropertyValue('--cds-clay').trim() || '#d97757',
   redraw: draw,
   send(command, ok) {
@@ -34,7 +34,7 @@ function askClaude({ id, url, brief }) {
   const body = brief && VenclaveBots.briefed(bot?.result) ? bot.result : f ? `${f.kind} in ${f.repo}: "${f.title}" ${f.url} ` : '';
   if (!body) return;
   close(); host()?.close();
-  const box = document.querySelector('.ProseMirror[contenteditable=true]'); if (!box) { kit.error = 'Open a chat first.'; draw(); return; }
+  const box = messageBox(); if (!box) { kit.error = 'Open a chat first.'; draw(); return; }
   box.focus(); document.execCommand('insertText', false, body);
 }
 

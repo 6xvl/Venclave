@@ -61,3 +61,7 @@ var SIDEBAR_CHATS = {
   right: function () { return true; },
   without: 'the inbox',
 };
+
+function artifactsButton() {
+  return Array.from(document.querySelectorAll('button[data-row-main-button]')).find(function (b) { return /Artifacts/.test(b.textContent || ''); });
+}

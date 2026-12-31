@@ -1,35 +1,33 @@
 // The menu for / in the message box. It has submenus and switches, so it stays Claude's own, and only moves and lights up
 // like the model menu. Its settings for the chat stand two on a line, and what they show isn't shown under the message box again.
 function slashMenu() {
-  var MENU = '[role="menu"][data-positioning="floating"]', ROW = '[role^="menuitem"]', FROM = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
+  var ROW = MENU_ROW, FROM = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
   var open = new Map(), holders = new Map(), heirs = new WeakSet();
 
   var sheet = document.createElement('style');
-  var CHATS = ':is([data-session-id^="local_"],[data-session-id^="session_"],[data-session-id^="cse_"]) ';   // a new chat still needs them
+  var CHATS = CHAT_CHIPS;
   sheet.textContent = [
     '.ven-slash .ven-glide{background:color-mix(in srgb,currentColor 10%,transparent)!important}',
-    CHATS + ':is([data-testid="composer-row-environment"],[data-testid="composer-mode-chip"]:not(:has(.text-warning))){display:none!important}',
+    CHATS + ':is(' + ENV_CHIP + ',' + MODE_CHIP + ':not(:has(.text-warning))){display:none!important}',
     // A mode that Claude warns about stays in sight, as a dot in the colour of the warning. Its tooltip says which.
-    CHATS + '[data-testid="composer-mode-chip"]:has(.text-warning){background:none!important}',
-    CHATS + '[data-testid="composer-mode-chip"]:has(.text-warning) button{display:none!important}',
-    CHATS + '[data-testid="composer-mode-chip"] .text-warning{font-size:0!important;padding:0 6px!important;display:flex;align-items:center;height:100%}',
-    CHATS + '[data-testid="composer-mode-chip"] .text-warning::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}',
+    CHATS + MODE_CHIP + ':has(.text-warning){background:none!important}',
+    CHATS + MODE_CHIP + ':has(.text-warning) button{display:none!important}',
+    CHATS + MODE_CHIP + ' .text-warning{font-size:0!important;padding:0 6px!important;display:flex;align-items:center;height:100%}',
+    CHATS + MODE_CHIP + ' .text-warning::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}',
     '.ven-slash:has([data-ven-short]){width:324px!important}',
     '[data-ven-pairs]{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}[data-ven-pairs]>*{grid-column:1/-1}',
     '[data-ven-pairs]>[data-ven-short]{grid-column:auto;min-width:0;min-height:0!important;height:28px;padding-block:0!important;font-size:12.5px}',
     // The value says enough. What it is of is in the tooltip, and still there for a screen reader.
     '[data-ven-short="value"]>:first-child{position:absolute!important;opacity:0;pointer-events:none}',
     '[data-ven-short="value"]>:nth-child(2){flex:1 1 auto!important;min-width:0;overflow:hidden;font-size:inherit!important;color:var(--cds-text-primary)!important}',
-    '[data-ven-short] [data-cds="Switch"]{zoom:.8}',
+    '[data-ven-short] ' + MENU_SWITCH + '{zoom:.8}',
   ].join('\n');
   document.head.appendChild(sheet);
-
-  function isInner(menu) { return menu.hasAttribute('data-slash-menu-nested'); }
 
   function size(menu) { return { width: menu.offsetWidth, height: menu.offsetHeight }; }
 
   // The side it comes from.
-  function sideOf(menu) { return FROM[(menu.getAttribute('data-placement') || 'top').split('-')[0]] || 'bottom'; }
+  function sideOf(menu) { return FROM[slashPlacement(menu)] || 'bottom'; }
 
   function long(menu) {
     menu.querySelectorAll('[data-ven-short],[data-ven-pairs]').forEach(function (e) {
@@ -42,21 +40,17 @@ function slashMenu() {
   // The settings stand between two lines, with more commands after them. What is found while someone types has no such place.
   function shorten(menu) {
     long(menu);
-    var lines = menu.querySelectorAll('[role="separator"]'), list = lines.length === 2 && lines[0].parentElement;
-    if (!list || lines[1].parentElement !== list || !lines[1].nextElementSibling) return;
-    list.setAttribute('data-ven-pairs', '');
-    for (var e = lines[0].nextElementSibling; e && e !== lines[1]; e = e.nextElementSibling) {
-      if (!e.matches(ROW)) continue;
-      var value = e.children[1], says = value && value.matches('.text-caption') && value.textContent.trim();
+    var list = slashSettings(menu, function (e, says) {
       e.setAttribute('data-ven-short', says ? 'value' : 'name');
       if (says && !e.title) { e.title = e.children[0].textContent + ': ' + says; e.venTitle = true; }
-    }
+    });
+    if (list) list.setAttribute('data-ven-pairs', '');
   }
 
   function begin(menu) {
-    if (!isInner(menu)) shorten(menu);
-    var side = sideOf(menu), scroller = menu.querySelector('.cds-menu-scroller') || menu;
-    var now = { menu: menu, root: menu.closest('.cds-root') || menu.parentElement, side: side, size: size(menu), scroller: scroller, top: 0, glide: Motion.glide(scroller, ROW, true) };
+    if (!slashInner(menu)) shorten(menu);
+    var side = sideOf(menu), scroller = slashScroller(menu) || menu;
+    var now = { menu: menu, root: slashRoot(menu), side: side, size: size(menu), scroller: scroller, top: 0, glide: Motion.glide(scroller, ROW, true) };
     now.scrolled = function () { now.top = scroller.scrollTop; };
     scroller.addEventListener('scroll', now.scrolled, { passive: true });
     menu.classList.add('ven-slash');
@@ -67,7 +61,7 @@ function slashMenu() {
   // Other rows, so another size. Claude puts it back at the message box with every step of that.
   function changed(now) {
     var menu = now.menu, was = menu.classList.contains('ven-moving') ? size(menu) : now.size;
-    if (!isInner(menu)) shorten(menu);
+    if (!slashInner(menu)) shorten(menu);
     if (now.side === 'bottom' || now.side === 'top') Motion.change(menu, function () { now.size = size(menu); }, was);
     now.glide.follow();
   }
@@ -91,7 +85,7 @@ function slashMenu() {
     menu.removeAttribute('data-positioning');
     root.appendChild(menu);
     document.body.appendChild(root);
-    var scroller = menu.querySelector('.cds-menu-scroller');
+    var scroller = slashScroller(menu);
     if (scroller) scroller.scrollTop = now.top;
     Motion.leave(menu, now.side);
     setTimeout(function () { root.remove(); }, Motion.TIME.quick);
@@ -99,7 +93,7 @@ function slashMenu() {
 
   function look() {
     var there = [], gone = [];
-    holders.forEach(function (_, holder) { if (holder.isConnected) there.push.apply(there, holder.querySelectorAll(MENU)); });
+    holders.forEach(function (_, holder) { if (holder.isConnected) there.push.apply(there, holder.querySelectorAll(SLASH_MENU)); });
     open.forEach(function (now) { if (there.indexOf(now.menu) < 0) gone.push(now); });
     var next = there.filter(function (m) { return !open.has(m); });
     // One in place of another, as when typing starts to filter, is the same menu to the person.

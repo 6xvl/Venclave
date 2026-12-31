@@ -3,8 +3,8 @@
 const fs = require('fs'), path = require('path'), assert = require('assert/strict');
 const edge = require('./edge'), settings = require('./settingspage');
 const CORE = path.join(__dirname, '../plugins/_core/Claude');
-const script = ['find.js', 'Page/settings.js', 'Page/search.js', 'Page/answers.js'].map(f => fs.readFileSync(path.join(CORE, f), 'utf8')).join('\n').replace('SURE = 5000', 'SURE = 700');
-const POINTS = '[...SETTINGS_POINTS,SEARCH_WINDOW,SEARCH_FIELD,SEARCH_MODE,SEARCH_RESULTS,SEARCH_NATIVE,ANSWER_ROWS,ANSWER_AGES,ANSWER_STARTS]';
+const script = ['find.js', 'Page/settings.js', 'Page/search.js', 'Page/answers.js', 'Page/messagebox.js', 'Page/sources.js', 'Page/modelmenu.js', 'Page/slashmenu.js'].map(f => fs.readFileSync(path.join(CORE, f), 'utf8')).join('\n').replace('SURE = 5000', 'SURE = 700');
+const POINTS = '[...SETTINGS_POINTS,SEARCH_WINDOW,SEARCH_FIELD,SEARCH_MODE,SEARCH_RESULTS,SEARCH_NATIVE,ANSWER_ROWS,ANSWER_AGES,ANSWER_STARTS,MESSAGE_BOX,SOURCES,MENTIONS,SLASH,MODEL_MENU,MODEL_DATA]';
 const dialog = JSON.parse(fs.readFileSync(path.join(__dirname, 'searchdialog.json'), 'utf8'));
 
 (async () => {
@@ -68,6 +68,17 @@ const dialog = JSON.parse(fs.readFileSync(path.join(__dirname, 'searchdialog.jso
       [all('time', 'e.remove()'), ['the time of an answer']],
       [all('[data-row-gap]', `e.removeAttribute('data-row-gap')`), ['the start of an answer']],
     ]);
+
+    await room('<div contenteditable=true></div><button data-cds=ModelSelector aria-expanded=false></button><div id=portal-root></div>');
+    await is([], 'another editor, menus closed and no account yet');
+    for (const [html, name] of [
+      ['<div data-cds=ChatComposer><div contenteditable=true></div></div>', 'the message box'],
+      ['<div data-session-id=x><div class=ProseMirror></div></div>', 'the sources for @'],
+      ['<div data-testid=mention-dropdown><div role=option></div></div>', 'the @ popup'],
+      ['<div data-positioning=floating data-placement=top></div>', 'the / menu'],
+      ['<button data-cds=ModelSelector aria-expanded=true></button>', 'the model menu'],
+      ['<button data-testid=epitaxy-cds-model-selector></button>', 'the list of models'],
+    ]) { await room(html); await is([name], name); }
 
     // What each plugin has is its own. `from` is a plugin's script: it has its own finder, and says whose it is.
     await room('');

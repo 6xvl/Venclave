@@ -5,7 +5,7 @@ const heard = {}, box = { closest: s => s === '.ProseMirror' ? box : { getAttrib
 global.document = { addEventListener: (n, f) => (heard[n] = f), removeEventListener: n => delete heard[n], querySelectorAll: () => boxes,
   createRange: () => ({ selectNodeContents() {}, setEnd() {}, toString: () => typed }) };
 global.getSelection = () => ({ rangeCount: 1, anchorNode: {}, anchorOffset: 0 });
-const pings = new Function(fs.readFileSync(file, 'utf8') + '\nreturn pings;')();
+const pings = new Function(['messagebox', 'sources'].map(f => fs.readFileSync(path.join(__dirname, '../plugins/_core/Claude/Page', f + '.js'), 'utf8')).join('\n') + fs.readFileSync(file, 'utf8') + '\nreturn pings;')();
 const chats = { id: 'epitaxy-sessions', fetchOptions: () => ['a chat'], vouch: () => true }, files = { id: 'ccd-files' }, windows = { id: 'desktop', fetchOptions: () => ['Spotify'], onDelete() {} }, claudes = () => [chats, files, windows];
 const put = list => { box.__reactFiber$x = { memoizedProps: null, return: { memoizedProps: { mentionProviders: list }, return: null } }; return list; };
 const ids = l => l.map(s => s.id + (s.trigger || ''));
