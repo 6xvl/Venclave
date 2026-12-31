@@ -183,7 +183,7 @@ const VenclaveMap = (() => {
 
     // ---- the camera
     function apply() {
-      const k = view.k, level = k >= .72 ? '' : k >= .42 ? ' mid' : ' far';
+      const k = view.k, level = k >= .7 ? '' : k >= .42 ? ' mid' : ' far';
       world.style.transform = `translate(${view.x}px,${view.y}px) scale(${k})`; world.style.setProperty('--vm-k', 1 / k);
       if (world.className !== 'vm-world' + level) world.className = 'vm-world' + level;
       set(zoomText, Math.round(k * 100) + '%');
@@ -194,10 +194,10 @@ const VenclaveMap = (() => {
       const k = Math.max(.12, fitted());
       Object.assign(view, { k, x: (stage.clientWidth - size.w * k) / 2, y: Math.max(10, (stage.clientHeight - 56 - size.h * k) / 2) }); apply();
     }
-    // Everything, unless that would be too small to read: then the top, at reading size.
+    // Everything, as long as the names can be read: else the top, at reading size.
     function home() {
       if (!stage.clientWidth) return;
-      if (fitted() >= .72) return fit();
+      if (fitted() >= .42) return fit();
       const k = Math.max(.8, Math.min(1, (stage.clientWidth - 16) / size.w)), lead = nodes.get('');
       Object.assign(view, { k, x: size.w * k > stage.clientWidth ? stage.clientWidth / 2 - (lead.x + W / 2) * k : (stage.clientWidth - size.w * k) / 2, y: 12 });
       if (size.w * k > stage.clientWidth && lead.x * k < stage.clientWidth / 2) view.x = 8 - lead.x * k + Math.max(0, (stage.clientWidth - W * k) / 2 - 8);
