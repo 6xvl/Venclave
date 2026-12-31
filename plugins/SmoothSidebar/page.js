@@ -9,7 +9,8 @@ var root = null, moving = [], open = null, look = null, peek = false;
 var HID = '.dframe-root[data-collapsed]:not([data-phone-sheet])', BODY = ' .dframe-sidebar .dframe-sidebar-body';
 var BAND = ' .dframe-chrome-bar .dframe-chrome-peek-band';   // the part of the floating one that is in the title bar
 var SWITCH = ' .dframe-chrome-bar [data-chrome-switcher]';   // the icons at the far end of that part; the ones before it stay on the screen
-function rule(before, end, css) { return [BODY, BAND, SWITCH + '>*'].map(function (e) { return before + HID + end + e; }).join() + '{' + css + '}'; }
+var ICONS = SWITCH + ' .df-app-switch';   // what is around it has no box (display:contents), so it can't be moved
+function rule(before, end, css) { return [BODY, BAND, ICONS].map(function (e) { return before + HID + end + e; }).join() + '{' + css + '}'; }
 var LIVELY = ':root:not([data-reduce-motion=true]) ', SLIDE = 'transition:transform ' + MS + 'ms ' + EASE + ',opacity 0s ';
 // The list is shown on its way out by a rule and not by an animation: Chromium 156 ends the page when the clip and the colour
 // of the list are animated together.
@@ -26,7 +27,7 @@ sheet.textContent = HID + BODY + ',' + HID + BODY + ' .dframe-nav-scroll{backgro
   // They have all the room after the icons that stay, and are not seen before it.
   + '.dframe-root[data-wco]' + SWITCH + '{flex:1;justify-content:flex-end;app-region:initial;clip-path:inset(-8px -8px -8px 0)}'
   + ':root:is([dir=rtl],[data-sidebar-at-end]) .dframe-root[data-wco]' + SWITCH + '{clip-path:inset(-8px 0 -8px -8px)}'
-  + '.dframe-root[data-wco]:not([data-collapsed])' + SWITCH + '>*{app-region:no-drag}'
+  + '.dframe-root[data-wco]:not([data-collapsed])' + ICONS + '{app-region:no-drag}'
   + LIVELY + HID + '[data-peeked]' + SWITCH + '{transition:opacity 0s ' + MS + 'ms,visibility 0s ' + MS + 'ms!important}'
   + LIVELY + HID + '[data-peeked][data-hovering]' + SWITCH + '{transition:none!important}'
   + LIVELY + HID + '[data-ven-closing]' + SWITCH + '{opacity:1!important;visibility:visible!important;transition:none!important}'
@@ -52,7 +53,7 @@ function remember() {
 }
 // The icons at the far end of the title bar are a part of the sidebar, so they move with it.
 function icons(from, to) {
-  document.querySelectorAll('.dframe-chrome-bar [data-chrome-switcher]>*').forEach(function (e) { move(e, [{ transform: 'translateX(' + from + 'px)' }, { transform: 'translateX(' + to + 'px)' }]); });
+  document.querySelectorAll(ICONS).forEach(function (e) { move(e, [{ transform: 'translateX(' + from + 'px)' }, { transform: 'translateX(' + to + 'px)' }]); });
 }
 function change() {
   var now = !root.hasAttribute('data-collapsed');

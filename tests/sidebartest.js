@@ -18,11 +18,11 @@ const html = `<!doctype html><meta charset=utf8><style>
   .dframe-chrome-peek-band{display:none}[data-collapsed] .dframe-chrome-peek-band{display:block;position:absolute;left:0;top:0;width:300px;height:44px;background:rgb(35,31,47);opacity:0}
   [data-collapsed][data-hovering] .dframe-chrome-peek-band{opacity:1}
   .dframe-chrome-bar{position:absolute;left:0;top:0;right:0;height:44px;z-index:3}.lead{position:relative;display:flex;width:300px;height:44px}[data-collapsed] .lead{width:max-content}
-  [data-chrome-history]{width:100px}[data-chrome-switcher]{margin-left:auto;display:flex}[data-chrome-switcher]>*{width:80px}
+  [data-chrome-history]{width:100px}[data-chrome-switcher]{margin-left:auto;display:flex}.df-app-switch{width:80px}
   [data-collapsed] [data-chrome-switcher]{position:absolute;top:0;bottom:0;left:100%;width:200px;justify-content:flex-end}
   [data-collapsed]:not([data-hovering]) [data-chrome-switcher]{opacity:0;visibility:hidden}
 </style><div class=dframe-root data-wco><div class=dframe-content><div class=dframe-content-inner><div class=text>The chat stays readable while it moves.</div></div></div>
-<aside class=dframe-sidebar><div class=dframe-sidebar-body><div class=df-nav-scroll-box><div class=dframe-nav-scroll>New<br>Inbox<br>Settled</div></div></div></aside><div class=dframe-chrome-bar><div class=lead><div data-chrome-history></div><div data-chrome-switcher><i>icons</i></div></div><div class=dframe-chrome-peek-band></div></div></div>`;
+<aside class=dframe-sidebar><div class=dframe-sidebar-body><div class=df-nav-scroll-box><div class=dframe-nav-scroll>New<br>Inbox<br>Settled</div></div></div></aside><div class=dframe-chrome-bar><div class=lead><div data-chrome-history></div><div data-chrome-switcher><div style=display:contents><div class=df-app-switch>icons</div></div></div></div><div class=dframe-chrome-peek-band></div></div></div>`;
 
 (async () => {
   const page = await edge(html, { width: 1000, height: 600, shots }), { ev, nap } = page, made = [];
@@ -34,7 +34,7 @@ const html = `<!doctype html><meta charset=utf8><style>
     return {edge:Math.round(b.getBoundingClientRect().right),top:Math.round(b.getBoundingClientRect().top),room:Math.round(parseFloat(getComputedStyle(document.querySelector('.dframe-content-inner')).paddingLeft)),seen:s.opacity,color:s.backgroundColor+' '+getComputedStyle(document.querySelector('.dframe-nav-scroll')).backgroundColor,list:getComputedStyle(document.querySelector('.df-nav-scroll-box')).clipPath,n:document.getAnimations().length}})()`);
   // The far end of the icons, where they begin to be seen, and whether they are.
   const icons = part => ev(`(()=>{document.getAnimations().forEach(a=>{a.pause();a.currentTime=240*${part}});const b=document.querySelector('[data-chrome-switcher]'),s=getComputedStyle(b),c=/inset\\(([^)]*)\\)/.exec(s.clipPath);
-    return [Math.round(b.firstElementChild.getBoundingClientRect().right),c?Math.round(b.getBoundingClientRect().left+parseFloat(c[1].split(' ')[3]??c[1].split(' ')[1])):null,s.visibility+s.opacity]})()`);
+    return [Math.round(b.querySelector('.df-app-switch').getBoundingClientRect().right),c?Math.round(b.getBoundingClientRect().left+parseFloat(c[1].split(' ')[3]??c[1].split(' ')[1])):null,s.visibility+s.opacity]})()`);
   const hide = on => ev(`(async()=>{document.querySelector('.dframe-root').toggleAttribute('data-collapsed',${on});await 0})()`);
   const end = () => ev(`(async()=>{document.getAnimations().forEach(a=>a.finish());await new Promise(r=>setTimeout(r,50))})()`);
   try {
