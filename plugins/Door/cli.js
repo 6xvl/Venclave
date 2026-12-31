@@ -41,6 +41,12 @@ const line = r => `${String(r.at).padStart(6)} ms  ` + (r.cut ? `${r.cut} more o
 
 async function main(command, ...more) {
   if (command === 'watch') return (await ask('watch', undefined, { seconds: Number(more[0]) || 0, where: more[1] })).map(line).join('\n');
+  if (command === 'tree') {
+    const result = { components: [], elements: [] }, token = require('crypto').randomUUID();
+    let from = 0;
+    do { const p = await ask('tree', undefined, { from, token }); result.components.push(...p.components); result.elements.push(...p.elements); from = p.next; } while (from !== null);
+    return JSON.stringify(result);
+  }
   if (command === 'code') {
     if (!more[0]) throw new Error('code needs a folder to save in');
     fs.mkdirSync(more[0], { recursive: true });

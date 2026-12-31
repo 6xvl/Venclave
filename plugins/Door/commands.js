@@ -1,4 +1,5 @@
 // What the door can be asked. Every command returns plain numbers and names of kinds or elements, never what a chat says.
+const { tree } = require('./tree');
 const { watch } = require('./watch'), { code } = require('./code');
 const MB = n => Math.round(n / 1048576 * 10) / 10;
 
@@ -94,6 +95,7 @@ module.exports = {
   // The same after a cleanup: what is still there is really in use.
   cleaned: pages(true),
   watch: watched,
+  tree: ({ webContents }, asked, signal) => main(webContents, (send, hear) => tree(send, hear, Math.max(0, Math.floor(Number(asked?.from)) || 0), asked?.token, signal), PATIENCE, signal),
   // A piece of the code the page is running, from the given place in the list on.
   code: ({ webContents }, asked, signal) => main(webContents, (send, hear) => code(send, hear, Math.max(0, Math.floor(Number(asked && asked.from)) || 0)), PATIENCE, signal),
 };

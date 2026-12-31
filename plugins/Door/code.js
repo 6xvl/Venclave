@@ -24,4 +24,4 @@ async function code(send, hear, from) {
   return { files, of: names.length, next: at < names.length ? at : null };
 }
 
-module.exports = { code };
+module.exports = { code, OURS };
