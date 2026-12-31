@@ -3,6 +3,7 @@
 // onPages(ctx, script, name, asked, ready) gives
 //   all(code)  runs in every window, `code` may be a function of the window     one(code)  in the one in front, else the first; its value, or undefined
 // `asked(command)` may give code that answers in the window that asked. `ready()` gives code for a window that has just loaded.
+const { listen: reports } = require('./Claude/report');
 function onPages(ctx, script, name, asked, ready = () => '0') {
   const { app, webContents } = ctx.electron, pages = new Map();
   const claude = wc => { try { return !wc.isDestroyed() && new URL(wc.getURL()).origin === 'https://claude.ai'; } catch { return false; } };
@@ -21,7 +22,7 @@ function onPages(ctx, script, name, asked, ready = () => '0') {
     page.ready = () => {
       if (over || !claude(wc)) return;
       const turn = ++page.turn;
-      wc.executeJavaScript(`(function(){${script}\n})();0`, true).then(() => run(wc, ready(wc))).then(() => listen(wc, turn)).catch(e => { if (!over && !/no page|destroyed/i.test(e.message)) ctx.log(`${name}: ${e.message}`); });
+      wc.executeJavaScript(`(function(){${script}\n})();0`, true).then(() => { reports(ctx, code => run(wc, code)); return run(wc, ready(wc)); }).then(() => listen(wc, turn)).catch(e => { if (!over && !/no page|destroyed/i.test(e.message)) ctx.log(`${name}: ${e.message}`); });
     };
     page.gone = () => pages.delete(wc);
     pages.set(wc, page);

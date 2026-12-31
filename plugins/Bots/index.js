@@ -11,9 +11,10 @@ const { onPages } = require('../_core/pages');
 const { manager } = require('../_core/chats');
 const { bots } = require('./core/bots');
 const { crews } = require('./core/crews');
+const modules = require('../_core/Claude/App/modules'), openchat = require('../_core/Claude/App/openchat');
 const { tool, off } = require('./core/tool');
 
-const PAGE = ['../_core/chatof.js', '../_core/icons.js', '../_core/titlebar.js', 'page/flat.js', 'page/spirits.js', 'page/sounds.js', 'page/view.js', 'page/map.js', 'page/main.js'];
+const PAGE = ['../_core/Claude/find.js', '../_core/Claude/Page/chatof.js', '../_core/icons.js', '../_core/Claude/Page/titlebar.js', 'page/flat.js', 'page/spirits.js', 'page/sounds.js', 'page/view.js', 'page/map.js', 'page/main.js'];
 const SOON = 2000;
 
 function failure(code, message) { return Object.assign(new Error(message), { code }); }
@@ -130,21 +131,14 @@ function plugin(exec = execFile, timers = globalThis) {
             guide, { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' });
         }
         if (!ctx.electron.app) return;   // a test without windows
-        state.detach = attach(ctx.electron, ctx.modules || process.mainModule.require('module')._cache, dir);
+        const loaded = () => modules(ctx), toChat = openchat(loaded);
+        state.detach = attach(ctx.electron, loaded(), dir);
         let app;
-        const loaded = () => ctx.modules || process.mainModule.require('module')._cache;
         const found = () => app ||= manager(loaded());
         const seen = () => state.crews?.list(found());
         const watching = new WeakMap();   // window > the chat whose crew it shows
         const take = (...args) => `__VenclaveBots.take(${args.map(a => JSON.stringify(a)).join(', ')})`;
-        // Claude's own way to go to a chat, as ChatSearch does it.
-        const go = (wc, chat) => {
-          const id = state.crews.local(found(), chat);
-          if (!id) return;
-          for (const m of Object.values(loaded())) {
-            try { if (typeof m.exports?.Navigation?.getDispatcher === 'function') return void m.exports.Navigation.getDispatcher(wc).dispatchNavigate('/epitaxy/' + id); } catch {}
-          }
-        };
+        const go = (wc, chat) => { const id = state.crews.local(found(), chat); if (id) toChat(wc, id); };
         const sounds = await ctx.venclave.setting('sounds'), now = () => JSON.stringify({ bots: api.list(), mine: state.mine, chats: api.chats(), places: api.places(), sounds: sounds !== false, crews: seen() });
         if (active !== state) return;
         state.pages = onPages(ctx, PAGE.map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n'), '__VenclaveBots', async (command, wc) => {

@@ -7,13 +7,15 @@ const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: t
 const put = (name, text) => write(path.join(dir, name), text);
 const good = 'module.exports = { name: "Good" };\n';
 const bad = 'globalThis.unknownRan = true;';
-const list = { 'Good/index.js': hash(Buffer.from(good)), '_core/common.js': hash(Buffer.from('1')), '_core/Updates/index.js': hash(Buffer.from(good)) };
+const list = { 'Good/index.js': hash(Buffer.from(good)), '_core/common.js': hash(Buffer.from('1')), '_core/Updates/index.js': hash(Buffer.from(good)),
+  '_core/_voices/v.js': hash(Buffer.from('1')), '_core/Claude/Page/bar.js': hash(Buffer.from('1')), '_core/Themes/index.js': hash(Buffer.from(good)), '_core/Themes/themes/a.json': hash(Buffer.from('1')) };
 (async () => {
   process.env.APPDATA = home;
   global.fetch = async () => { throw Error('offline'); };
   put('Good/index.js', good.replace('\n', '\r\n'));
   put('_core/common.js', '1');
-  put('_core/Updates/index.js', good);
+  put('_core/Updates/index.js', good); put('_core/Themes/index.js', good);
+  for (const f of ['_core/_voices/v.js', '_core/Claude/Page/bar.js', '_core/Themes/themes/a.json']) put(f, '1');
   put('Other/index.js', bad);
   put('CustomPrompt/custom_system_prompt.txt', 'mine');
   write(path.join(root, 'config.json'), '{"version":"0.2.0"}');
@@ -45,6 +47,18 @@ const list = { 'Good/index.js': hash(Buffer.from(good)), '_core/common.js': hash
   put('_core/common.js', '2'); assert.equal(r.scan(), false);
   global.fetch = async () => new Response('1');
   await r.restore('_core/common.js'); assert(r.scan());
+  // A folder in _core without an index is shared too: changed, with a file more, or gone, nothing that could load it runs.
+  for (const [key, file] of [['_core/_voices', 'v.js'], ['_core/Claude', 'Page/bar.js']]) {
+    put(`${key}/${file}`, '2'); assert.equal(r.scan(), false, key + ' changed'); assert(r.blocked.has(key));
+    put(`${key}/${file}`, '1'); assert(r.scan());
+    put(`${key}/more.js`, '1'); assert.equal(r.scan(), false, key + ' has a file more'); fs.unlinkSync(path.join(dir, key, 'more.js'));
+    fs.renameSync(path.join(dir, key), path.join(home, 'away')); assert.equal(r.scan(), false, key + ' gone'); fs.renameSync(path.join(home, 'away'), path.join(dir, key));
+    assert(r.scan() && !r.blocked.has(key));
+  }
+  // Plugins, a theme and what the user added stop only themselves, as ever.
+  assert(r.blocked.has('Other'));
+  put('_core/Themes/themes/a.json', '2'); assert(r.scan()); assert(r.blocked.has('_core/Themes'));
+  put('_core/Themes/themes/a.json', '1'); assert(r.scan()); assert(!r.blocked.has('_core/Themes'));
   for (const code of ['EBUSY', 'EPERM', 'ENOSPC']) {
     put('CustomPrompt/custom_system_prompt.txt', code);
     const rename = fs.renameSync;

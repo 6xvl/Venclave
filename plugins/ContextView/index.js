@@ -10,7 +10,7 @@ module.exports = definePlugin({
   description: 'What fills a chat, in a few plain rows and counted fresh, in place of the long Context list.',
   defaultEnabled: true,
   start(ctx) {
-    const script = '(function(){' + ['../_core/chatof.js', 'count.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();0';
+    const script = '(function(){' + ['../_core/Claude/Page/chatof.js', 'count.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n') + '\n})();0';
     const { app, webContents } = ctx.electron, pages = new Map();
     const run = (wc, code) => {
       let claude = false;

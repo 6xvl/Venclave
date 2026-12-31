@@ -1,7 +1,7 @@
 // Plugins that say `publish: false` stay on this PC: they are in no commit, no push and no installer.
 //   node scripts/local.js          sets up this clone: git leaves them alone, and looks before each commit and push
 //   node scripts/local.js list     their paths, one on a line
-//   node scripts/local.js commit   for git: stops a commit that has one of them. `push` does so for what is pushed
+//   node scripts/local.js commit   for git: stops a commit that has one of them, or that fails tests/claudelayertest.js. `push` does so for what is pushed
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..'), MARK = '# Plugins with publish: false (scripts/local.js)';
 const git = (...args) => execFileSync('git', ['-C', ROOT, '-c', 'core.quotePath=false', ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
@@ -50,7 +50,11 @@ function stop(files, how) {
 const lines = text => text.split('\n').filter(Boolean);
 const what = process.argv[2];
 if (what === 'list') console.log(paths().join('\n'));
-else if (what === 'commit') stop(inside(lines(git('ls-files'))), 'Take them out with: git rm -r --cached <path>');
+else if (what === 'commit') {
+  stop(inside(lines(git('ls-files'))), 'Take them out with: git rm -r --cached <path>');
+  const guard = path.join(ROOT, 'tests/claudelayertest.js');
+  if (fs.existsSync(guard)) require(guard);   // no new place that touches Claude's app outside plugins/_core/Claude
+}
 else if (what === 'push') {
   // Git tells what is pushed: <name> <commit> <name there> <commit there>. Every commit counts that isn't there yet.
   const files = lines(fs.readFileSync(0, 'utf8')).map(l => l.split(' ')[1]).filter(c => !/^0+$/.test(c))

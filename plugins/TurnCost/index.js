@@ -11,7 +11,7 @@ module.exports = definePlugin({
   name: 'TurnCost',
   async start(ctx) {
     const doneOnly = await ctx.venclave.setting('when') === 'Only when done';
-    const scripts = await Promise.all(['../_core/chatof.js', 'page.js'].map(file => fs.readFile(path.join(ctx.pluginDir, file), 'utf8')));
+    const scripts = await Promise.all(['../_core/Claude/Page/chatof.js', 'page.js'].map(file => fs.readFile(path.join(ctx.pluginDir, file), 'utf8')));
     const boot = `(()=>{const doneOnly=${doneOnly};\n${scripts.join('\n')}\n})();0`;
     const { app, webContents } = ctx.electron;
     const pages = new Map(), waits = new Map();

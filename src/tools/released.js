@@ -85,7 +85,8 @@ function open(root, list) {
       return true;
     } catch { return false; }
   }
-  const shared = key => key === '_api.js' || /^_core\/[^/]+\.js$/.test(key);
+  // What plugins load from _core: every file there, and every folder without an index, which the host starts as no plugin.
+  const shared = key => key === '_api.js' || key.startsWith('_core/') && groups.has(key) && ![...groups.get(key).keys()].some(f => /^_core\/[^/]+\/index\.[^/]+$/.test(f));
   function scan() {
     blocked.clear();
     for (const base of ['', '_core']) {

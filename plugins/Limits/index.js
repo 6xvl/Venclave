@@ -60,7 +60,7 @@ module.exports = definePlugin({
       shown.set(chat, modelOf(chat));
       return `window.__VenclaveLimits.load(${JSON.stringify({ ticket, here, rows: rowsOf({ accounts: further(), seen, read: last ?? [{ id: 'claude', name: 'Claude', windows: [], reading: true }, ...waiting()], readAt: lastAt, here, model, logo }) })})`;
     };
-    const script = ['../_core/chatof.js', '../_core/icons.js', '../_core/motion.js', '../_core/sprites.js', 'tree.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
+    const script = ['../_core/Claude/Page/chatof.js', '../_core/icons.js', '../_core/motion.js', '../_core/sprites.js', 'tree.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
     // { chat, ticket, read }: what is known comes at once, and what has to be asked for when it is there.
     pages = onPages(ctx, script, '__VenclaveLimits', ({ chat, ticket, read: ask }) => {
       ready();

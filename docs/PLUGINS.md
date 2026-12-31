@@ -308,7 +308,7 @@ for about 0.15 s. Every cleanup is in the log with the size before and after. `n
 
 A button in the title bar of every chat on this PC. It starts the engine of that one chat anew with the same conversation, so new
 plugins, agents and settings work without restarting the app. While the chat answers or runs something in the background it waits, and says so beside it;
-a second press calls it off. The restart is Claude's own (`_core/chats.js`). `_core/titlebar.js` puts any other button there.
+a second press calls it off. The restart is Claude's own (`_core/chats.js`). `_core/Claude/Page/titlebar.js` puts any other button there.
 `node tests/reloadtest.js` checks the waiting.
 
 ## Motion

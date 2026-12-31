@@ -17,3 +17,13 @@ function chatOf(element) {
   }
   return id;
 }
+
+// The message box of an open chat shows that there is one, whatever became of the rest. A chat not begun yet is 'new'.
+var OPEN_CHAT = '.dframe-pane .epitaxy-prompt[data-session-id]:not([data-session-id=""],[data-session-id="new"])';
+var CHAT_OF = {
+  name: 'the chat of an element', many: true,
+  when: OPEN_CHAT,
+  ways: [function () { return Array.from(document.querySelectorAll(OPEN_CHAT), chatOf); }],
+  right: function (id) { return !!id; },
+  without: 'what Venclave shows for each chat',
+};

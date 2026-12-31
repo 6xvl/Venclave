@@ -14,14 +14,14 @@ function place(from) {
   return from.startsWith('plugins/') ? from : null;
 }
 
-// What is updated, or left alone, as one: a plugin's folder, or one of these three.
+// What is updated, or left alone, as one: a plugin's folder, or one of these three. _core/Claude is no plugin: many share it.
 function unit(to) {
   if (/^((tools|hook)\/|door\.js$)/i.test(to)) return 'runtime';
   if (/^plugins\/(readme\.md$|_examples\/)/i.test(to)) return 'guide';
-  return key((/^plugins\/(_core\/)?[^/_][^/]*(?=\/)/i.exec(to) || ['shared'])[0]);
+  return key((/^plugins\/(_core\/(?!claude\/))?[^/_][^/]*(?=\/)/i.exec(to) || ['shared'])[0]);
 }
 const isPlugin = u => /^plugins\/[^/_]/.test(u);
-const pluginName = to => (/^plugins\/(?:_core\/)?([^/_][^/]*)\//i.exec(to) || [])[1];   // as the host calls it
+const pluginName = to => (/^plugins\/(?:_core\/(?!claude\/))?([^/_][^/]*)\//i.exec(to) || [])[1];   // as the host calls it
 
 function units(files) {
   const out = new Map();

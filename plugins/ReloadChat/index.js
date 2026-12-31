@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { definePlugin } = require('../_api');
+const { listen: reports } = require('../_core/Claude/report');
 const { manager, reload } = require('../_core/chats');
 
 const CHAT = /^local_[\w-]{1,80}$/;
@@ -15,7 +16,7 @@ module.exports = definePlugin({
   start(ctx) {
     const st = active = { pages: new Map(), waits: new Map(), whys: new Map() };
     const text = f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8');
-    const script = '(function(){' + ['../_core/chatof.js', '../_core/icons.js', '../_core/titlebar.js', 'page.js'].map(text).join('\n') + '\n})();0';
+    const script = '(function(){' + ['../_core/Claude/find.js', '../_core/Claude/Page/chatof.js', '../_core/icons.js', '../_core/Claude/Page/titlebar.js', 'page.js'].map(text).join('\n') + '\n})();0';
     const { app, webContents } = ctx.electron;
     const claude = wc => { try { return !wc.isDestroyed() && new URL(wc.getURL()).origin === 'https://claude.ai'; } catch (e) { return false; } };
     const run = (wc, code) => claude(wc) ? Promise.resolve(wc.executeJavaScript(code, true)) : Promise.reject(new Error('no page'));
@@ -49,7 +50,7 @@ module.exports = definePlugin({
       page.ready = () => {
         if (active !== st || !claude(wc)) return;
         const turn = ++page.turn;
-        run(wc, script).then(() => { for (const id of st.waits.keys()) show(id, 'waits', st.whys.get(id)); return listen(wc, turn); }).catch(() => {});
+        run(wc, script).then(() => { reports(ctx, code => run(wc, code)); for (const id of st.waits.keys()) show(id, 'waits', st.whys.get(id)); return listen(wc, turn); }).catch(() => {});
       };
       page.gone = () => st.pages.delete(wc);
       st.pages.set(wc, page);

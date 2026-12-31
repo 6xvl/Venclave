@@ -6,6 +6,7 @@ const { definePlugin } = require('../_api');
 const { open } = require('./recall-tool');
 const { register } = require('../_core/recall');
 const { manager } = require('../_core/chats');
+const loaded = require('../_core/Claude/App/modules'), openchat = require('../_core/Claude/App/openchat');
 
 let stop;
 module.exports = definePlugin({
@@ -16,8 +17,8 @@ module.exports = definePlugin({
     const script = await fs.readFile(path.join(ctx.pluginDir, 'page.js'), 'utf8');
     const { app, webContents } = ctx.electron;
     const pages = new Map(), waiting = new Map();
-    let worker, idle, indexing, serial = 0, closed = false, chats, navigation;
-    const modules = () => ctx.modules || process.mainModule?.require('module')._cache || {};
+    let worker, idle, indexing, serial = 0, closed = false, chats;
+    const modules = () => loaded(ctx), toChat = openchat(modules);
     function end() {
       clearTimeout(idle);
       clearTimeout(indexing);
@@ -93,10 +94,7 @@ module.exports = definePlugin({
             if (!request || !alive()) break;
             if (typeof request.openChat === 'string') {
               if (/^[\w-]{1,128}$/.test(request.openChat) && chats?.sessions?.has(request.openChat)) {
-                if (!navigation) for (const m of Object.values(modules())) {
-                  try { if (typeof m.exports?.Navigation?.getDispatcher === 'function') { navigation = m.exports.Navigation; break; } } catch {}
-                }
-                try { navigation?.getDispatcher(wc)?.dispatchNavigate('/epitaxy/' + request.openChat); } catch {}
+                toChat(wc, request.openChat);
               }
               continue;
             }

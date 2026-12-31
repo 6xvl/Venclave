@@ -10,29 +10,9 @@ style.textContent = '@keyframes venclave-pc{50%{opacity:.35}}[data-venclave-pc][
   + '@media (prefers-reduced-motion:reduce){[data-venclave-pc][aria-busy=true]{animation:none;opacity:.5}}';
 document.head.append(style);
 
-// The chat a title bar belongs to. React keeps an old and a new copy of everything, and only the way down from the top is
-// sure to be the new one: the old one can still name the chat that was there before.
-function chatOf(bar) {
-  var key = Object.keys(bar).find(function (k) { return k.indexOf('__reactFiber$') === 0; });
-  if (!key) return null;
-  var way = [], id = null;
-  for (var f = bar[key]; f; f = f.return) way.push(f);
-  var at = way.pop();
-  at = at && at.stateNode && at.stateNode.current;
-  while (at && way.length) {
-    var want = way.pop(), next = at.child;
-    while (next && next !== want && next !== want.alternate) next = next.sibling;
-    if (!next) return null;
-    at = next;
-    var ref = at.memoizedProps && at.memoizedProps.sessionRef;
-    if (ref && typeof ref.id === 'string') id = ref.id;
-  }
-  return id;
-}
-
 // Made like the button next to it, so it follows Claude's look and themes.
 function make(bar) {
-  var like = bar.querySelector('button[data-cds-icon-only]');
+  var like = bar.querySelector(ICON_BUTTON);
   if (!like) return null;
   var b = document.createElement('button');
   b.type = 'button';
@@ -53,7 +33,7 @@ function make(bar) {
 
 function look() {
   if (document.hidden) return;
-  var bars = Array.from(document.getElementsByClassName('epitaxy-titlebar-end'));
+  var bars = findAll(TITLE_BAR);
   buttons.forEach(function (b, bar) { if (bars.indexOf(bar) < 0) { b.remove(); buttons.delete(bar); } });
   bars.forEach(function (bar) {
     var id = chatOf(bar), b = buttons.get(bar);
@@ -64,7 +44,7 @@ function look() {
     if (b.getAttribute('aria-busy') !== now) b.setAttribute('aria-busy', now);
   });
 }
-var timer = setInterval(look, 1000);
+var timer = setInterval(look, 1000), unwatch = watchPoints([TITLE_BAR, CHAT_OF], look);
 
 window.__VenclaveToThisPC = {
   // Waits until a button is pressed and gives the chat.
@@ -72,6 +52,7 @@ window.__VenclaveToThisPC = {
   done: function (id) { busy.delete(id); look(); },
   leave: function () {
     clearInterval(timer);
+    unwatch();
     if (waiting) waiting(null);
     buttons.forEach(function (b) { b.remove(); });
     style.remove();
