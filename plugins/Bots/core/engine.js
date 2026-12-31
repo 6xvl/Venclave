@@ -1,4 +1,4 @@
-const { wrap } = require('../../_core/engines');
+const { wrap } = require('../../_core/Claude/App/engines');
 const { readPath } = require('./read-hook.cjs');
 
 const { find } = require('../../_core/Claude/App/bots');

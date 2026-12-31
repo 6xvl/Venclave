@@ -3,7 +3,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { definePlugin } = require('../../_api');
 const { manager, reload } = require('../Claude/App/chats');
-const { chats, engines, starters } = require('../engines');
+const { chats, engines, starters } = require('../Claude/App/engines');
 const { known: knownIn } = require('../known');
 
 const kept = globalThis[Symbol.for('venclave.Providers')] ||= {};   // the router's port and key

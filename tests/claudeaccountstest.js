@@ -1,5 +1,5 @@
 const fs = require('fs'), path = require('path'), assert = require('node:assert/strict');
-const { engines } = require('../plugins/_core/engines');
+const { engines } = require('../plugins/_core/Claude/App/engines');
 const { accounts } = require('../plugins/Providers/claude-accounts');
 const { records } = require('../plugins/Providers/records');
 const home = fs.mkdtempSync(path.join(require('os').tmpdir(), 'claude-accounts-'));

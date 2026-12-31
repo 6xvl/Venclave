@@ -11,7 +11,6 @@
   "plugins/_core/Notices/index.js": 1,
   "plugins/_core/SettingsTab/page.js": 1,
   "plugins/_core/Themes/page.js": 1,
-  "plugins/_core/engines.js": 2,
   "plugins/_core/icons.js": 1,
   "plugins/_core/motion.js": 6,
   "plugins/_core/stage.js": 2

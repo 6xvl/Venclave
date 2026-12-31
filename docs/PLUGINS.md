@@ -347,7 +347,7 @@ with a line for each family of models and its versions, newest first. A chat kee
   - "Share of side jobs" is for SmartRouter: 0 is never.
 - **A chat never falls back to Claude.** `_core\known.js` remembers every model that was ever ours in `data\ProviderModels.json`; anything else is Claude's.
   Removed, switched off or without its model, the provider's chats still go to `router.js`, which sends nothing and says what to do. The core
-  plugin `ProviderGuard` always runs and does the same while this plugin starts, is off or was deleted. `node tests/goneprovidertest.js` tries all of it.
+  plugin `ProviderGuard` always runs and does the same while this plugin starts, is off or was deleted. `_core/Claude/App/engines.js` handles engine starts and model changes for both. `node tests/goneprovidertest.js` tries all of it.
 - **Adding a provider in code** is one file in `providers`. One that speaks Claude's format needs nothing else:
 
   ```js

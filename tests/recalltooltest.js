@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { open } = require('../plugins/ChatSearch/recall-tool');
 const { register } = require('../plugins/_core/recall');
-const { engines } = require('../plugins/_core/engines');
+const { engines } = require('../plugins/_core/Claude/App/engines');
 
 const own = '12345678-1234-1234-1234-123456789abc';
 const other = '12345678-1234-1234-1234-123456789abd';

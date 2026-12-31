@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { randomBytes } = require('node:crypto');
-const { engines, starters } = require('./engines');
+const { engines, starters } = require('./Claude/App/engines');
 
 const BODY = 512 * 1024;
 

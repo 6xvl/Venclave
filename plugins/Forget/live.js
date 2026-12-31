@@ -6,7 +6,7 @@ const { caller, locate, read, plan, rewrite } = require('./rows');
 const { readers, supported } = require('../_core/Claude/App/transcripts');
 const limits = 'Other tool inputs are unchanged. Screen history and a local Venclave copy retain the originals. No changes to memory files, CLAUDE.md, account data or other chats.';
 
-const { wrap } = require('../_core/engines');
+const { wrap } = require('../_core/Claude/App/engines');
 
 function live(app, root, folder, notify, delay = 1000, timeout = 10000, ctx) {
   const jobs = new Map(), wraps = new Map();

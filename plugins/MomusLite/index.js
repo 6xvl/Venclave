@@ -1,6 +1,6 @@
 const path = require('path');
 const { definePlugin } = require('../_api');
-const { engines, starters } = require('../_core/engines');
+const { engines, starters } = require('../_core/Claude/App/engines');
 
 let undo = null;
 module.exports = definePlugin({

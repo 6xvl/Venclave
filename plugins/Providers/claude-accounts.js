@@ -3,7 +3,7 @@ const { promisify } = require('util');
 const run = promisify(child.execFile);
 const account = /^claude-([2-9]|[1-9]\d+)$/;
 const { safeArgs, protect, override } = require('./account-stream');
-const { wrap } = require('../_core/engines');
+const { wrap } = require('../_core/Claude/App/engines');
 const system = /^(PATH|PATHEXT|SystemRoot|SystemDrive|WINDIR|ComSpec|TEMP|TMP|USERPROFILE|HOMEDRIVE|HOMEPATH|HOME|APPDATA|LOCALAPPDATA|ProgramFiles(?:\(x86\))?|ProgramData|USERNAME|USERDOMAIN|PROCESSOR_ARCHITECTURE|NUMBER_OF_PROCESSORS|OS|LANG|VENCLAVE_\w+)$/i;
 
 // Only with all of these does the engine ask the app for a login that serves Remote Control only. What else it asks for gets no answer, see `watch`.

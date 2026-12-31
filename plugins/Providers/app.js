@@ -1,6 +1,6 @@
-// What Providers needs from Claude's app besides `chats` and `engines`, which are in _core/engines.js.
+// What Providers needs from Claude's app besides `chats` and `engines`, which are in _core/Claude/App/engines.js.
 const { manager } = require('../_core/Claude/App/chats');
-const { OTHERS, wrap } = require('../_core/engines');
+const { OTHERS, wrap } = require('../_core/Claude/App/engines');
 const { titleModule, inChat } = require('../_core/Claude/App/naming');
 
 // The models of the chats from the last 30 days, the one with the most turns first.
