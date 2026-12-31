@@ -5,7 +5,7 @@ const VenclaveBots = (() => {
   .b-page{grid-column:1/-1;display:grid;grid-template-columns:284px minmax(0,1fr);gap:18px;align-items:start;font-size:14px;line-height:20px}
   .b-page button,.b-card button{cursor:pointer;color:inherit;font:inherit} .b-page :is(button,input,select):focus-visible,.b-card button:focus-visible{outline:2px solid var(--v-accent);outline-offset:2px}
   .b-home{display:flex;flex-direction:column;align-items:stretch;padding:0 16px 14px;border-radius:16px;box-shadow:inset 0 0 0 1px var(--v-line);background:linear-gradient(#ffffff0a,#ffffff03);overflow:hidden}
-  .b-face{display:block;align-self:center;width:206px;height:206px;margin:-10px 0 -24px} .b-letter{align-self:center;flex:none}
+  .b-face{display:block;align-self:center;width:206px;height:206px;margin:-10px 0 -24px}
   .b-home h2{margin:0;font-size:21px;line-height:27px;font-weight:650;letter-spacing:-.01em;text-align:center} .b-now{margin:2px 0 0;color:var(--v-dim);text-align:center;min-height:20px} .b-now.b-bad{color:#ff9d9d}
   .b-acts{display:flex;align-items:center;gap:12px;margin:14px 0 0} .b-btn{height:34px;padding:0 14px;border:0;border-radius:10px;font-weight:550!important;font-size:13.5px!important;background:var(--v-hover)} .b-btn:hover{filter:brightness(1.12)} .b-btn:disabled{opacity:.5;cursor:default}
   .b-go{background:var(--v-accent);color:var(--b-ink)!important} .b-acts .b-go{flex:1}
@@ -64,8 +64,8 @@ const VenclaveBots = (() => {
     if (!f || f.accent !== accent) {
       const canvas = h('canvas', 'b-face'); canvas.width = canvas.height = Math.round(size * Math.min(2, devicePixelRatio * 1.5)); canvas.setAttribute('aria-hidden', 'true');
       const rig = spiritOn(canvas, coloursOf(accent, (b.kind || 0) * 47), b.kind || 0, moodOf(b));
-      if (!rig) { const e = h('span', 'b-letter', b.name[0].toUpperCase()), d = size > 150 ? 84 : Math.round(size * .74); e.style.cssText = `width:${d}px;height:${d}px;font-size:${Math.round(d * .42)}px;margin:${size > 150 ? '28px 0 14px' : 0}`; return e; }
       f = { canvas, rig, accent, lively, drawn: false }; faces.set(key, f);
+      canvas.addEventListener('contextrestored', () => { f.drawn = false; run(kit); });   // the card was gone and took the picture along
     }
     f.lively = lively; f.rig.pose(moodOf(b)); f.fresh = true; if (!lively) f.drawn = false;
     return f.canvas;

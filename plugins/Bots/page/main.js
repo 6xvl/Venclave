@@ -6,7 +6,7 @@ const asked = [], answers = new Map(), minis = new Set(), pages = window.__Vencl
 const vars = document.createElement('style');
 vars.textContent = `#ven-bots{--v-text:var(--cds-text-primary,#ffffffed);--v-dim:var(--cds-text-secondary,#ffffff91);--v-line:var(--cds-border-line,#ffffff1f);--v-hover:var(--cds-fill-ghost-hover,#ffffff13);--v-accent:var(--cds-fill-accent,#257de0);
   position:fixed;z-index:9000;border-radius:18px;background:var(--cds-surface-2,#1f1f1f);color:var(--v-text);box-shadow:0 0 0 1px var(--v-line),0 18px 50px #0008;animation:ven-bots .22s cubic-bezier(.2,1.2,.4,1)}
-  @keyframes ven-bots{from{opacity:0;transform:translateY(-6px) scale(.98)}} @media(prefers-reduced-motion:reduce){#ven-bots{animation:none}} :is(#venclave,#ven-bots){--b-ink:${inkOn('var(--v-accent)')}} [data-ven-bots]{position:relative} .b-letter{display:grid;place-items:center;border-radius:50%;background:var(--cds-fill-accent,#257de0);color:${inkOn('var(--cds-fill-accent,#257de0)')};font-weight:600;line-height:1}
+  @keyframes ven-bots{from{opacity:0;transform:translateY(-6px) scale(.98)}} @media(prefers-reduced-motion:reduce){#ven-bots{animation:none}} :is(#venclave,#ven-bots){--b-ink:${inkOn('var(--v-accent)')}} [data-ven-bots]{position:relative}
   [data-ven-bots] canvas.b-face{width:30px;height:30px;margin:-4px 0 -2px} [data-ven-bots][data-news]::after{content:"";position:absolute;right:3px;top:3px;width:8px;height:8px;border-radius:50%;background:var(--cds-fill-accent,#257de0)}` + VenclaveBots.CSS;
 document.head.append(vars);
 

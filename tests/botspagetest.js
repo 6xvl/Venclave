@@ -110,6 +110,18 @@ class Port { postMessage() {} close() {} }
     await until('the answer', async () => /What it does: opens the gate.js file/.test(await text('.b-said') || '')); await shot('5-answer');
     assert.deepEqual(await ev(`[document.querySelectorAll('.b-said li').length, document.querySelectorAll('.b-said img').length, !!document.querySelector('.b-page pre'), [...document.querySelectorAll('.b-page *')].filter(e => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' && getComputedStyle(e).textOverflow !== 'ellipsis').map(e => e.className).join()]`), [2, 0, false, '']);
     const high = () => ev(`document.querySelector('.b-said').clientHeight`), less = await high(); await press('Show all'); await until('all of it', async () => await high() > less); await shot('6-all'); await press('Show less');
+    // Without a graphics card, or when it stops halfway, a bot is still drawn: never a letter, never nothing.
+    {
+      let painted = 0, lost; const brush = () => new Proxy({}, { get: (o, k) => k in o ? o[k] : /^create/.test(k) ? () => ({ addColorStop() {} }) : () => { if (k === 'fill') painted++; }, set: (o, k, v) => (o[k] = v, true) });
+      const load = gl => new Function('document', 'Path2D', ['flat.js', 'spirits.js'].map(f => fs.readFileSync(path.join(__dirname, '../plugins/Bots/page', f), 'utf8')).join('\n') + '; return { spiritOn, POSES };')({ createElement: () => ({ getContext: () => gl(), addEventListener: (_, f) => { lost = f; } }) }, class { moveTo() {} bezierCurveTo() {} });
+      const face = { width: 100, height: 100, getContext: brush }, colours = { col: [.9, .5, .7], deep: [.4, .1, .2], leaf: [.3, .6, .4] };
+      const none = load(() => null);
+      for (const pose in none.POSES) { painted = 0; const r = none.spiritOn(face, colours, 0, none.POSES[pose]); r.settle(); assert.equal(r.draw(1), true, pose); assert.ok(painted > 8, pose + ' is drawn'); }
+      let there = true; const card = new Proxy({}, { get: (_, k) => k === 'getExtension' ? () => null : k === 'getProgramParameter' ? () => true : /^[A-Z_]+$/.test(String(k)) ? 1 : () => ({}) });
+      const some = load(() => there ? card : null), r = some.spiritOn(face, colours, 0, {});
+      painted = 0; assert.equal(r.draw(1), true); assert.equal(painted, 0, 'the graphics card draws him'); there = false; lost(); assert.equal(r.draw(1.1), true); assert.ok(painted > 8, 'the brush takes over');
+      const clock = performance.now; try { there = true; performance.now = () => clock.call(performance) + 31000; painted = 0; assert.equal(r.draw(1.2), true); assert.equal(painted, 0, 'and the card again once it is back'); } finally { performance.now = clock; }
+    }
     const { briefed, parts } = new Function(fs.readFileSync(path.join(__dirname, '../plugins/Bots/page/view.js'), 'utf8') + '; return VenclaveBots;')(), started = Date.now();
     assert.deepEqual(['## **Work brief**\nFix it', 'a\n  Work brief: x', 'no work brief here', undefined].map(briefed), [true, true, false, false]);
     assert.deepEqual(['Two PRs wait.\n\n## Details\nPR 46', '## Details\nOnly this', 'All the details are fine', 'A\n**Details**', 'A\n## Details: urgent', 'A\n## **Details:**\nB'].map(parts),

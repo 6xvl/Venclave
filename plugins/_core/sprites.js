@@ -1,5 +1,7 @@
 const VenclaveSprites = (() => {
   // Everything that is drawn once, at the start: blossoms, buds and petals on one sheet, and the wood of a branch.
+  // Kept in the PC's own memory: a picture on the graphics card is empty after the card or its driver was gone.
+  const KEPT = { willReadFrequently: true };
   const CELL = 256, COLS = 4, ROWS = 2;
   const PETAL = new Path2D('M0 0C-5-2.4-7.4-8.600-3.300-12C-2.100-12.800-1-12 0-10.700C1-12 2.100-12.800 3.300-12C7.400-8.600 5-2.400 0 0Z');
 
@@ -23,7 +25,7 @@ const VenclaveSprites = (() => {
 
   async function sheet(tones, rest) {
     const map = document.createElement('canvas'); map.width = CELL * COLS; map.height = CELL * ROWS;
-    const c = map.getContext('2d'), rnd = random(5);
+    const c = map.getContext('2d', KEPT), rnd = random(5);
     const at = (i, draw) => { c.save(); c.translate((i % COLS + .5) * CELL, (Math.floor(i / COLS) + .5) * CELL); draw(); c.restore(); };
     const blossom = (sx, sy, turn, cup) => {
       c.scale(7.1 * sx, 7.1 * sy); c.rotate(turn);
@@ -59,7 +61,7 @@ const VenclaveSprites = (() => {
 
   function wood(limbs, width, height, scale, tones) {
     const map = document.createElement('canvas'); map.width = width * scale; map.height = height * scale;
-    const c = map.getContext('2d'); c.scale(scale, scale); c.lineCap = c.lineJoin = 'round';
+    const c = map.getContext('2d', KEPT); c.scale(scale, scale); c.lineCap = c.lineJoin = 'round';
     const pass = (colour, wide, dx, dy) => { c.strokeStyle = colour; for (const l of limbs) for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i]; for (let k = 0; k < 4; k++) { const f = k / 4, g = (k + 1.05) / 4, m = (p, q, s) => p + (q - p) * s, w = m(a[2], b[2], f); c.lineWidth = Math.max(.7, w * wide); c.beginPath(); c.moveTo(m(a[0], b[0], f) + dx * w, m(a[1], b[1], f) + dy * w); c.lineTo(m(a[0], b[0], g) + dx * w, m(a[1], b[1], g) + dy * w); c.stroke(); } } };
     pass(tones[0], 1.08, 0, 0); pass(tones[1], .62, .06, -.14); pass(tones[2], .16, .1, -.33);
     return map;
@@ -77,5 +79,5 @@ const VenclaveSprites = (() => {
       bark: [mixed(rgb('#1d0d0c'), glow, .05), mixed(rgb('#4a2419'), glow, .16), mixed(rgb('#b06a48'), glow, .4)].map(text) };
   }
 
-  return { sheet, grow, wood, random, palette, COLS, ROWS };
+  return { sheet, grow, wood, random, palette, COLS, ROWS, KEPT };
 })();

@@ -12,7 +12,7 @@ const { manager } = require('../_core/chats');
 const { bots } = require('./core/bots');
 const { tool, off } = require('./core/tool');
 
-const PAGE = ['../_core/chatof.js', '../_core/icons.js', '../_core/titlebar.js', 'page/spirits.js', 'page/sounds.js', 'page/view.js', 'page/main.js'];
+const PAGE = ['../_core/chatof.js', '../_core/icons.js', '../_core/titlebar.js', 'page/flat.js', 'page/spirits.js', 'page/sounds.js', 'page/view.js', 'page/main.js'];
 const SOON = 2000;
 
 function failure(code, message) { return Object.assign(new Error(message), { code }); }
