@@ -67,7 +67,7 @@ function made(id, record, keyOf) {
     const models = Object.entries(source.models).map(([real, name]) => ({ id: real, name, room: rooms[real] }));
     const p = made(id, { name: record.name, models, hidden: record.hidden, main: record.main || source.main, url: source.url }, keyOf);
     return { ...p, provider: 'codex', folder: record.folder, key: null, paid: false, tools: source.tools,
-      shape: source.shape, url: source.url, headers: () => source.headers() };
+      shape: source.shape, keeps: source.keeps, url: source.url, headers: () => source.headers() };
   }
   const service = services[record.service], seen = record.seen || {}, near = !service && isNear(record.url);
   const shape = service ? service.shape : record.shape || seen.shape || 'chat';
