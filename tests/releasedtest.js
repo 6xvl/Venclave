@@ -23,6 +23,13 @@ const list = { 'Good/index.js': hash(Buffer.from(good)), '_core/common.js': hash
   write(path.join(root, 'tools/released.json'), JSON.stringify({ version: '0.2.0', files: list }));
   await new Function('require', '__venclaveRoot', fs.readFileSync(path.join(root, 'tools/plugin-host.js'), 'utf8'))(require, root);
   const host = globalThis.__claudePlugins;
+  put('_core/Notices/queue.js', 'globalThis.refused = true; module.exports = { show() {}, drop() {} };');
+  const voice = require('../plugins/_core/voice-failure');
+  voice.show({ name: 'Local', problem: { code: 'off' } });
+  voice.drop('test');
+  assert.throws(() => require('../src/tools/languages/calls').notice.run({}, {}, 1), /Notices unavailable/);
+  assert.equal(globalThis.refused, undefined);
+  fs.rmSync(path.join(dir, '_core/Notices'), { recursive: true });
   assert.equal(host.status('Other').blocked, true);
   assert.equal(globalThis.unknownRan, undefined);
   assert.equal(fs.readFileSync(path.join(host.message.split(' saved in ')[1], 'custom_system_prompt.txt'), 'utf8'), 'mine');

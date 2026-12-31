@@ -1,3 +1,4 @@
+const { configDir } = require('../_core/Claude/Files/claude-code');
 const fs = require('node:fs');
 const path = require('node:path');
 const { definePlugin } = require('../_api');
@@ -13,7 +14,7 @@ module.exports = definePlugin({
   defaultEnabled: false,
   async start(ctx) {
     const modules = require('../_core/Claude/App/modules').required(ctx);
-    const home = process.env.CLAUDE_CONFIG_DIR || path.join(require('node:os').homedir(), '.claude');
+    const home = configDir();
     const data = path.join(ctx.userDir, 'data', 'Forget');
     const folder = path.join(data, 'engine');
     if (fs.existsSync(data)) cleanup(path.join(home, 'projects'), data);

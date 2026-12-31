@@ -1,5 +1,5 @@
+const { configDir } = require('../_core/Claude/Files/claude-code');
 const path = require('node:path');
-const os = require('node:os');
 const { definePlugin } = require('../_api');
 const { manager } = require('../_core/Claude/App/chats');
 const { attach } = require('./engine');
@@ -12,7 +12,7 @@ module.exports = definePlugin({
     const state = active = {};
     const app = process.mainModule;
     const modules = require('../_core/Claude/App/modules').required(ctx);
-    const home = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+    const home = configDir();
     const sessions = () => manager(modules, ctx)?.sessions || new Map();
     const bridge = await open(sessions, home, path.join(ctx.userDir, 'data', 'Undo'));
     if (active !== state) return bridge.close();

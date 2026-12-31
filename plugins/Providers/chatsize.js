@@ -1,6 +1,7 @@
 // The size of a chat by its newest answer, and which models answered in the last hour. A thread of its own reads the
 // transcript from the end, and only as far as it needs.
-const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const { configDir } = require('../_core/Claude/Files/claude-code');
+const fs = require('node:fs'), path = require('node:path');
 const { parentPort, workerData } = require('node:worker_threads');
 const BLOCK = 1 << 20, MOST = 16 * BLOCK, HOUR = 3600000;
 
@@ -36,7 +37,7 @@ function chatSize(file, now = Date.now()) {
 }
 
 if (parentPort && workerData?.chatSize) {
-  const { chatSize: id, root = path.join(os.homedir(), '.claude', 'projects') } = workerData;
+  const { chatSize: id, root = path.join(configDir(), 'projects') } = workerData;
   const file = /^[a-f0-9-]{36}$/i.test(id) && fs.readdirSync(root).map(dir => path.join(root, dir, id + '.jsonl')).find(f => fs.existsSync(f));
   parentPort.postMessage(file ? chatSize(file) : null);
 }

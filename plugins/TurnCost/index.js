@@ -1,6 +1,6 @@
 'use strict';
+const { configDir } = require('../_core/Claude/Files/claude-code');
 const fs = require('node:fs/promises');
-const os = require('node:os');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
 const { windows, run: execute } = require('../_core/Claude/App/pages');
@@ -20,7 +20,7 @@ module.exports = definePlugin({
     const fail = () => { for (const resolve of waits.values()) resolve(null); waits.clear(); };
     const read = (id, keys) => {
       if (!worker) {
-        worker = new Worker(path.join(ctx.pluginDir, 'count.js'), { workerData: path.join(os.homedir(), '.claude', 'projects') });
+        worker = new Worker(path.join(ctx.pluginDir, 'count.js'), { workerData: path.join(configDir(), 'projects') });
         worker.on('message', ({ ticket, result }) => { waits.get(ticket)?.(result); waits.delete(ticket); });
         worker.on('error', fail);
         worker.on('exit', () => { worker = null; fail(); });

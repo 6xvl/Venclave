@@ -1,5 +1,5 @@
+const { configDir } = require('../_core/Claude/Files/claude-code');
 const fs = require('node:fs/promises');
-const os = require('node:os');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
 const { windows, run } = require('../_core/Claude/App/pages');
@@ -38,7 +38,7 @@ module.exports = definePlugin({
       if (!worker) {
         const current = worker = new Worker(path.join(ctx.pluginDir, 'worker.js'), { workerData: {
           file: path.join(ctx.userDir, 'data', 'ChatSearch.db'),
-          root: path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'),
+          root: path.join(configDir(), 'projects'),
         }, execArgv: [] });
         const failed = () => { if (current === worker) end(); };
         current.on('error', failed);

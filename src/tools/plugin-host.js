@@ -121,6 +121,11 @@ if (!host) {
     },
     stateFile: STATE_FILE,
     acceptsSetting: accepts,
+    noticeQueue() {
+      // Plugins start together. The queue can keep questions before Notices starts.
+      if (safe && (release.developer || (!release.blocked.has('_core/Notices') && release.check('_core/Notices'))))
+        return nodeRequire(path.join(PLUGIN_DIR, '_core/Notices/queue'));
+    },
     entries: new Map(),
     lastErrors: new Map(),
     watchMs: WATCH_MS,

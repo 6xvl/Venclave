@@ -200,6 +200,15 @@ const tests = {
     await reloaded(); await shows(['Still?', 'Broken']); await press('Still?', 'Yes'); await shows(['Broken']); await reloaded(); await shows(['Broken']); assert.deepEqual(a.heard, ['Still?: Yes']); await clear();
   },
 
+  async 'a question before Notices starts still gets its answer'() {
+    const a = await speaker('Weather');
+    await host()._end('Notices');
+    await a.say('question', 'Early?', { buttons: ['Yes'] });
+    await host().reload('Notices');
+    await shows(['Early?']); await press('Early?', 'Yes'); await until('answered', () => a.heard.length);
+    assert.deepEqual(a.heard, ['Early?: Yes']);
+  },
+
   async 'a hot reload of the notices loses none and answers none'() {
     const a = await speaker('Weather'); await a.say('question', 'Still?', { buttons: ['No', 'Yes'] }); await shows(['Still?']);
     put('plugins/_core/Notices/page.js', fs.readFileSync(at('plugins/_core/Notices/page.js'), 'utf8') + '\n'); const n = logs().split('started Notices').length; await until('reloaded', () => logs().split('started Notices').length > n);

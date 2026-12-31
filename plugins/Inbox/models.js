@@ -1,6 +1,6 @@
+const { configDir } = require('../_core/Claude/Files/claude-code');
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
 const { Worker } = require('worker_threads');
 const { manager } = require('../_core/Claude/App/chats');
 const { currentModel, recent, stack } = require('../_core/chat-models');
@@ -13,7 +13,7 @@ async function models(ctx) {
       logos[key] = 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
     } catch {}
   }
-  const worker = new Worker(path.join(ctx.pluginDir, 'history.js'), { workerData: path.join(os.homedir(), '.claude', 'projects') });
+  const worker = new Worker(path.join(ctx.pluginDir, 'history.js'), { workerData: path.join(configDir(), 'projects') });
   let done, alive = true, timer;
   worker.on('message', result => done?.(result));
   worker.on('error', () => { alive = false; done?.(null); });

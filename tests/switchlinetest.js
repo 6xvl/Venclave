@@ -119,6 +119,11 @@ async function sizes(home) {
   console.log(`${(fs.statSync(file).size / 1e6).toFixed(0)} MB transcript: ${(performance.now() - start).toFixed(0)} ms, in the thread`);
   const ask = id => new Promise((done, fail) => new Worker(path.join(plugin, 'chatsize.js'), { workerData: { chatSize: id, root: home } }).once('message', done).once('error', fail));
   assert.equal((await ask(id)).size, 427002);
+  const config = path.join(home, 'custom');
+  fs.mkdirSync(path.join(config, 'projects', 'project'), { recursive: true });
+  fs.writeFileSync(path.join(config, 'projects', 'project', id + '.jsonl'), JSON.stringify(main));
+  const worker = new Worker(path.join(plugin, 'chatsize.js'), { workerData: { chatSize: id }, env: { CLAUDE_CONFIG_DIR: config, USERPROFILE: home } });
+  assert.equal((await require('node:events').once(worker, 'message'))[0].size, 427002);
   assert.equal(await ask('../x'), null);
 }
 
