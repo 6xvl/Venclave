@@ -5,7 +5,7 @@ const path = require('path');
 const { windows, run, install } = require('../_core/Claude/App/pages');
 const { definePlugin } = require('../_api');
 
-const PAGE = ['../_core/Claude/find.js', '../_core/Claude/Page/sidebar.js', '../_core/Claude/Page/settings.js', '../PluginsV2/mark.js', 'tidy.js', 'page.js'];
+const PAGE = ['../_core/Claude/find.js', '../_core/Claude/Page/sidebar.js', '../_core/Claude/Page/settings.js', '../_core/Claude/Page/ring.js', '../PluginsV2/mark.js', 'tidy.js', 'page.js'];
 let active = null;
 
 module.exports = definePlugin({

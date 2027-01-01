@@ -36,8 +36,8 @@ window.__VenclaveLimits = (() => {
   const ago = at => { const min = Math.round((Date.now() - at) / 60000); return min < 3 ? '' : min < 60 ? `${min} min ago` : min < 2880 ? `${Math.round(min / 60)} h ago` : `${Math.round(min / 1440)} days ago`; };
 
   const ringAt = target => { const b = target instanceof Element && ringAround(target); return b && b.classList.contains('vl-on') ? b : null; };
-  // The sidebar that floats has a ring of its own, which belongs to no chat: Claude shows the open chat's limits on it.
-  const chatAt = ring => chatOf(ring) ?? (sidebarOf(ring) ? addressChat() : '');
+  // The sidebar has a ring of its own, which belongs to no chat: it shows the open chat's limits, or those of the first account.
+  const NONE = 'none', chatAt = ring => chatOf(ring) ?? (sidebarOf(ring) ? addressChat() || NONE : '');
 
   function blossom(left) {   // 0 to 100, or null
     const petals = [0, 1, 2, 3, 4].map(i => {
@@ -59,7 +59,7 @@ window.__VenclaveLimits = (() => {
       if (!rows) { native(b); if (chat && ![...asked.values()].includes(chat)) ask(chat); continue; }
       const here = rows.find(r => r.here), left = here && tight(here)?.left;
       // The app itself keeps the first account's number fresh in the ring's name.
-      const own = here?.id === 'claude' ? ringUsed(b) : null, value = own === null ? left ?? null : 100 - own;
+      const own = here?.id === 'claude' ? ringUsed(b) ?? claudeUsed() : null, value = own === null ? left ?? null : 100 - own;
       let mine = b.querySelector('.vl-ring');
       if (!mine) { mine = el('span', 'vl-ring'); ringDrawing(b).after(mine); }
       if (mine.dataset.left !== String(value)) { mine.dataset.left = value; mine.innerHTML = blossom(value); }
@@ -94,7 +94,7 @@ window.__VenclaveLimits = (() => {
       const least = tight(r), row = el('div', 'vl-row' + (least && least.left < LOW ? ' vl-low' : '')), top = el('div', 'vl-top'), name = el('span', 'vl-name'), logo = /^claude(-\d+)?$/.test(r.id) ? claude : r.logo;
       if (logo) { const mark = el('i', 'vl-logo'); mark.style.setProperty('--logo', logo); name.append(mark); }   // in the colour of the text, so it is seen on every theme
       name.append(r.name);
-      if (r.here) name.append(el('span', 'vl-here', 'this chat'));
+      if (r.here && o.chat !== NONE) name.append(el('span', 'vl-here', 'this chat'));
       top.append(name); row.append(top);
       if (least) { const n = el('span', 'vl-num', least.left + '%'); n.append(el('small', '', 'left')); top.append(n); }
       for (const w of r.windows) { const line = el('div', 'vl-line'); line.append(el('span', '', w.label + (r.windows.length > 1 ? ` ${w.left}%` : '')), el('span', '', w.resets ? 'resets ' + when(w.resets) : '')); row.append(line); }
@@ -117,9 +117,9 @@ window.__VenclaveLimits = (() => {
     const box = el('div', 'vl-pop vl-box'), canvas = el('canvas'), list = el('div'), foot = el('div', 'vl-foot'), swap = el('button', '', "Claude's view");
     canvas.setAttribute('aria-hidden', 'true'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'What is left of your limits'); box.tabIndex = -1; swap.type = 'button';
     keepsSidebar(box);
-    foot.append(swap); box.append(list, foot, canvas); document.body.append(box);
+    if (claudesRing(ring)) foot.append(swap); box.append(list, foot, canvas); document.body.append(box);
     const o = open = { ring, chat, box, canvas, list, tree: null, text: '', timer: setInterval(() => ask(chat, true), 60000) };
-    swap.onclick = () => { close(); pass = true; try { ring.click(); } finally { pass = false; } };
+    swap.onclick = () => { close(); pass = true; try { claudesRing(ring)?.click(); } finally { pass = false; } };
     fill(o, known.get(chat));
     Motion.enter(box, 'bottom');
     box.focus({ preventScroll: true });

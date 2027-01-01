@@ -22,6 +22,8 @@ function tidySidebar() {
     [${SEATS}]{display:flex;order:2;flex:none}
     [${SEATS}] button{all:unset;box-sizing:border-box;display:grid;place-items:center;width:28px;height:28px;margin-inline-end:4px;border-radius:8px;color:var(--cds-text-secondary,#999);cursor:pointer}
     [${SEATS}] button:last-child{margin:0}
+    /* Claude has its usage here only while the sidebar floats. Ours is empty without the Limits plugin. */
+    ${N.foot}:has(>${RING}) [data-ven-usage],[data-ven-usage]:not(.vl-on){display:none}
     [${SEATS}] button:hover{background:var(--cds-fill-ghost-hover,#ffffff12);color:var(--cds-text-primary,#eee)}
     [${SEATS}] button:focus-visible{outline:2px solid var(--cds-fill-accent,#257de0);outline-offset:-2px}
     [${SEATS}] svg{display:block}`;
@@ -49,7 +51,7 @@ function tidySidebar() {
 
   var seats = document.createElement('div');
   seats.setAttribute(SEATS, '');
-  seats.append(venclave(), button('Settings', gear(), openSettings));
+  seats.append(ownRing(), venclave(), button('Settings', gear(), openSettings));
 
   var marked = null;
   function look() {

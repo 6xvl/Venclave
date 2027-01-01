@@ -216,7 +216,8 @@ Search and New stand on top of Claude's sidebar, and settings, Venclave and the 
 and Forward are out of sight, and in Code mode also Plugins and More. In Home mode these rows stay, because they are the way to
 the projects there. The switch on the plugin's card brings them back.
 
-- Claude's own buttons are only moved or hidden with a style sheet. Only the two buttons at the bottom are added.
+- Claude's own buttons are only moved or hidden with a style sheet. Only the buttons for Venclave, settings and usage at the
+  bottom are added. The usage one shows while the sidebar is docked, where Claude has none, and needs the Limits plugin.
 - Nothing is hidden while one of the two places is missing, so after an update of Claude its own sidebar shows again.
 
 ## PdfOnDemand
