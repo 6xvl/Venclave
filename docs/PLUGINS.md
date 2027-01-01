@@ -1,4 +1,4 @@
-# Venclave plugins
+# Venclave CC plugins
 
 Venclave plugins are local extensions for the Claude desktop app. They are distributed as part of Venclave, remain
 local to your PC, and are not affiliated with or supported by Anthropic.

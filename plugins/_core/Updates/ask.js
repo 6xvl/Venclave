@@ -8,16 +8,16 @@ const INSTALLER = 'The part inside Claude changed too. For that you need the new
 
 function question(u) {
   if (u.quietly) return null;
-  if (u.busy === 'update') return { type: 'note', stays: true, mood: 'work', title: 'Updating Venclave', text: 'You can go on working.' };
+  if (u.busy === 'update') return { type: 'note', stays: true, mood: 'work', title: 'Updating Venclave CC', text: 'You can go on working.' };
   const why = u.failed.slice(0, 300);
   if (why && u.unfinished) return { type: 'problem', title: 'The update is not finished', text: why + '\nThe next start of Claude finishes it or takes it back.', buttons: ['OK'] };
   if (why) return { type: 'question', mood: 'sad', title: 'The update did not work', text: 'Venclave works on as before. ' + why, buttons: ['Later', 'Try again'] };
-  if (u.newer && !u.later) return { type: 'question', title: `Venclave ${u.newer} is out`, text: 'Restart Claude first, the last update waits for that.' + (u.auto && u.install ? ' Then this one installs itself.' : ''), buttons: ['OK'] };
+  if (u.newer && !u.later) return { type: 'question', title: `Venclave CC ${u.newer} is out`, text: 'Restart Claude first, the last update waits for that.' + (u.auto && u.install ? ' Then this one installs itself.' : ''), buttons: ['OK'] };
   if (u.done) {
     if (u.done.seen) return null;
     const text = u.done.restart ? 'It is downloaded. Finish now, without a restart, or it comes with the next start of Claude.\nFinishing cuts off answers from other providers, like Codex.' : 'Your plugins are up to date now.';
-    if (u.done.alone && !u.done.installer) return { type: 'note', mood: 'cheer', title: `Venclave ${u.done.version} is installed`, text: u.done.restart ? 'It works from the next start of Claude.' : text };
-    return { type: 'question', mood: 'cheer', title: `Venclave ${u.done.version} is installed`, text: u.done.installer ? text + '\n' + INSTALLER : text, buttons: [u.done.restart ? 'Later' : 'OK', ...(u.done.installer ? ['Open release page'] : []), ...(u.done.restart ? ['Finish now'] : [])] };
+    if (u.done.alone && !u.done.installer) return { type: 'note', mood: 'cheer', title: `Venclave CC ${u.done.version} is installed`, text: u.done.restart ? 'It works from the next start of Claude.' : text };
+    return { type: 'question', mood: 'cheer', title: `Venclave CC ${u.done.version} is installed`, text: u.done.installer ? text + '\n' + INSTALLER : text, buttons: [u.done.restart ? 'Later' : 'OK', ...(u.done.installer ? ['Open release page'] : []), ...(u.done.restart ? ['Finish now'] : [])] };
   }
   if (!u.offer || u.later || u.unfinished) return null;
   const { version, files, installer } = u.offer, says = [], buttons = ['Later'];
@@ -25,7 +25,7 @@ function question(u) {
   else if (files) says.push('Do you want to update? Replaced files go to updates/backup.');
   if (installer) { says.push(INSTALLER); buttons.push('Open release page'); }
   if (files) buttons.push(u.atStart ? 'Update now' : 'Update');
-  return { type: 'question', title: `Venclave ${version} is out`, text: says.join('\n'), buttons };
+  return { type: 'question', title: `Venclave CC ${version} is out`, text: says.join('\n'), buttons };
 }
 
 let said = '', leaves;   // whether what is shown leaves by itself; not known when this file was loaded anew

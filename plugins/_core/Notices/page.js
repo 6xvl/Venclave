@@ -87,7 +87,7 @@
     return b;
   }
 
-  function who(n) { return (n.type === 'problem' ? 'Problem, ' : '') + (n.from ? n.from + ' plugin' : 'Venclave'); }
+  function who(n) { return (n.type === 'problem' ? 'Problem, ' : '') + (n.from ? n.from + ' plugin' : 'Venclave CC'); }
 
   function fill(c, n) {
     var e = c.el, inside = e.contains(document.activeElement);
@@ -103,7 +103,7 @@
 
     var body = el('div'), from = el('div', 'n-from'), title = el('div', 'n-title', n.title);
     if (n.type === 'problem') from.append(el('b', '', 'Problem'), el('span', '', '·'));
-    from.appendChild(el('bdi', '', n.from || 'Venclave'));
+    from.appendChild(el('bdi', '', n.from || 'Venclave CC'));
     if (n.from) from.appendChild(el('span', '', 'plugin'));   // so none can pass for Venclave, whatever its name
     title.dir = 'auto';
     c.badge = el('span', 'n-count');

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  Plugins, themes and other AIs inside the Claude desktop app for Windows.<br>
+  <b>Venclave CC</b>: plugins, themes and other AIs inside the Claude desktop app for Windows.<br>
   Free and open source.
 </p>
 
