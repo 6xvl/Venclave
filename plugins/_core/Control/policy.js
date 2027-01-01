@@ -3,7 +3,7 @@ const known = {
   TurnCost: { settings: ['when'] },   // it tells what a chat costs
   ChatSleep: { settings: ['minutes'] },
   WindowClean: { settings: ['grown'] },
-  SmartRouter: { settings: ['claude', 'codex', 'local', 'deepseek', 'orchestrate', 'ui', 'code', 'debug', 'review', 'research', 'writing', 'plan'] },
+  SmartRouter: { settings: ['claude', 'codex', 'local', 'deepseek', 'orchestrate', 'room', 'reset', 'pace', 'wish', 'record', 'split', 'ui', 'code', 'debug', 'review', 'research', 'writing', 'plan'] },
   Bots: { settings: ['sounds', 'crews'] },
 };
 const word = /^[\w -]{1,80}$/;

@@ -1,7 +1,7 @@
 const { choose: legacy, sizes, jobs, defaults } = require('./legacy');
 const { preference, evidence } = require('./learning');
 const { selectModel } = require('./models');
-const { spare, says } = require('./spare');
+const { limitsOf, weigh, rank, reason, says } = require('./weights');
 const clamp = x => Math.max(0, Math.min(1, x));
 
 function applicable(source, model) {
@@ -23,7 +23,7 @@ function pressure(source, model, now) {
     const remaining = Date.parse(w.resets) - now;
     return w.used * (remaining > 0 ? clamp(remaining / 3600000) : 1);
   }));
-  return { effective, raw, known: Boolean(windows.length), spare: spare(all, now) };
+  return { effective, raw, known: Boolean(windows.length), time: limitsOf(all, now) };
 }
 
 function choose(input) {
@@ -42,28 +42,24 @@ function choose(input) {
   const delegateSize = sizes[Math.max(0, sizes.indexOf(size) - (!chat.known ? 1 : chat.effective >= 95 ? 2 : chat.effective >= weight.orchestrate ? 1 : 0))];
   const result = (best, next, why) => ({ best: best ?? null, next: next ?? null, delegateSize, why });
   if (!override && usage.claude.effective >= cap.claude && usage.codex.effective >= cap.codex) return result(null, null, 'Both subscriptions are near their limits; tell the user and wait.');
-  const candidates = [];
+  const candidates = [], others = [];
   for (const id of ['codex', 'claude']) {
     const { effective: used } = usage[id];
     if (!available(id) || used >= cap[id] && override !== id) continue;
-    const strength = pref.ai === id ? ({ 'a little': 61, clearly: 175 })[pref.strength] ?? 0 : 0;
-    const short = clamp((used - 80) / 20);
-    // Score = share/4 + (100 - used) + strength * (1 - short² * (3 - 2 * short)) + learned + what would be lost at a reset; short = clamp((used - 80)/20, 0, 1).
-    const bonus = strength * (1 - short ** 2 * (3 - 2 * short));
-    const learned = 220 * evidence(history, id, kind, size);
-    const lost = pref.strength === 'clearly' && pref.ai !== id ? 0 : usage[id].spare.points;
-    candidates.push({ id, score: override === id ? Infinity : weight[id] / 4 + 100 - used + bonus + learned + lost, learned, bonus, lost,
-      agent: id === 'claude' ? 'general-purpose' : 'providers:codex', model: model[id] });
+    const short = clamp((used - 80) / 18), { reset, pace } = usage[id].time;
+    // A wish fades when little is left.
+    const factors = { split: weight[id] / 100, room: 1 - used / 100, reset, pace, wish: pref.ai === id ? ({ 'a little': .26, clearly: 1 })[pref.strength] * (1 - short ** 2 * (3 - 2 * short)) || 0 : 0, record: evidence(history, id, kind, size) };
+    const sum = weigh(factors, shares);
+    candidates.push({ id, ...sum, ...(override === id ? { score: Infinity } : {}), agent: id === 'claude' ? 'general-purpose' : 'providers:codex', model: model[id] });
   }
   const known = fresh && ['claude', 'codex'].every(id => by[id]?.ready && by[id].staleAt == null && usage[id].known);
   for (const l of failed ? [] : limits) {
     if (!l.ready || !l.model) continue;
-    if (l.id === 'local' && job === 'read' && size === 'large' && weight.local > 0) candidates.push({ agent: 'providers:local', model: l.model, score: weight.local });
-    if (l.id === 'deepseek' && known && weight.deepseek > 0) candidates.push({ agent: 'providers:deepseek', model: l.model, score: weight.deepseek, paid: true });
-    if (l.own && l.share > 0 && (known || !l.paid)) candidates.push({ agent: `providers:${l.id}`, model: l.model, score: l.share, paid: l.paid });
+    if (l.id === 'local' && job === 'read' && size === 'large' && weight.local > 0) others.push({ agent: 'providers:local', model: l.model, score: weight.local });
+    if (l.id === 'deepseek' && known && weight.deepseek > 0) others.push({ agent: 'providers:deepseek', model: l.model, score: weight.deepseek, paid: true });
+    if (l.own && l.share > 0 && (known || !l.paid)) others.push({ agent: `providers:${l.id}`, model: l.model, score: l.share, paid: l.paid });
   }
-  candidates.sort((a, b) => b.score - a.score);
-  const [winner, runner] = candidates;
+  const [winner, runner] = rank(candidates, others);
   const route = c => c && ({ agent: c.agent, model: c.model });
   if (!override && !(failed && winner) && job !== 'review' && kind !== 'review' && ['toggle', 'small'].includes(size) && chatModel && by.claude?.ready && chat.known && chat.raw < 100 && chat.effective < weight.orchestrate)
     return result({ agent: 'this chat', model: chatModel }, route(winner), 'A handoff would take longer than the change.');
@@ -75,11 +71,9 @@ function choose(input) {
   const topic = { ui: 'UI', debug: 'debugging', plan: 'planning' }[kind] ?? kind;
   const why = override ? `You always prefer it for ${topic}.`
     : usage[other].known && (usage[other].raw >= 100 || usage[other].effective >= cap[other]) ? `${name} has ${Math.round(100 - usage[other].raw)}% left on its tightest limit.`
-    : rival && winner.lost && winner.score - winner.lost <= rival.score ? says(usage[winner.id].spare)
-    : rival && winner.learned > rival.learned && winner.score - rival.score <= winner.learned - rival.learned ? `It has a better recent record for ${topic}.`
-    : winner.bonus ? `You prefer it for ${topic}.`
-    : rival && usage[winner.id].effective < usage[other].effective ? `It has more subscription room than ${name}, which has ${Math.round(100 - usage[other].raw)}% left.`
-    : rival ? 'It has the higher routing share.' : 'It is the available subscription helper.';
+    : !rival ? 'It is the available subscription helper.'
+    : { split: 'It has the higher routing share.', record: `It has a better recent record for ${topic}.`, wish: `You prefer it for ${topic}.`, pace: `${name} is being used faster than its limit lasts.`,
+      room: `It has more subscription room than ${name}, which has ${Math.round(100 - usage[other].raw)}% left.`, reset: usage[winner.id].time.soonest && says(usage[winner.id].time.soonest) }[reason(winner, rival)];
   return result(route(winner), route(runner), why);
 }
 module.exports = { choose, sizes, jobs, defaults, pressure };

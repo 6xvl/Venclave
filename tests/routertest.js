@@ -349,6 +349,15 @@ const pick = (data, size = 'medium', job = 'code', shares) => choose({ limits: d
   assert.equal(choose({ size: 'medium', job: 'code', kind: 'code', now, limits: soon(4, 46), preferences: { code: 'Codex — clearly' } }).best.agent, 'providers:codex');
   const wish = soon(80, 50, 80, 4); wish[1].windows[0].used = 5; assert.equal(choose({ size: 'medium', job: 'code', kind: 'ui', now, limits: wish, preferences: { ui: 'Claude — clearly' } }).best.agent, 'general-purpose');
   for (const kind of ['code', undefined]) { const open = soon(4, 90); open[0].windows[1].resets = null; open[1].windows[0].used = 20; assert.equal(choose({ size: 'medium', job: 'code', kind, now, limits: open }).best.agent, 'providers:codex'); }
+  // Each factor adds its part, and the person sets how much. What would be lost counts less when the week leaves little of it.
+  const { weights, limitsOf } = require('../plugins/SmartRouter/weights'), set = (shares, l = soon(4, 46)) => choose({ size: 'medium', job: 'code', kind: 'code', now, limits: l, shares }).best.agent;
+  assert.equal(set({ reset: 0 }), 'providers:codex'); assert.equal(set({ split: 0, reset: 0, room: 0 }), 'providers:codex'); assert.equal(set({ split: 200 }), 'providers:codex');
+  assert.ok(limitsOf(soon(4, 46)[0].windows, now).reset > 4 * limitsOf(soon(4, 90)[0].windows, now).reset); assert.ok(limitsOf(soon(4, 70)[0].windows, now).pace < 0);
+  assert.deepEqual(limitsOf([{ label: 'odd', used: 5, resets: 'never' }], now), { reset: 0, pace: 0, soonest: undefined });
+  for (const key of Object.keys(weights)) assert.equal(require('../plugins/SmartRouter/plugin.json').settings[key].default, weights[key], key);
+  // Time never makes a paid helper come first.
+  for (const week of [46, 70, 95]) for (const used of [0, 50, 85]) { const bare = soon(4, week), l = soon(4, week); for (const x of [bare, l]) { x[1].windows[0].used = used; x.push({ id: 'paid', own: true, paid: true, ready: true, model: 'p', share: 60, windows: [] }); } bare.forEach(x => x.windows?.forEach(w => { w.resets = null; }));
+    const go = y => choose({ size: 'medium', job: 'code', kind: 'code', now, limits: y, fresh: true }).best.agent === 'providers:paid'; assert.equal(go(l), go(bare), `${week} ${used}`); }
   const capped = limits(30, 0);
   Object.assign(capped[1], codexLimits({ rateLimits: { primary: { usedPercent: 20 } }, rateLimitsByLimitId: { [models[1]]: { primary: { usedPercent: 99, resetsAt: (now + 60000) / 1000 } } } }));
   assert.equal(choose({ ...typed, size: 'large', limits: capped }).best.agent, 'providers:codex');

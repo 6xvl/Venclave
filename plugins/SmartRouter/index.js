@@ -1,3 +1,4 @@
+const { settings } = require('./plugin.json');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
@@ -189,7 +190,7 @@ module.exports = Object.assign(definePlugin({
     const state = active = {};
     const shares = Object.fromEntries(await Promise.all(Object.keys(defaults).map(async key => {
       const value = await ctx.venclave.setting(key);
-      return [key, Number.isFinite(value) && value >= 0 && value <= 100 ? value : defaults[key]];
+      return [key, Number.isFinite(value) && value >= 0 && value <= settings[key].max ? value : defaults[key]];
     })));
     shares.accounts = await ctx.venclave.setting('accounts') === true;
     if (active !== state) return;
