@@ -1,5 +1,4 @@
-// Where a chat is in the inbox: first what waits for the user, then what works, then the rest. The harness has its own
-// rules in harness/src/schema/inbox.rs, without 'Needs you' as a shelf.
+// Where a chat is in the inbox: first what waits for the user, then what works, then the rest.
 // `chat` is what Claude's sidebar knows now, `mine` what was done with it here: { pinned, settled, snoozed, back, quiet }.
 var InboxRules = (function () {
   var DAY = 24 * 60 * 60 * 1000, STALE = 7 * DAY;   // nobody touched it for this long: it is put away

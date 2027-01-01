@@ -203,7 +203,7 @@ Shows Claude's chats as an inbox, in the sidebar where Claude's own list is. The
 - The second line shows the current AI first, followed by earlier AIs: three logos at most, then a count.
   Inbox keeps only session IDs, model metadata and transcript offsets locally. It streams older transcripts in a worker.
 - Settling isn't Claude's Archive: nothing in Claude changes. It is kept in `%APPDATA%\Venclave\data\Inbox.json`.
-- `rules.js` has the rules (the harness has the same in `harness/src/schema/inbox.rs`), `page.js` reads the chats from what
+- `rules.js` has the rules, `page.js` reads the chats from what
   Claude gave its sidebar to draw. If an update changes that, Claude's own list shows again.
 
 ## SmoothSidebar
