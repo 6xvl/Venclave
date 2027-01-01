@@ -22,7 +22,7 @@ const html = `<!doctype html><meta charset=utf8><style>body{margin:0;background:
     plugin.start(ctx); await nap(400);
     assert.equal(await seen(), TIDY); await page.shot('tidy');
     const order = []; for (const s of ['[data-action=search]', '[data-new-row]']) order.push(await x(s)); assert(order[0] < order[1], 'New stands after Search');
-    const low = []; for (const s of ['[data-testid=user-menu-button]', '[data-ven-seats]', '#ring']) low.push(await x(s)); assert.deepEqual(low, [...low].sort((a, b) => a - b), 'the usage stands last');
+    const low = []; for (const s of ['[data-testid=user-menu-button]', '#ring', '[data-ven-seats] [aria-label="Venclave CC"]', '[data-ven-seats] [aria-label=Settings]']) low.push(await x(s)); assert.deepEqual(low, [...low].sort((a, b) => a - b), 'account, usage, Venclave, settings');
     await page.click('[data-ven-seats] [aria-label="Venclave CC"]'); assert.equal(await ev('opened'), 1);
     await page.click('[data-ven-seats] [aria-label=Settings]'); assert.equal(await ev('location.hash'), '#settings/general');
 

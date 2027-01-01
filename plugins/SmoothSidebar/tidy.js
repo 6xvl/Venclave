@@ -18,8 +18,8 @@ function tidySidebar() {
     ${S}${N.search} ${N.hint}{opacity:1}
     ${S}${N.fresh} ${N.label}{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
     ${S}${N.fresh} ${N.title}{justify-content:center;padding:0}
-    ${S}${N.foot}>button{order:2}
-    [${SEATS}]{display:flex;order:1;flex:none}
+    ${S}${N.foot}>button{order:1}
+    [${SEATS}]{display:flex;order:2;flex:none}
     [${SEATS}] button{all:unset;box-sizing:border-box;display:grid;place-items:center;width:28px;height:28px;margin-inline-end:4px;border-radius:8px;color:var(--cds-text-secondary,#999);cursor:pointer}
     [${SEATS}] button:last-child{margin:0}
     [${SEATS}] button:hover{background:var(--cds-fill-ghost-hover,#ffffff12);color:var(--cds-text-primary,#eee)}
