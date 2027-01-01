@@ -1,6 +1,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { read, equal, parentOf } = require('./files');
+const { counts, commandPlan } = require('./commands');
 
 function expected(result, tool) {
   if (!result || result.userModified) return undefined;
@@ -32,6 +33,10 @@ function history(rows, session) {
 function destination(file, parent, home, checkpoint, edit, current, reason) {
   if (!edit?.verified) throw new Error('no matching full path in this chat’s edit result');
   if (!checkpoint || checkpoint.realParentDir !== parent) throw new Error('missing or changed checkpoint folder');
+  untouched(file, parent, home, current, reason);
+}
+
+function untouched(file, parent, home, current, reason) {
   parentOf(file, parent);
   const dest = path.join(parent, path.basename(file)).toLowerCase();
   for (const dir of ['projects', 'file-history']) {
@@ -55,8 +60,9 @@ function typed(row) {
     !['peer', 'task-notification'].includes(row.origin?.kind);
 }
 
-function index(rows, session) {
-  const turns = [], byId = new Map(), tools = new Map(), edits = new Map();
+const QUIET = /^(Read|Glob|Grep|LS|LSP|WebFetch|WebSearch|ToolSearch|TodoWrite|Task(Create|Get|List|Update|Output)|mcp__(plugin_)?undo__undo)$/;
+function index(rows, session, pictures = [], working = false) {
+  const turns = [], byId = new Map(), byTool = new Map(), tools = new Map(), edits = new Map();
   let turn, request;
   for (const row of rows) {
     if (row.sessionId !== session || row.isSidechain) continue;
@@ -71,7 +77,11 @@ function index(rows, session) {
     const content = row.message?.content;
     if (!Array.isArray(content)) continue;
     if (row.type === 'assistant') {
-      for (const item of content) if (item.type === 'tool_use' && ['Edit', 'Write', 'Delete'].includes(item.name)) tools.set(item.id, item);
+      for (const item of content) if (item.type === 'tool_use') {
+        byTool.set(item.id, turn);
+        if (turn && !QUIET.test(item.name)) turn.acted = true;
+        if (['Edit', 'Write', 'Delete'].includes(item.name)) tools.set(item.id, item);
+      }
     } else if (row.type === 'user') {
       for (const item of content) {
         const tool = item.type === 'tool_result' && tools.get(item.tool_use_id);
@@ -95,6 +105,18 @@ function index(rows, session) {
       if (!turn.files.has(file)) turn.files.set(file, backup);
     }
   }
+  // What helpers did after the request had its answer belongs to the request before it.
+  let owner;
+  for (const row of pictures) {
+    owner = row.ids.map(id => byTool.get(id)).find(Boolean) || owner;
+    if (!owner) continue;
+    if (row.no) { owner.no = true; continue; }
+    (owner.pictures ||= []).push(row);
+    owner.edited ||= counts(row);
+  }
+  // One whose picture is missing counts too: an older request must not go in its place.
+  const first = turns.findIndex(t => t.pictures);
+  if (first >= 0) for (const t of turns.slice(first + 1, working ? -1 : undefined)) if (t.acted && !t.pictures) t.edited = t.no = true;
   return { turns: turns.filter(t => t.edited), edits };
 }
 
@@ -132,9 +154,10 @@ function chain(file, turns, edits, dir) {
   return { file, parent, current, old };
 }
 
-function plan(rows, session, back, dir) {
-  const { turns, edits } = index(rows, session);
-  if (!turns.at(-back)?.available) throw new Error('No file checkpoint is available for that message in this chat.');
+function plan(rows, session, back, dir, pictures, names, working) {
+  const { turns, edits } = index(rows, session, pictures, working);
+  const first = turns.at(-back);
+  if (!first?.available && !first?.pictures) throw new Error('No file checkpoint is available for that message in this chat.');
   const selected = turns.slice(-back);
   const files = new Set(selected.flatMap(turn => [...turn.files.keys()]));
   for (const [file, steps] of edits) if (selected.includes(steps.at(-1).turn)) files.add(file);
@@ -159,7 +182,15 @@ function plan(rows, session, back, dir) {
       refused.push({ file, reason });
     }
   }
-  return { changed, refused, timestamp: selected[0].timestamp };
+  // Where the pictures are sure they go further back: to before the commands of the request too. Else it is what the checkpoints say.
+  const seen = commandPlan(selected, names, (file, parent, current, reason) => untouched(file, parent, path.resolve(dir, '..', '..'), current, reason)), sure = new Set(seen.changed.map(item => item.file.toLowerCase()));
+  const known = new Set([...changed, ...refused].map(item => item.file.toLowerCase()));
+  const keep = item => !sure.has(item.file.toLowerCase());
+  return {
+    changed: [...changed.filter(keep).map(item => ({ ...item, by: 'Claude’s tool' })), ...seen.changed],
+    refused: [...refused.filter(keep), ...seen.left.filter(item => !known.has(item.file.toLowerCase()))],
+    timestamp: selected[0].timestamp, notes: seen.notes, covered: selected.every(turn => turn.pictures && !turn.no),
+  };
 }
 
-module.exports = { plan, index, destination };
+module.exports = { plan, index, destination, untouched };

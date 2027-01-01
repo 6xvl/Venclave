@@ -1,1 +1,1 @@
-{"description":"Preview, undo and redo this chat’s checkpointed file edits.","defaultEnabled":false}
+{"description":"Preview, undo and redo what this chat changed in files, also by commands.","defaultEnabled":false}

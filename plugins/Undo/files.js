@@ -16,6 +16,14 @@ function read(file, destination = false) {
   return fs.readFileSync(file);
 }
 
+const folder = file => !!fs.lstatSync(file, { throwIfNoEntry: false })?.isDirectory();
+
+// Only folders with no file in them go: rmdir refuses the others.
+function clear(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) if (entry.isDirectory()) clear(path.join(dir, entry.name));
+  fs.rmdirSync(dir);
+}
+
 const equal = (a, b) => a === null ? b === null : b !== null && a.equals(b);
 
 const UV_FS_O_EXLOCK = 0x10000000;
@@ -121,4 +129,4 @@ function restore(file, expected, replacement, parent, record) {
   }
 }
 
-module.exports = { equal, read, restore, parentOf };
+module.exports = { equal, read, folder, clear, restore, parentOf };

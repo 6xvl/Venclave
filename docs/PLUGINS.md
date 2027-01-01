@@ -388,7 +388,7 @@ with a line for each family of models and its versions, newest first. A chat kee
 
 With ChatSearch on, other-provider engines register `mcp__recall__recall`. The launcher binds its loopback token to the engine's transcript ID; ChatSearch checks that ID against the app's chat inventory before reading. `node tests/recalltooltest.js` checks scoping, exact output, paging, and disabled behavior.
 
-Undo (off by default): `undo({back, apply, redo})` previews checkpointed edits in this chat; `apply:true` restores verified files, `redo:true` reverses the latest of five saved undos. Bash and conversation are excluded.
+Undo (off by default): `undo({back, apply, redo, files})` previews what this chat changed in files, also by commands and helpers; `apply:true` restores verified files, `redo:true` reverses the latest of five saved undos, `files` names some. For commands it keeps pictures of the project in a git store in its data folder, for two weeks. Ignored files, files over 2 MB and conversation are excluded.
 
 ### SmartRouter
 
