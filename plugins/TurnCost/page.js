@@ -13,8 +13,8 @@ window.__VenclaveTurnCost = (() => {
       const time = running ? runningTime(line) : line;
       if (!time) continue;
       if (running && doneOnly) continue;
-      const root = line.closest(ANSWER_ROW), id = chatOf(root), key = root.dataset.turnKey;
-      if (!id) continue;
+      const id = chatOf(line), key = answerOf(line);
+      if (!id || !key) continue;
       busy ||= running;
       if (!sessions.has(id)) sessions.set(id, new Set());
       sessions.get(id).add(key);

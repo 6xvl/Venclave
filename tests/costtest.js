@@ -103,7 +103,7 @@ async function main() {
   const script = ['../_core/Claude/find.js', '../_core/Claude/Page/answers.js', 'page.js'].map(f => fs.readFileSync(path.join(plugin, f), 'utf8')).join('\n');
   const html = `<!doctype html><style>body{font:14px system-ui;padding:32px}.dark{background:#242424;color:#ddd}.light{background:#faf9f5;color:#444}[data-cds-row]{display:flex;gap:8px}.timer{display:inline-flex;color:inherit;font-variant-numeric:tabular-nums}</style>
   <main></main><script>
-  const chatOf=()=> 'chat'; let doneOnly=false;
+  const chatOf=()=> 'chat', shownWay=e=>e.way||null; let doneOnly=false;
   let longest=0;
   const raf=window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame=callback=>raf(time=>{const start=performance.now();callback(time);longest=Math.max(longest,performance.now()-start);});
@@ -129,6 +129,12 @@ async function main() {
     assert.equal(await browser.ev('!!label()'), false);
     await browser.ev(`mount('done');window.__VenclaveTurnCost.load(${JSON.stringify([['chat', totals]])});wait()`);
     assert.equal(await browser.ev('label().textContent'), ' · $0.08+');
+    // The last answer's time stands below all rows. Only React knows whose it is, and the rows are not in order in the page.
+    const below = key => browser.ev(`root.innerHTML='<div role=feed><div data-testid="transcript-tail-actions"><div data-testid="message-actions"><button>Copy</button><time>now</time></div></div><div data-testid="assistant-message" data-turn-key="msg_a">New</div><div data-testid="assistant-message" data-turn-key="msg_c">Old</div></div>';document.querySelector('time').way=[{},{memoizedProps:{turn:{key:'msg_c'}}},{memoizedProps:{turn:${JSON.stringify(key)}}},{memoizedProps:{}}];window.__VenclaveTurnCost.load(${JSON.stringify([['chat', totals]])});wait().then(wait)`);
+    await below({ key: 'msg_a' }); assert.equal(await browser.ev('label()?.textContent'), ' · $0.08+', 'the answer React names, the nearest one first');
+    await browser.ev(`document.querySelector('time').way=null;mount("done");wait()`); await browser.ev(`root.innerHTML='<div data-testid="transcript-tail-actions"><div data-testid="message-actions"><button>Copy</button><time>now</time></div></div>';wait().then(wait)`);
+    assert.equal(await browser.ev('!!label()'), false, 'nobody knows whose it is: no price is better than a wrong one');
+    await browser.ev('mount("done");wait()');
     await browser.ev('document.body.className="light"'); await browser.shot('light');
     await browser.ev('window.__VenclaveTurnCost.leave()');
     assert.equal(await browser.ev('!!label()'), false);

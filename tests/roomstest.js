@@ -62,6 +62,10 @@ const dialog = JSON.parse(fs.readFileSync(path.join(__dirname, 'searchdialog.jso
     await room(pane(asked)); await is([], 'a chat without answers');
     await room(pane(asked + answer('<div data-cds=TurnStatus data-state=busy></div>'))); await is([], 'the first answer still runs');
     await room(pane(asked + answer('<div data-testid=message-actions></div>'))); await is([], 'buttons not drawn yet');
+    await room(pane(asked + answer('<div data-testid=message-actions data-deferred><button></button></div>'))); await is([], 'older buttons, drawn when the mouse is there');
+    const tail = time => room(pane(`<div role=feed><div data-testid=transcript-tail-actions><div data-testid=message-actions><button></button>${time}</div></div>${asked + answer('')}</div>`));
+    await tail('<time>now</time>'); await is([], 'the last buttons below all rows');
+    await broken(() => tail('<time>now</time>'), [[all('time', 'e.remove()'), ['the time of an answer']]]);
     await chat(); await is([], 'an answered chat');
     await broken(chat, [
       [all('[data-testid=assistant-message]', `e.removeAttribute('data-turn-key')`), ['the answers of a chat']],
