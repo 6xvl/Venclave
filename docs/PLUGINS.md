@@ -212,6 +212,15 @@ The sidebar slides open and shut, and the chat moves with its edge. It changes n
 `page.js` sees that it did and moves the same elements from the old place to the new one. Without motion for those who have
 turned that off in Windows or Claude.
 
+## TidySidebar
+
+Search and New stand on top of Claude's sidebar, and settings, Venclave and the usage at the bottom. Claude's menu button, Back
+and Forward are out of sight, and in Code mode also Plugins and More. In Home mode these rows stay, because they are the way to
+the projects there. Turned off, all is as Claude made it.
+
+- Claude's own buttons are only moved or hidden with a style sheet. Only the two buttons at the bottom are added.
+- Nothing is hidden while one of the two places is missing, so after an update of Claude its own sidebar shows again.
+
 ## PdfOnDemand
 
 Claude starts its PDF add-on once per chat and once for itself, about 200 MB each, and never stops it. With this plugin all of

@@ -16,6 +16,7 @@ const TITLES = {
   ReloadChat: 'Reload a chat',
   SmartRouter: 'Smart Router',
   SmoothSidebar: 'Sliding sidebar',
+  TidySidebar: 'Tidy sidebar',
   ToThisPC: 'Continue on this PC',
   TurnCost: 'Answer costs',
   Undo: 'Undo edits',

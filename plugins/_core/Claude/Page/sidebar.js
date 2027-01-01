@@ -21,6 +21,21 @@ var SIDEBAR_FRAME = {
   without: 'the sliding sidebar',
 };
 
+// What is around the chats: the rows above them, the row at the bottom, and the buttons in the title bar.
+var SIDEBAR_NAV = {
+  search: '[data-action=search]', fresh: '[data-new-row]', rows: '[data-testid=nav-pin-rows]', venclave: '[data-plugins-v2]',
+  foot: '.df-footer-row', account: '[data-testid=user-menu-button]', caret: '.df-user-menu-caret',
+  hint: '[data-cds=Shortcut]', label: '[data-row-label]', title: '.sb-row-title',
+  menu: '[data-app-menu-trigger]', history: '[data-chrome-history]',
+};
+function navPoint(name, way, right) { return { name: name, when: '[data-recents-list]', ways: [way], right: right, without: 'the tidy sidebar' }; }
+// The block that holds the Search row and the New row.
+var SIDEBAR_TOP = navPoint('the top of the sidebar', function () {
+  return Array.from(document.querySelectorAll(SIDEBAR.list + ' ' + SIDEBAR_NAV.search), function (b) { return b.closest('ul').parentElement; });
+}, function (block) { return !!block.querySelector(SIDEBAR_NAV.fresh); });
+var SIDEBAR_FOOT = navPoint('the bottom of the sidebar', SIDEBAR.side + ' ' + SIDEBAR_NAV.foot, function (row) { return !!row.querySelector(SIDEBAR_NAV.account); });
+var SIDEBAR_CODE = { name: 'the Code mode', ways: [SIDEBAR.switcher + ' [data-mode=code][data-checked]'], right: function () { return true; } };
+
 // The whole block of Claude's list, next to what else is in the sidebar.
 function sidebarList() {
   var e = document.querySelector('[data-recents-list]');

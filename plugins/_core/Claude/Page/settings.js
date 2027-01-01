@@ -5,6 +5,8 @@ var SETTINGS_CLOSE = '[data-testid=settings-top-row] button,[data-testid=dialog-
 var SETTINGS_ICON = '[data-cds=Icon]';
 var SETTINGS_OPEN_ROW = SETTINGS_ROW + '[aria-current=page],' + SETTINGS_TAB + '[aria-selected=true]';
 
+function openSettings() { location.hash = '#settings/general'; }
+
 // Each is proven open by one of the others.
 var SETTINGS_POINTS = [
   ['the list in settings', 'the Venclave entry in settings', '[role=dialog] ' + SETTINGS_PANEL, ['[role=dialog] ' + SETTINGS_ROW, '[role=dialog] ' + SETTINGS_TAB + ':not(' + SETTINGS_PANEL + ' *)']],
