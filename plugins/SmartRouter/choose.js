@@ -1,6 +1,7 @@
 const { choose: legacy, sizes, jobs, defaults } = require('./legacy');
 const { preference, evidence } = require('./learning');
 const { selectModel } = require('./models');
+const { spare, says } = require('./spare');
 const clamp = x => Math.max(0, Math.min(1, x));
 
 function applicable(source, model) {
@@ -22,7 +23,7 @@ function pressure(source, model, now) {
     const remaining = Date.parse(w.resets) - now;
     return w.used * (remaining > 0 ? clamp(remaining / 3600000) : 1);
   }));
-  return { effective, raw, known: Boolean(windows.length) };
+  return { effective, raw, known: Boolean(windows.length), spare: spare(all, now) };
 }
 
 function choose(input) {
@@ -47,10 +48,11 @@ function choose(input) {
     if (!available(id) || used >= cap[id] && override !== id) continue;
     const strength = pref.ai === id ? ({ 'a little': 61, clearly: 175 })[pref.strength] ?? 0 : 0;
     const short = clamp((used - 80) / 20);
-    // Score = share/4 + (100 - used) + strength * (1 - short² * (3 - 2 * short)) + learned; short = clamp((used - 80)/20, 0, 1).
+    // Score = share/4 + (100 - used) + strength * (1 - short² * (3 - 2 * short)) + learned + what would be lost at a reset; short = clamp((used - 80)/20, 0, 1).
     const bonus = strength * (1 - short ** 2 * (3 - 2 * short));
     const learned = 220 * evidence(history, id, kind, size);
-    candidates.push({ id, score: override === id ? Infinity : weight[id] / 4 + 100 - used + bonus + learned, learned, bonus,
+    const lost = pref.strength === 'clearly' && pref.ai !== id ? 0 : usage[id].spare.points;
+    candidates.push({ id, score: override === id ? Infinity : weight[id] / 4 + 100 - used + bonus + learned + lost, learned, bonus, lost,
       agent: id === 'claude' ? 'general-purpose' : 'providers:codex', model: model[id] });
   }
   const known = fresh && ['claude', 'codex'].every(id => by[id]?.ready && by[id].staleAt == null && usage[id].known);
@@ -73,6 +75,7 @@ function choose(input) {
   const topic = { ui: 'UI', debug: 'debugging', plan: 'planning' }[kind] ?? kind;
   const why = override ? `You always prefer it for ${topic}.`
     : usage[other].known && (usage[other].raw >= 100 || usage[other].effective >= cap[other]) ? `${name} has ${Math.round(100 - usage[other].raw)}% left on its tightest limit.`
+    : rival && winner.lost && winner.score - winner.lost <= rival.score ? says(usage[winner.id].spare)
     : rival && winner.learned > rival.learned && winner.score - rival.score <= winner.learned - rival.learned ? `It has a better recent record for ${topic}.`
     : winner.bonus ? `You prefer it for ${topic}.`
     : rival && usage[winner.id].effective < usage[other].effective ? `It has more subscription room than ${name}, which has ${Math.round(100 - usage[other].raw)}% left.`
