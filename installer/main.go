@@ -247,7 +247,7 @@ func refreshStatus() {
 			if msg, err := os.ReadFile(asarRepairErrorFile()); err == nil && strings.TrimSpace(string(msg)) != "" {
 				status.Error = strings.TrimSpace(string(msg))
 			} else {
-				status.Error = "Venclave needs repair"
+				status.Error = "Venclave CC needs repair"
 			}
 		}
 	}
@@ -395,7 +395,7 @@ func readConfig() (map[string]any, error) {
 		return nil, err
 	}
 	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\xEF\xBB\xBF")), &cfg); err != nil || cfg == nil {
-		return nil, fmt.Errorf("config.json has a mistake: %w: %w", err, said("Venclave's settings file has a mistake. The log says more."))
+		return nil, fmt.Errorf("config.json has a mistake: %w: %w", err, said("Venclave CC's settings file has a mistake. The log says more."))
 	}
 	return cfg, nil
 }

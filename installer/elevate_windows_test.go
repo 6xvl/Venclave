@@ -31,7 +31,7 @@ func TestPlainSaysWhatToDo(t *testing.T) {
 		{file(syscall.ERROR_ACCESS_DENIED), "Windows blocked the change"},
 		{file(32), "Claude is still in use"},
 		{file(112), "The disk is full"},
-		{file(225), "Your antivirus blocked Venclave"},
+		{file(225), "Your antivirus blocked Venclave CC"},
 		{file(1), "Something went wrong"},
 		{fmt.Errorf("%w: %w", errNotStarted, errCancelled), "Choose Yes"},
 		{&toolError{tool: "takeown", path: `C:\x\claude.exe`, out: "FEHLER: Zugriff verweigert", err: errors.New("exit status 1")}, "Windows blocked the change"},

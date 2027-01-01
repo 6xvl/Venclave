@@ -70,7 +70,7 @@ var (
 	rLink    = rect{140, 246, 120, 26}
 	rClose   = rect{362, 10, 28, 28}
 	rTheme   = rect{10, 10, 28, 28}
-	rMark    = rect{86, 88, 70, 48}
+	rMark    = rect{y: 88, w: 70, h: 48} // x follows the name, set where that is drawn
 )
 
 const (
@@ -120,14 +120,14 @@ func currentPage() page {
 		}
 		return page{note: "Install Node.js 22 or newer first.", primary: "Check again", onPrimary: check, bad: true}
 	case scrConfirm:
-		return page{note: "Restore Claude's original files and remove Venclave? Your plugins stay.", primary: "Restore Claude", onPrimary: startUninstall, link: "Cancel", onLink: func() { show(scrStart, moodNo) }}
+		return page{note: "Restore Claude's original files and remove Venclave CC? Your plugins stay.", primary: "Restore Claude", onPrimary: startUninstall, link: "Cancel", onLink: func() { show(scrStart, moodNo) }}
 	case scrDone:
 		return page{note: ui.doneNote, primary: "Done", onPrimary: closeWindow}
 	case scrFailed:
 		return page{note: ui.failure, primary: "Try again", onPrimary: ui.retry, link: "Show log", onLink: showLog, bad: true}
 	}
 	if status.Error != "" {
-		return page{note: "Venclave needs repair", primary: "Repair", onPrimary: startRepair, link: "Restore Claude", linkSound: "ask", onLink: func() { show(scrConfirm, moodAsk) }, bad: true}
+		return page{note: "Venclave CC needs repair", primary: "Repair", onPrimary: startRepair, link: "Restore Claude", linkSound: "ask", onLink: func() { show(scrConfirm, moodAsk) }, bad: true}
 	}
 	if status.Installed {
 		return page{note: "Plugins for Claude Desktop", primary: "Update", onPrimary: startInstall, link: "Restore Claude", linkSound: "ask", onLink: func() { show(scrConfirm, moodAsk) }}
@@ -154,7 +154,7 @@ func check() {
 }
 
 func startInstall() {
-	run("Installing Venclave", "Venclave is installed. Open Claude if it doesn't reopen.", moodWork, moodCheer, "done", startInstall, func() error {
+	run("Installing Venclave CC", "Venclave CC is installed. Open Claude if it doesn't reopen.", moodWork, moodCheer, "done", startInstall, func() error {
 		if err := install(); err != nil {
 			return err
 		}
@@ -164,7 +164,7 @@ func startInstall() {
 }
 
 func startRepair() {
-	run("Repairing Venclave", "Venclave is repaired. Open Claude if it doesn't reopen.", moodWork, moodCheer, "done", startRepair, func() error {
+	run("Repairing Venclave CC", "Venclave CC is repaired. Open Claude if it doesn't reopen.", moodWork, moodCheer, "done", startRepair, func() error {
 		if err := repairFromInstaller(); err != nil {
 			return err
 		}
@@ -175,7 +175,7 @@ func startRepair() {
 }
 
 func startUninstall() {
-	run("Restoring Claude", "Claude is restored and Venclave is removed. Open Claude if it doesn't reopen.", moodPack, moodBye, "bye", startUninstall, uninstall)
+	run("Restoring Claude", "Claude is restored and Venclave CC is removed. Open Claude if it doesn't reopen.", moodPack, moodBye, "bye", startUninstall, uninstall)
 }
 
 func run(doing, done string, during, after mood, successSound string, retry func(), job func() error) {
@@ -226,7 +226,7 @@ func show(at screen, react mood) {
 	ui.mark.play(react, clock())
 	animate()
 	// Screen readers read the title: the drawn text itself is only a picture to them.
-	title := "Venclave Setup"
+	title := "Venclave CC Setup"
 	if n := currentPage().note; n != "" {
 		title += " - " + n
 	}
@@ -432,12 +432,13 @@ func paint(c *canvas) {
 	p := currentPage()
 
 	const wordSize, markW, gap = 38, 66, 8
-	wordW := c.measure("Venclave", serif, wordSize)
+	wordW := c.measure("Venclave CC", serif, wordSize)
 	left := (winW - markW - gap - wordW) / 2
+	rMark.x = left
 	now := ui.mark.at(clock())
 	now = now.with(ui.feel)
 	drawMark(c, float64(left+markW/2), 130.5, 44, now, tint(colClay, col.bad, float32(now.bad)*0.8))
-	c.text("Venclave", serif, wordSize, left+markW+gap, 113, col.ink)
+	c.text("Venclave CC", serif, wordSize, left+markW+gap, 113, col.ink)
 
 	ink := col.quiet
 	if p.bad {
@@ -725,7 +726,7 @@ func runWindow() {
 	sh, _, _ := metric.Call(1)
 	w, h := uintptr(winW*ui.scale), uintptr(winH*ui.scale)
 	const style = 0x80000000 | 0x00080000 | 0x00020000 // popup, system menu, minimize
-	ui.hwnd, _, _ = user32.NewProc("CreateWindowExW").Call(0x40000, uintptr(unsafe.Pointer(class.name)), uintptr(unsafe.Pointer(utf16("Venclave Setup"))), style, (sw-w)/2, (sh-h)/2, w, h, 0, 0, inst, 0)
+	ui.hwnd, _, _ = user32.NewProc("CreateWindowExW").Call(0x40000, uintptr(unsafe.Pointer(class.name)), uintptr(unsafe.Pointer(utf16("Venclave CC Setup"))), style, (sw-w)/2, (sh-h)/2, w, h, 0, 0, inst, 0)
 	if ui.hwnd == 0 {
 		return
 	}

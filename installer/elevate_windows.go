@@ -164,7 +164,7 @@ func plain(err error) string {
 	case code == 39, code == 112: // disk full
 		return "The disk is full. Make some room and try again."
 	case code == 225, code == 226: // virus infected or deleted
-		return "Your antivirus blocked Venclave. Allow it there and try again."
+		return "Your antivirus blocked Venclave CC. Allow it there and try again."
 	case code == syscall.ERROR_ACCESS_DENIED, errors.As(err, &tool):
 		return "Windows blocked the change. Check your antivirus."
 	}

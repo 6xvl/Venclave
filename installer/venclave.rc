@@ -8,8 +8,8 @@ BEGIN
   BEGIN
     BLOCK "040904b0"
     BEGIN
-      VALUE "FileDescription", "Venclave Setup"
-      VALUE "ProductName", "Venclave"
+      VALUE "FileDescription", "Venclave CC Setup"
+      VALUE "ProductName", "Venclave CC"
       VALUE "FileVersion", "0.2.2"
       VALUE "ProductVersion", "0.2.2"
       VALUE "OriginalFilename", "VenclaveInstaller.exe"
