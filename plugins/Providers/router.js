@@ -87,7 +87,7 @@ function parse(raw) {
   catch { throw new Refused(400, 'The request is not JSON.'); }
 }
 
-function prepare(asked, { model, format, room, requested, capacity, count, chat, provider, usage, lean, active }) {
+function prepare(asked, { model, format, room, requested, capacity, count, chat, keeps, provider, usage, lean, active }) {
   const original = plain(asked);
   lean ??= !!chat && !asked.messages.some(m => m.role === 'assistant') && original.tools?.some(t => catalog.recallName.test(t.name)) === true;
   const lists = lean ? catalog.compact(original) : { ask: original, entries: [] };
@@ -101,8 +101,8 @@ function prepare(asked, { model, format, room, requested, capacity, count, chat,
     copy.max_tokens = reserve(capacity, requested);
     size += tokens(copy.max_tokens) - tokens(requested);
   }
-  const body = count ? null : JSON.stringify(SHAPES[format].ask(copy, { chat, provider, usage }));
-  return { size, cuts, body, lean, active: selected.active, hidden: selected.hidden, recall: selected.recall,
+  const shaped = count ? null : SHAPES[format].ask(copy, { chat, keeps, provider, usage }), body = shaped && JSON.stringify(shaped);
+  return { size, cuts, body, talk: keeps && shaped?.prompt_cache_key, lean, active: selected.active, hidden: selected.hidden, recall: selected.recall,
     entries: count ? [] : [...lists.entries, ...(selected.entries || [])], tools: ask.tools?.map(({ name }) => ({ name })) };
 }
 
@@ -278,7 +278,7 @@ async function handle(req, res, providers, secret, keyOf, limits, log, pool, gon
     }
     if (capacity < 2) throw new Refused(400, 'This model has no room for this chat. Pick a model with more room.');
     room = Math.min(capacity - reserve(capacity, requested), guess);
-    return { model: ask.model, format, room, requested, capacity, count, chat, provider: id, usage: provider.usage, lean: mode?.lean, active: mode?.active };
+    return { model: ask.model, format, room, requested, capacity, count, chat, keeps: !!provider.keeps, provider: id, usage: provider.usage, lean: mode?.lean, active: mode?.active };
   }
   for (let attempt = 0; ; attempt++) {
     const done = large ? await pool.submit(raw, options, left.signal) : prepare(asked, options(asked));
@@ -294,7 +294,7 @@ async function handle(req, res, providers, secret, keyOf, limits, log, pool, gon
     headers ||= { ...(provider.key && { 'x-api-key': login }), ...(provider.headers && provider.headers()) };
     reply = await fetch(provider.url, {
       method: 'POST', signal: left.signal, ...((provider.own || provider.key) && { redirect: 'error' }),
-      headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', ...headers },
+      headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', ...headers, ...(done.talk && { [provider.keeps]: done.talk }) },
       body: done.body,
     }).catch(e => { throw left.signal.aborted ? e : new Refused(502, `${provider.name} doesn't answer. Is it running?`); });
     let error;

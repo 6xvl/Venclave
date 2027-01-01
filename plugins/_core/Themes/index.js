@@ -3,6 +3,8 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const { windows, run } = require('../Claude/App/pages');
+const { listen, owned } = require('../Claude/report');
 const { definePlugin } = require('../../_api');
 const check = require('./check');
 
@@ -92,30 +94,18 @@ module.exports = definePlugin({
   defaultEnabled: true,
   settings: SETTINGS,
   async start(ctx) {
-    const st = { ours: path.join(ctx.pluginDir, 'themes'), own: path.join(ctx.userDir, 'themes'), chosen: {}, pages: new Map(), watch: null, soon: null };
+    const st = { ours: path.join(ctx.pluginDir, 'themes'), own: path.join(ctx.userDir, 'themes'), chosen: {}, watch: null, soon: null };
     for (const key of Object.keys(SETTINGS)) st.chosen[key] = await ctx.venclave.setting(key);
-    const script = `(function(){${['../icons.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n')}\n})()`;
-    const { app, webContents } = ctx.electron;
-    const claude = wc => { try { return !wc.isDestroyed() && new URL(wc.getURL()).origin === 'https://claude.ai'; } catch (e) { return false; } };
-    const run = (wc, code) => { if (claude(wc)) Promise.resolve(wc.executeJavaScript(code, true)).catch(() => {}); };
+    const script = `(function(){${['../icons.js', '../Claude/find.js', '../Claude/Page/answers.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n')}\n})()`;
     const put = () => `window.__VenclaveThemes && window.__VenclaveThemes.apply(${JSON.stringify(wanted(st))});0`;
-    st.apply = () => { if (active === st) for (const wc of st.pages.keys()) run(wc, put()); };
-    st.leave = () => {
-      app.removeListener('web-contents-created', st.made);
-      for (const [wc, { load, gone }] of st.pages) if (!wc.isDestroyed()) { wc.removeListener('dom-ready', load); wc.removeListener('destroyed', gone); run(wc, 'window.__VenclaveThemes && window.__VenclaveThemes.leave();0'); }
-    };
-    const track = wc => {
-      const load = () => { if (active === st) run(wc, script + ';' + put()); };
-      wc.on('dom-ready', load);
-      const gone = () => st.pages.delete(wc);
-      wc.once('destroyed', gone);
-      st.pages.set(wc, { load, gone });
-      load();
-    };
-    st.made = (_e, wc) => track(wc);
     active = st;
-    app.on('web-contents-created', st.made);
-    webContents.getAllWebContents().forEach(track);
+    const { pages, stop } = windows(ctx, async (wc, signal) => {
+      await run(wc, owned(ctx, script + ';' + put()));
+      if (!signal.aborted) listen(ctx, code => signal.aborted ? undefined : run(wc, code));
+    },
+      wc => run(wc, 'window.__VenclaveThemes && window.__VenclaveThemes.leave();0'));
+    st.apply = () => { if (active === st) for (const wc of pages.keys()) run(wc, put()).catch(() => {}); };
+    st.leave = stop;
     this.look(st);
     askFonts();
   },

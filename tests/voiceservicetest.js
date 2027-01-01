@@ -4,7 +4,11 @@ const { create } = require('../plugins/_core/voices');
 const { sameAddress } = require('../plugins/_core/engines-here');
 const failure = require('../plugins/_core/voice-failure');
 const queue = require('../plugins/_core/Notices/queue');
-globalThis.__claudePlugins ||= { dir: require('node:path').resolve(__dirname, '../plugins') };
+// The loader of Venclave 0.2.1 gives no queue: the plugins find it themselves, but only when the host has started it.
+globalThis.__claudePlugins = { dir: path.join(__dirname, '../plugins'), entries: new Map() };
+const stopped = () => { failure.show({ slot: 'old', name: 'Local', problem: { code: 'off' } }); return queue.visible().filter(n => n.slot === 'old').length; };
+assert.equal(stopped(), 0); globalThis.__claudePlugins.entries.set('Notices', { started: true }); assert.equal(stopped(), 1); failure.drop('old');
+globalThis.__claudePlugins = { noticeQueue: () => queue };
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'voices-'));
 const key = 'fixture-key-never-show-0810';
 const pcm = Buffer.from([3, 0, 4, 0]);

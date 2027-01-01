@@ -1,5 +1,7 @@
 const { createHash } = require('node:crypto');
 const { redact } = require('./worker');
+const { glance } = require('./marks');
+const { words, marks } = require('./words');
 
 const role = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 const loginOf = item => String(item?.user?.login || '').toLowerCase();
@@ -38,20 +40,23 @@ function classify(item, { login, own, watched, reviewers, repeated, type, edited
   return [false, 'No question or change request for you'];
 }
 
+const TRUSTED = 60 * 60 * 1000;
 const hash = value => createHash('sha256').update(value).digest('hex');
 const date = (...values) => values.map(value => typeof value === 'string' ? Date.parse(value) : NaN).find(Number.isFinite);
 const closeTime = row => date(row.closed_at, row.merged_at);
 const commentTime = row => date(row.updated_at, row.submitted_at, row.created_at);
 
-async function pulls(repos, mine, before, get, look = Date.now(), watch = [], skip = []) {
+async function pulls(repos, mine, before, request, look = Date.now(), watch = [], skip = []) {
   const stamp = at => ({ time: at ?? look, timeSource: at == null ? 'look' : 'github' });
   const when = at => `${new Date(at ?? look).toISOString()} (${at == null ? 'look time' : 'GitHub'})`;
-  const login = String((await get('user')).login || '').toLowerCase();
-  if (!/^[a-z0-9-]{1,39}$/.test(login)) throw Object.assign(Error('Sign in to GitHub.'), { code: 'GH_LOGIN' });
   const previous = before.pulls || {}, after = {}, events = [], skipped = [], errors = [];
   const keep = included(skip);
   const explicit = new Set(watch.filter(keep)), keys = new Set(explicit);
   const since = before.pullSince;
+  const open = [...new Set([...explicit, ...Object.keys(previous).filter(keep)])].filter(key => !previous[key]?.closed);
+  const { marked, get } = await glance({ keys: open, repos, mine, since }, request);
+  const login = String((await get('user')).login || '').toLowerCase();
+  if (!/^[a-z0-9-]{1,39}$/.test(login)) throw Object.assign(Error('Sign in to GitHub.'), { code: 'GH_LOGIN' });
   const newClosing = (row, old) => !old || old.closed && closeTime(row) > old.closedAt;
   let retryNew = false;
   async function pages(route, query, select = x => x, stop = () => false, forPR = false) {
@@ -98,7 +103,7 @@ async function pulls(repos, mine, before, get, look = Date.now(), watch = [], sk
   for (const [key, old] of Object.entries(previous)) {
     if (!keep(key)) { after[key] = { reset: true, closed: previous[key]?.closed }; continue; }
     if (old.closed) after[key] = old;
-    if (!old.closed && (mine ? old.own : repos.includes(key.split('#')[0]))) keys.add(key);
+    if (!old.closed && (mine ? old.own || old.retry != null : repos.includes(key.split('#')[0]))) keys.add(key);
   }
   for (const key of keys) {
     if (!keep(key)) { after[key] = { reset: true, closed: previous[key]?.closed }; continue; }
@@ -106,6 +111,10 @@ async function pulls(repos, mine, before, get, look = Date.now(), watch = [], sk
     if (!validRepo.test(repo) || !validNumber(number)) continue;
     const watched = explicit.has(key);
     const base = `repos/${repo}/pulls/${number}`, old = previous[key], skippedBefore = skipped.length;
+    const { mark, mergeable, checks: outcomes } = marked[key] || {};
+    // Only after two reads with the same mark, and for an hour at most: GitHub's answers can lag behind each other.
+    const age = look - old?.sure;
+    if (mark && old?.mark === mark && age >= 0 && age < TRUSTED && (!mine || old.own || watched)) { after[key] = old; continue; }
     const readPages = (route, query) => pages(route, query, undefined, undefined, true);
     try {
       const first = await get(base);
@@ -129,8 +138,11 @@ async function pulls(repos, mine, before, get, look = Date.now(), watch = [], sk
       const heard = old?.retry ?? (old?.reset ? undefined : old?.closedAt + 1);   // + 1: a comment sent with the closing is old
       const fresh = at => !firstSight || newPR || heard != null && at != null && at >= heard;
       const closedReason = merged ? 'PR merged' : 'PR closed';
-      const closeWake = own ? (merged ? String(first.merged_by?.login || '').toLowerCase() !== login : !!old && !old.closed) : watched && !!old;
-      const historical = !(fresh(closedAt) || old?.closed && !old.reset) || (closedAt < since && !(watched && old));
+      const historical = !(fresh(closedAt) || old?.closed && !old.reset) || (closedAt < since && (!old || old.closed && !watched));   // one that was open at the last look is news, however late it is read
+      const told = closed && !historical && (own ? merged || !!old && !old.closed : watched && !!old);
+      // Only the issue of a pull request names who closed it without a merge.
+      const closer = !told ? '' : loginOf({ user: merged ? first.merged_by : (await get(`repos/${repo}/issues/${number}`)).closed_by });
+      const closeWake = told && closer !== login;   // what the person did is no news to them
       if (closed && (!old || old.closed) && (historical || !closeWake)) {
         after[key] = { ...old, own, sha, closed, closedAt };
         if (!historical) {
@@ -148,7 +160,7 @@ async function pulls(repos, mine, before, get, look = Date.now(), watch = [], sk
       const people = new Set([...reviews, ...(first.requested_reviewers || []).map(user => ({ user }))].map(loginOf).filter(Boolean));
       const reasons = [], causes = [], records = [...discussion.map(x => ['comment', x]), ...inline.map(x => ['inline', x]), ...reviews.map(x => ['review', x])];
       const conflict = first.mergeable === false;
-      const state = after[key] = { own, sha, closed, closedAt: closed ? closedAt : undefined, conflict: conflict || (first.mergeable == null && old?.conflict), seen: {}, bots: [...(old?.bots || [])] };
+      const state = after[key] = { own, sha, closed, closedAt: closed ? closedAt : undefined, conflict: conflict || (first.mergeable == null && old?.conflict), seen: {}, lines: {}, bots: [...(old?.bots || [])] };
       const item = (reason, details, wake, at, login) => {
         if (!fresh(at)) return;
         if (wake) reasons.push({ reason, at, login });
@@ -161,6 +173,7 @@ async function pulls(repos, mine, before, get, look = Date.now(), watch = [], sk
         const prior = old?.seen?.[id], edited = prior && prior.split(':')[0] !== body;
         const at = commentTime(row);
         state.seen[id] = value;
+        state.lines[id] = marks(row.body);
         if (prior === value || prior && !prior.includes(':') && prior === hash(`${row.updated_at || ''} ${row.state || ''} ${row.body || ''}`)) continue;
         if (type === 'review' && row.state === 'CHANGES_REQUESTED' && decisive.get(loginOf(row)) !== row.id) continue;
         const bot = isBot(row);
@@ -170,11 +183,13 @@ async function pulls(repos, mine, before, get, look = Date.now(), watch = [], sk
         const [wake, reason] = classify(row, { login, own, watched, reviewers: people, repeated, type, edited });
         if (!fresh(at)) continue;
         if (wake) causes.push(`${when(at)} ${type} ${text(row.id, 24)} - ${text(loginOf(row), 50)} / ${text(row.author_association || 'unknown', 30)}: ${text(row.body, 700)}`);
-        item(edited ? `${type === 'inline' ? 'comment' : type} edited: ${reason}` : reason, `#${number} ${loginOf(row)}: ${text(row.body, 120)}`, wake, at, loginOf(row));
+        item(edited ? `${type === 'inline' ? 'comment' : type} edited: ${reason}` : reason, `#${number} ${loginOf(row)}: ${text(words(row.body, edited && old.lines?.[id]), 120)}`, wake, at, loginOf(row));
       }
       state.checks = {};
       const reported = [...(checks.check_runs || []).map(c => ({ key: `check:${c.app?.slug}:${c.name}`, name: c.name, at: date(c.completed_at, c.started_at), state: c.status === 'completed' ? c.conclusion : 'pending' })),
         ...(status.statuses || []).map(c => ({ key: `status:${c.context}`, name: c.context, at: date(c.updated_at, c.created_at), state: c.state }))];
+      const bad = list => JSON.stringify([...new Set(list.filter(x => failed.has(x.state)).map(x => `${x.name}\n${x.state}`))].sort());
+      if (mark && first.mergeable != null && first.mergeable === mergeable && bad(outcomes) === bad(reported)) Object.assign(state, { mark, sure: old?.mark === mark ? look : undefined });
       const runs = [...new Map(reported.reverse().map(check => [check.key, check])).values()];
       for (const check of runs) {
         state.checks[check.key] = check.state;
@@ -185,7 +200,7 @@ async function pulls(repos, mine, before, get, look = Date.now(), watch = [], sk
       if (conflict && !old?.conflict) item('Merge conflict', first.title, own);
       if (opened) skipped.push(note('PR activity', 'PR opened', lifecycle, openedAt));
       if (justClosed) {
-        if (closeWake) item(closedReason, lifecycle, true, closedAt);
+        if (closeWake) item(closedReason, lifecycle, true, closedAt, closer);
         else if (!historical) skipped.push(note('PR activity', closedReason, lifecycle, closedTime));
       }
       if (old && old.sha !== sha && !reasons.length) item(loginOf(first.head) === login ? 'Your own action' : 'New head without an item that needs you', first.title, false);

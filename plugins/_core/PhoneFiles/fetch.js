@@ -28,7 +28,7 @@ function safe(id, name, bytes) {
 const nameIn = header => { try { return decodeURIComponent(/filename\*=utf-8''([^;]+)/i.exec(header ?? '')[1]); } catch { return ''; } };
 
 // `allowed(org)` is false when the app may not fetch files.
-function inbox({ fetch, allowed, root = path.join(os.homedir(), '.claude', 'uploads'), now = Date.now, wait = 5000 }) {
+function inbox({ ctx, fetch, allowed, root = path.join(os.homedir(), '.claude', 'uploads'), now = Date.now, wait = 5000 }) {
   const chats = new Map(), wakes = new Set();   // the engine's chat -> { reports, owed, through }: owed are the messages that went on without theirs
   const of = own => { if (!chats.has(own)) chats.set(own, { reports: [], owed: [], through: new Set() }); const it = chats.get(own), fresh = x => now() - x.at < KEEP; it.reports = it.reports.filter(fresh); it.owed = it.owed.filter(fresh); return it; };
   return {
@@ -46,7 +46,7 @@ function inbox({ fetch, allowed, root = path.join(os.homedir(), '.claude', 'uplo
     // The files of this chat's next message with a notice, `count` of them by its text: [path]. Each such message takes one
     // report, also when it wants none of the files (count 0), so that no file gets to another message.
     async take(app, own, count, signal) {
-      const chat = [...(app?.sessions?.values() ?? [])].find(c => c.cliSessionId === own), org = app?.managerOAuthAccount?.()?.orgId;
+      const chat = [...(app?.sessions?.values() ?? [])].find(c => c.cliSessionId === own), org = require('../Claude/App/account').account(app, ctx)?.orgId;
       if (!further(chat) || !org || !ID.test(own)) throw Error('not a chat on a further account');
       if (!of(own).reports.length) await new Promise(done => {
         const end = () => { clearTimeout(timer); wakes.delete(look); done(); }, look = () => { if (of(own).reports.length) end(); }, timer = setTimeout(end, wait);

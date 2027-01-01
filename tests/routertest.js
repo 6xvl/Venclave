@@ -252,7 +252,7 @@ const pick = (data, size = 'medium', job = 'code', shares) => choose({ limits: d
     return module.exports;
   };
   const baseline = loadOrigin('choose.js', requireRouter);
-  const oldAdvise = loadOrigin('index.js', id => id === './choose' ? baseline : requireRouter(id)).advise;
+  const oldAdvise = loadOrigin('index.js', id => id === './choose' ? baseline : requireRouter(id === '../_core/chats' ? '../_core/Claude/App/chats' : id)).advise;
   for (const size of baseline.sizes) for (const job of baseline.jobs) {
     for (const a of [null, 0, 50, 79, 80, 95, 100]) for (const b of [null, 0, 50, 89, 90, 100]) {
       for (const catalog of [[], [{ id: 'codex', model: models[0], models }, { id: 'local', model: 'Qwen' }], [{ id: 'codex', model: 'unknown', models: ['unknown'] }, { id: 'deepseek', model: 'deepseek-flash' }]]) {
@@ -296,6 +296,10 @@ const pick = (data, size = 'medium', job = 'code', shares) => choose({ limits: d
   assert.equal(accept({}, () => false), false);
   assert.equal(accept({}), true);
   assert.equal(accept({}), false);
+  const grown = tickets.issue({ ...work, size: 'large', asked: 'toggle' }); let kept;
+  assert.equal(tickets.accept({ id: grown, ...work, size: 'medium' }, () => true), false);
+  assert.equal(tickets.accept({ id: grown, ...work, size: 'toggle' }, value => { kept = value; return true; }), true, 'the size that was asked still fits');
+  assert.equal(kept.size, 'large', 'and what is learned is about the real one');
   const expiring = tickets.issue(work);
   clock += 86400000;
   assert.equal(accept({ id: expiring }), false);
@@ -445,6 +449,38 @@ const pick = (data, size = 'medium', job = 'code', shares) => choose({ limits: d
   assert.deepEqual(one.map(l => l.why), ['unknown', 'unknown', 'unknown', 'paid']);
   assert.match(await advise('medium', 'code', read, {}, () => []), /Best: none/);
 
+  const { measure, mentions, sizeOf } = require('../plugins/SmartRouter/size');
+  assert.deepEqual([0, 1, 2, 3, 4, 15, 16, 900].map(sizeOf), ['toggle', 'toggle', 'small', 'small', 'medium', 'medium', 'large', 'large']);
+  const code = fs.mkdtempSync(path.join(os.tmpdir(), 'venclave-size-'));
+  try {
+    const git = (...args) => require('node:child_process').execFileSync('git', ['-C', code, ...args], { windowsHide: true });
+    git('init', '-q'); fs.writeFileSync(path.join(code, '.gitignore'), 'built/\n'); fs.mkdirSync(path.join(code, 'built'));
+    for (let i = 0; i < 20; i++) fs.writeFileSync(path.join(code, `file ${i}.js`), i < 16 ? 'logIn(user);\n' : i < 18 ? 'logInAgain(); --all\n' : '');
+    fs.writeFileSync(path.join(code, 'built/out.js'), 'logIn();');
+    assert.equal(await mentions(code, ['logIn'], 5000), 16, 'whole names, files not added yet too, nothing ignored');
+    assert.equal(await mentions(code, ['logIn', 'logInAgain'], 5000), 18, 'a file counts once');
+    assert.equal(await mentions(code, ['--all'], 5000), 2, 'a name is never an option');
+    assert.equal(await mentions(code, ['nowhereAtAll'], 5000), 0);
+    const trap = path.join(code, 'ran'); git('config', 'core.fsmonitor', `touch "${trap.replaceAll('\\', '/')}"; false`);
+    git('config', 'submodule.recurse', 'true'); assert.equal(await mentions(code, ['logIn'], 5000), 16);
+    await mentions(code, ['logIn'], 5000); assert.equal(fs.existsSync(trap), false, 'the folder starts no program of its own');
+    for (const [folder, names] of [[code, []], [code, ['a']], ['here', ['logIn']], ['\\\\server\\share', ['logIn']], [path.join(code, 'gone'), ['logIn']], [code + '\0', ['logIn']]]) assert.equal(await mentions(folder, names, 5000), null);
+    const ask = (more, files = 16) => measure({ size: 'small', job: 'code', folder: code, names: ['logIn'], ...more }, async () => files);
+    assert.deepEqual(await ask({}), { size: 'large', failed: undefined, note: 'Treat as large, not small: 16 files mention it. ' });
+    assert.deepEqual(await ask({ size: 'large' }, 1), { size: 'large', failed: undefined, note: '' }, 'never smaller than asked');
+    assert.deepEqual(await ask({}, null), { size: 'small', failed: undefined, note: '' });
+    assert.deepEqual(await ask({ job: 'read' }), { size: 'small', failed: undefined, note: '' });
+    assert.deepEqual(await ask({ failed: true }, null), { size: 'small', failed: true, note: 'The last try failed: take a stronger one. ' });
+    for (const [job, kind] of [['code'], ['read'], ['code', 'ui'], ['code', 'debug'], ['read', 'research']]) for (const size of ['toggle', 'small', 'medium', 'large']) {
+      const said = await advise(size, job, async () => limits(10, 20, true).map(l => ({ windows: [], ...l })), {}, () => [{ id: 'codex', model: models[0], models }], kind, null, null, null, 'claude-opus-5', undefined, measure({ size, job, failed: true }));
+      assert.doesNotMatch(said.split('\n').at(-1), /this chat|This chat|sonnet|-sol|-luna|qwen/i, `${job} ${kind} ${size}: ${said}`);
+    }
+    assert.equal((await ask({ size: 'huge' })).size, 'huge', 'a wrong size is still refused');
+    const told = [], grew = await advise('small', 'code', async () => limits(10, 20), {}, () => [{ id: 'codex', model: models[0], models }], 'code', null, null, null, null, route => { told.push(route); return 'x'; }, ask({}));
+    assert.match(grew, /^Treat as large, not small: 16 files mention it\. /);
+    assert.deepEqual([told[0].size, told[0].asked], ['large', 'small']);
+  } finally { fs.rmSync(code, { recursive: true, force: true }); }
+
   const capture = async (enabled, live = enabled, afterStart = live, stillOn = enabled) => {
     const handlers = {}, put = [], name = 'mcp__plugin_smart-router__who_should_do_it';
     register((event, a, b) => { handlers[event] = b ? (...args) => { assert(a.tool.includes(args[1].tool)); return b(...args); } : a; return { catch() {} }; });
@@ -468,6 +504,7 @@ const pick = (data, size = 'medium', job = 'code', shares) => choose({ limits: d
   assert.match(first.context.blocks[0].text, /explicit AI choice takes precedence/);
   assert.match((await first.answer()).result, /size=small&job=code&session=test-session/, 'the chat is always told');
   assert.match((await first.answer({ kind: 'debug' })).result, /kind=debug&session=test-session/);
+  assert.match((await first.answer({ folder: 'E:\\\\a b', names: ['logIn', 'a&b'], failed: true })).result, /folder=E%3A%5C%5Ca\+b&failed=true&names=logIn&names=a%26b/);
   assert.match((await first.answer({ action: 'how_it_went', id: 'receipt', ai: 'codex', kind: 'debug', outcome: 'after_correction' })).result, /how_it_went\?id=receipt&ai=codex&kind=debug&size=small&outcome=after_correction/);
   assert.deepEqual((await capture(false)).put, []);
   assert.deepEqual((await capture(true, false)).put, []);

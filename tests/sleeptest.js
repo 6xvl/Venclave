@@ -119,7 +119,7 @@ function source() {
   for (const k of Object.keys(cardBefore)) assert.equal(Cards.prototype[k], cardBefore[k].value, k);
   assert.equal(life.config.armOnTurnComplete, 'when-hidden'); assert.equal(ears.size + news.size, 0);
   chat(life, 'off', true); turnEnds(life, 'off'); await go(60); assert(awake.has('off'), 'as Claude does it');
-  await plugin.start({ ...ctx, modules: {} }); assert.equal(log.length, 0); await go(3); assert(/another way/.test(log.pop())); plugin.stop();
+  await plugin.start({ ...ctx, modules: {} }); assert.equal(log.length, 0); await go(3); assert(/idle timer/.test(log.pop())); plugin.stop();
   // Claude loads it after the plugins; or the plugin is off before that.
   const later = {}; await plugin.start({ ...ctx, modules: later }); await go(0.5); later.b = ctx.modules.b; await go(0.2); assert.notEqual(Real.prototype.getTimeoutMs, before.getTimeoutMs); plugin.stop(); assert.equal(Real.prototype.getTimeoutMs, before.getTimeoutMs);
   const never2 = {}; await plugin.start({ ...ctx, modules: never2 }); plugin.stop(); never2.b = ctx.modules.b; await go(3); assert.equal(Real.prototype.getTimeoutMs, before.getTimeoutMs);

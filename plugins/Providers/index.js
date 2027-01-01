@@ -2,13 +2,14 @@ const voiceServices = require('../_core/voices');
 // Other providers in Claude's own chats. One file in `providers` is one that comes with Venclave; records.js has those the user added.
 const fs = require('fs'), path = require('path');
 const { Worker } = require('worker_threads');
+const { windows, run, install } = require('../_core/Claude/App/pages');
 const { definePlugin } = require('../_api');
 const { open } = require('./router');
 const older = require('./claude');
 const { claudeRooms } = require('./rooms');
-const { reload, give } = require('../_core/chats');
+const { reload, give } = require('../_core/Claude/App/chats');
 const { manager, mostUsed, untitled, titleModule, agentEnv } = require('./app');
-const { chats, engines, starters } = require('../_core/engines');
+const { chats, engines, starters } = require('../_core/Claude/App/engines');
 const { known: knownIn, isClaude, EARLIER } = require('../_core/known');
 const { records: recordsIn } = require('./records');
 const { keys: keysIn, binding } = require('./keys');
@@ -181,7 +182,7 @@ const plugin = definePlugin({
     const turn = active = { undo: [] }, over = () => active !== turn;
     const data = path.join(ctx.userDir, 'data'), agents = path.join(data, 'Providers');
     fs.mkdirSync(data, { recursive: true });
-    const modules = ctx.modules || process.mainModule.require('module')._cache;
+    const modules = require('../_core/Claude/App/modules').required(ctx);
     const known = knownIn(path.join(data, 'ProviderModels.json'), told(agents));
     const providerOf = known.of;
     const file = await ctx.venclave.setting('keys');
@@ -189,7 +190,7 @@ const plugin = definePlugin({
     const builtIn = load(path.join(ctx.pluginDir, 'providers')), records = recordsIn(path.join(data, 'ProviderList'), id => Object.hasOwn(builtIn, id)), keys = keysIn(path.join(data, 'ProviderKeys'));
     const logins = require('./handed').handed(keys, records, ctx.electron.safeStorage);
     const accounts = require('./claude-accounts').accounts(ctx.electron.app?.getPath?.('home') || require('os').homedir(), records,
-      file => [file || require('../_core/claude-code').claudeCode(ctx.electron.app.getPath('userData'))], id => !!known.providers()[id], text => ctx.venclave.notice({ type: 'problem', title: 'Claude account', text }), logins.get);
+      file => [file || require('../_core/Claude/Files/claude-code').claudeCode(ctx.electron.app.getPath('userData'))], id => !!known.providers()[id], text => ctx.venclave.notice({ type: 'problem', title: 'Claude account', text }), logins.get);
     turn.voices = voiceServices.create(data);
     turn.voiceLoop = voiceServices.loop;
     const providers = {};   // those that are on, as the router and the menu have them
@@ -327,10 +328,10 @@ const plugin = definePlugin({
     const heard = path.join(ctx.userDir, 'data', 'ProvidersChats');   // the chats whose engine has the plugin, by its own word
     fs.rmSync(heard, { recursive: true, force: true }); fs.mkdirSync(heard, { recursive: true });   // an older word could be of an engine that is gone
     const has = c => !!c.cliSessionId && fs.existsSync(path.join(heard, path.basename(c.cliSessionId)));
-    const namer = await titleModule(modules, f => process.mainModule.require(f));
+    const namer = await titleModule(modules, undefined, ctx);
     if (over()) return;
     const hook = left => {
-      const app = manager(modules);
+      const app = manager(modules, ctx);
       if (!app) {
         if (left) turn.timer = setTimeout(() => { try { hook(left - 1); } catch (e) { ctx.log(e.message); } }, AGAIN);
         else ctx.log('Claude keeps its chats in another way now, so nothing is changed');
@@ -346,7 +347,7 @@ const plugin = definePlugin({
       turn.undo.push(engines(starters(ctx.electron, modules), providerOf, router.env, agents, undefined, accounts.start));
       turn.undo.push(() => turn.given?.());
       turn.undo.push(catchUp(app, c => has(c) || !providerOf(c.model), ctx.log));
-      const titles = untitled(app, namer, text => calledBy(Object.values(told(agents)))(text), model => !!providerOf(model) && !Object.hasOwn(providers, providerOf(model)));
+      const titles = untitled(app, namer, text => calledBy(Object.values(told(agents)))(text), model => !!providerOf(model) && !Object.hasOwn(providers, providerOf(model)), ctx);
       if (titles) turn.undo.push(titles); else ctx.log('Claude names chats in another way now, so a private message could reach it by that. @ offers no agents.');
       const safe = () => titles ? [...app.sessions.values()].filter(c => c.query && has(c)).map(c => c.sessionId).sort() : [];
       const chatSize = async id => {
@@ -398,16 +399,9 @@ const plugin = definePlugin({
 });
 
 function pages(ctx, turn, shown, ask, chatSize, want, pick) {
-  const code = ['../_core/motion.js', '../_core/icons.js', '../_core/speech.js', 'switchline.js', 'menu.js', 'pings.js', 'pingpanel.js', 'slashmenu.js', 'page.js', 'voice.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
+  const code = ['../_core/motion.js', '../_core/icons.js', '../_core/speech.js', '../_core/Claude/find.js', ...['messagebox', 'sources', 'slashmenu', 'modelmenu', 'voicebutton'].map(f => '../_core/Claude/Page/' + f + '.js'), 'switchline.js', 'menu.js', 'pings.js', 'pingpanel.js', 'slashmenu.js', '../_core/Claude/Page/answers.js', 'page.js', 'voice.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
   let now = shown();
   const script = () => `(function(all){var MODELS=all[0],PROVIDERS=[{name:'Anthropic'}].concat(all[1]),TOP=all[2],AGENTS=all[3],SENDERS=all[4],SAFE=all[5];\n${code}\n})(${now});0`;
-  const { app, webContents } = ctx.electron, tracked = new Map();
-  const run = (wc, code) => {
-    let claude = false;
-    try { claude = !wc.isDestroyed() && new URL(wc.getURL()).origin === 'https://claude.ai'; } catch (e) {}
-    if (!claude) return Promise.reject(new Error('not a Claude page'));
-    return wc.executeJavaScript(code, true);
-  };
   const voiceLoop = async (wc, signal) => {
     let latest;
     const cancel = () => latest?.abort();
@@ -446,39 +440,17 @@ function pages(ctx, turn, shown, ask, chatSize, want, pick) {
       if (!signal.aborted) await run(wc, `window.__VenclaveProviders?.load(${JSON.stringify(id)}, ${JSON.stringify(chat)});0`);
     }
   };
-  const track = wc => {
-    if (tracked.has(wc)) return;
-    const page = { ready, gone, loop: null };
-    async function ready() {
-      page.loop?.abort();
-      const { signal } = page.loop = new AbortController();
-      try {
-        await run(wc, 'window.__VenclaveVoice?.leave?.();window.__VenclaveSpeech?.leave?.();0');
-        if (!signal.aborted) await run(wc, script());
-        if (!signal.aborted) {
-          turn.voiceLoop?.(turn.voices, wc, run, signal).catch(() => {});
-          sizeLoop(wc, signal).catch(() => {}); await voiceLoop(wc, signal);
-        }
-      } catch {}
-    }
-    function gone() { page.loop?.abort(); tracked.delete(wc); }
-    tracked.set(wc, page); wc.on('dom-ready', ready); wc.once('destroyed', gone); ready();
-  };
-  const made = (_e, wc) => track(wc);
-  app.on('web-contents-created', made);
-  webContents.getAllWebContents().forEach(track);
-  turn.undo.push(() => {
-    app.removeListener('web-contents-created', made);
-    for (const [wc, { ready, gone }] of tracked) {
-      gone();
-      if (wc.isDestroyed()) continue;
-      wc.removeListener('dom-ready', ready);
-      wc.removeListener('destroyed', gone);
-      run(wc, 'window.__VenclaveVoice?.leave?.();window.__VenclaveSpeech?.leave?.();window.__VenclaveProviders?.leave();0').catch(() => {});
-    }
-  });
+  const { pages: tracked, stop } = windows(ctx, async (wc, signal) => {
+    await run(wc, 'window.__VenclaveVoice?.leave?.();window.__VenclaveSpeech?.leave?.();0');
+    if (!signal.aborted) await install(ctx, wc, script(), signal);
+    if (signal.aborted) return;
+    turn.voiceLoop?.(turn.voices, wc, run, signal).catch(() => {});
+    sizeLoop(wc, signal).catch(() => {});
+    await voiceLoop(wc, signal);
+  }, wc => run(wc, 'window.__VenclaveVoice?.leave?.();window.__VenclaveSpeech?.leave?.();window.__VenclaveProviders?.leave();0'));
+  turn.undo.push(stop);
   const room = (model, room) => { for (const wc of tracked.keys()) run(wc, `window.__VenclaveProviders?.room(${JSON.stringify(model)}, ${room});0`).catch(() => {}); };
-  return { room, refresh: () => { const next = shown(); if (next === now) return; now = next; for (const wc of tracked.keys()) run(wc, script()); } };
+  return { room, refresh: () => { const next = shown(); if (next === now) return; now = next; for (const [wc, page] of tracked) if (page.loop && !page.loop.signal.aborted) install(ctx, wc, script(), page.loop.signal); } };
 }
 
 module.exports = Object.assign(plugin, { recordsIn, services: require('./services'), tab: () => active && active.tab, voices: () => active?.voices, catchUp, keyIn, look, shortNames, callable, calledBy, senders, helpers, writeAgents });

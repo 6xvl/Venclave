@@ -101,8 +101,8 @@ const html = `<!doctype html><html class="cds-root" data-mode="dark"><meta chars
   const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/epitaxy', on: () => made.push(1), once: () => made.push(1), removeListener: () => made.pop(), executeJavaScript: code => {
     if (code.startsWith('window.__VenclaveInbox?.update(')) modelUpdates++;
     if (code.includes('window.__VenclaveInbox?.modelAssets(')) modelAssets++;
-    return ev(code.replace("function claudeLogo() { return inScripts", "function claudeLogo() { if (window.failFixtureLogo) { window.logoAttempts++; return Promise.resolve(''); } return Promise.resolve('M50 5L56 38L85 22L66 47L96 52L65 60L81 86L55 70L48 97L42 68L16 87L32 61L4 55L32 48L15 24L41 38Z'); } function unusedLogo() { return inScripts")); } };
-  const ctx = { modules: { fixture: { exports: { claudeCodeSessionManager: manager } } }, pluginDir: DIR, venclave: { get: async k => saved[k] ? JSON.parse(saved[k]) : null, set: async (k, v) => { saved[k] = JSON.stringify(v); } }, electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
+    return ev(code.replace('SURE = 5000', 'SURE = 700').replace("function claudeLogo() { return inScripts", "function claudeLogo() { if (window.failFixtureLogo) { window.logoAttempts++; return Promise.resolve(''); } return Promise.resolve('M50 5L56 38L85 22L66 47L96 52L65 60L81 86L55 70L48 97L42 68L16 87L32 61L4 55L32 48L15 24L41 38Z'); } function unusedLogo() { return inScripts")); } };
+  const logs = [], ctx = { log: t => logs.push(t), modules: { fixture: { exports: { claudeCodeSessionManager: manager } } }, pluginDir: DIR, venclave: { get: async k => saved[k] ? JSON.parse(saved[k]) : null, set: async (k, v) => { saved[k] = JSON.stringify(v); } }, electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
   const now = Date.now(), min = 60000;
   const one = (id, title, ago, more = {}, cwd = 'E:\\Projects\\Venclave') => ({ ref: { kind: 'code', id }, title, updatedAtMs: now - ago, isRunning: false, pendingPermissions: 0, liveStatus: 'idle', hasError: false, isUnread: false, isStarred: false, source: { kind: 'code', data: { cwd } }, ...more });
   const says = (cwd, postTurnSummary, more) => ({ source: { kind: 'code', data: { cwd, postTurnSummary, ...more } } }), scratch = 'C:\\x\\scratch-2026-12-25-445edc';
@@ -375,6 +375,14 @@ const html = `<!doctype html><html class="cds-root" data-mode="dark"><meta chars
         } finally { gate.close(); }
       } finally { delay.disable(); plugin.stop(); fs.rmSync(home, { recursive: true }); }
     }
+    // A list of chats that can't be read is told. No local chat, or a list that reads well, is no fault.
+    plugin.stop(); await nap(100); sessions.clear(); await ev(`show([]);0`); await plugin.start(ctx);
+    const look = async js => { await ev(`${js};document.body.append(document.createElement('i'));0`); await nap(1500); return logs.filter(l => /is missing/.test(l)); };
+    assert.deepEqual(await look('0'), [], 'no chats');
+    assert.deepEqual(await look(`show(${JSON.stringify([one('local_1', 'One', min)])})`), [], 'read well');
+    const told = await look(`now.list.memoizedProps.onOpen=null;document.querySelector('#native [data-row-key]').title='x'`);
+    assert.equal(told.length, 1, told.join()); assert.match(told[0], /"the chats in the sidebar" is missing in the page\. Without it: the inbox/);
+    plugin.stop(); await nap(100);
     console.log('inbox ok');
     return 0;
   } catch (e) { console.log(e.stack); return 1; } finally { plugin.stop(); await page.close(); }

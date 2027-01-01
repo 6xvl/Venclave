@@ -22,20 +22,13 @@ style.textContent = '[data-venclave-off]{display:none!important}'
 document.head.append(style);
 
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
-function api() { var web = window['claude.web']; return web && web.LocalSessions && web.LocalSessions.getContextUsage ? web.LocalSessions : null; }
 
-// Claude's part of the popup: the headline, the meter and the lists. What lies between, the setting for compacting, is kept.
-function theirs(popup) {
-  var line = popup.querySelector('[data-rail-context-summary]'), head = line && line.parentElement && line.parentElement.parentElement, box = head && head.parentElement;
-  return box ? { line: line, head: head, box: box } : null;
-}
 function hide(o, on) {
-  var t = theirs(o.popup);
+  var t = contextParts(o.popup);
   o.popup.querySelectorAll('[data-venclave-off]').forEach(function (e) { e.removeAttribute('data-venclave-off'); });
   if (!on || !t) return;
   t.head.setAttribute('data-venclave-off', '');
-  var lists = t.box.lastElementChild;
-  if (lists !== t.head && lists !== o.mine && !lists.querySelector('[role="combobox"]')) lists.setAttribute('data-venclave-off', '');
+  if (t.lists && t.lists !== o.mine) t.lists.setAttribute('data-venclave-off', '');
 }
 
 function draw(o) {
@@ -95,11 +88,11 @@ function shut(o) {
 
 function ask(o) {
   if (o.asking) return;
-  var t = theirs(o.popup);
+  var t = contextParts(o.popup);
   o.asking = true;
   o.seen = t && t.line.textContent;
   var late = new Promise(function (_, no) { setTimeout(no, PATIENCE, new Error('late')); });
-  var count = Promise.resolve().then(function () { return api().getContextUsage(o.chat, { detail: 'full' }); });
+  var count = Promise.resolve().then(function () { return contextApi().getContextUsage(o.chat, { detail: 'full' }); });
   Promise.race([count, late]).then(rowsOf, function () { return null; }).then(function (count) {
     o.asking = false;
     if (open !== o) return;
@@ -110,7 +103,7 @@ function ask(o) {
 
 function begin(popup, chat) {
   if (open) { if (open.popup === popup) return; shut(open); }
-  var t = theirs(popup);
+  var t = contextParts(popup);
   if (!t) return;
   var o = open = { popup: popup, chat: chat, mine: el('div', 'vc-ctx'), count: null, wide: null, plain: false };
   t.box.prepend(o.mine);
@@ -122,7 +115,7 @@ function begin(popup, chat) {
   ask(o);
   // Counted again while it is open and the chat goes on.
   o.timer = setInterval(function () {
-    var now = theirs(popup);
+    var now = contextParts(popup);
     if (!popup.isConnected || !now) return shut(o);
     if (o.mine.parentElement !== now.box) { now.box.prepend(o.mine); o.watch.disconnect(); o.watch.observe(now.box, { childList: true }); }
     if (!o.plain) hide(o, true);
@@ -132,22 +125,24 @@ function begin(popup, chat) {
 
 // The popup comes a few frames after the press.
 function pressed(e) {
-  var button = e.target instanceof Element && e.target.closest('button[aria-haspopup="dialog"]');
-  if (!button || !api()) return;
+  var button = e.target instanceof Element && contextOpener(e.target);
+  if (!button || !contextApi()) return;
   var tries = 30;
   (function look() {
-    var popup = button.getAttribute('aria-expanded') === 'true' && document.getElementById(button.getAttribute('aria-controls'));
-    if (popup && popup.querySelector('[data-rail-context-summary]')) {
+    var popup = contextPopup(button);
+    if (popup) {
       var chat = chatOf(button);
       if (chat && /^local_/.test(chat)) begin(popup, chat);
     } else if (tries--) requestAnimationFrame(look);
   })();
 }
 document.addEventListener('click', pressed, true);
+var unwatch = watchPoints([CONTEXT_POPUP, CHAT_OF]);
 
 window.__VenclaveContext = {
   leave: function () {
     document.removeEventListener('click', pressed, true);
+    unwatch();
     if (open) shut(open);
     style.remove();
     delete window.__VenclaveContext;

@@ -119,6 +119,11 @@ async function sizes(home) {
   console.log(`${(fs.statSync(file).size / 1e6).toFixed(0)} MB transcript: ${(performance.now() - start).toFixed(0)} ms, in the thread`);
   const ask = id => new Promise((done, fail) => new Worker(path.join(plugin, 'chatsize.js'), { workerData: { chatSize: id, root: home } }).once('message', done).once('error', fail));
   assert.equal((await ask(id)).size, 427002);
+  const config = path.join(home, 'custom');
+  fs.mkdirSync(path.join(config, 'projects', 'project'), { recursive: true });
+  fs.writeFileSync(path.join(config, 'projects', 'project', id + '.jsonl'), JSON.stringify(main));
+  const worker = new Worker(path.join(plugin, 'chatsize.js'), { workerData: { chatSize: id }, env: { CLAUDE_CONFIG_DIR: config, USERPROFILE: home } });
+  assert.equal((await require('node:events').once(worker, 'message'))[0].size, 427002);
   assert.equal(await ask('../x'), null);
 }
 
@@ -162,7 +167,8 @@ const HTML = `<!doctype html><style>
 
 async function menu() {
   const index = fs.readFileSync(path.join(plugin, 'index.js'), 'utf8'), start = index.indexOf('function pages(');
-  const pages = new Function('fs', 'path', index.slice(start, index.indexOf('\nmodule.exports', start)) + '; return pages;')(fs, path);
+  const { windows, run, install } = require('../plugins/_core/Claude/App/pages');
+  const pages = new Function('fs', 'path', 'windows', 'run', 'install', index.slice(start, index.indexOf('\nmodule.exports', start)) + '; return pages;')(fs, path, windows, run, install);
   const browser = await edge(HTML, { width: 1000, height: 560, shots: process.env.SHOTS }), { ev, over } = browser;
   const wc = Object.assign(new EventEmitter(), { isDestroyed: () => false, getURL: () => 'https://claude.ai/', executeJavaScript: code => ev(code) });
   const ago = Date.now() - MIN, asked = [], chats = { local_a: { size: 427000, shown: null, answered: { 'claude-wide': ago } }, local_b: { size: 90000, shown: null, answered: {} } };

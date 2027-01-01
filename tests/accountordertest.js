@@ -1,6 +1,6 @@
 // A chat on a further Claude account starts whatever plugin was switched on last, and only while Providers is on.
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
-const { engines } = require('../plugins/_core/engines');
+const { engines } = require('../plugins/_core/Claude/App/engines');
 const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'accountorder-')), guide = path.join(root, 'guide'), agents = path.join(root, 'agents');
 for (const folder of [guide, agents]) { fs.mkdirSync(path.join(folder, '.claude-plugin'), { recursive: true }); fs.writeFileSync(path.join(folder, '.claude-plugin', 'plugin.json'), '{}'); }
 const program = 'C:/claude-code/1/abc/claude.exe', args = ['--model', 'claude-2:opus', '--input-format', 'stream-json', '--session-id', 's'];

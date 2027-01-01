@@ -15,4 +15,5 @@ function claudeCode(userData) {
   return found[0].file;
 }
 
-module.exports = { claudeCode };
+const configDir = () => process.env.CLAUDE_CONFIG_DIR || path.join(require('node:os').homedir(), '.claude');
+module.exports = { claudeCode, configDir };

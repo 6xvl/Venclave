@@ -1,4 +1,4 @@
-// A door for the command line into the running Claude: `node cli.js` asks, this answers with numbers. Only the commands in
+// A door for the command line into the running Claude: `node cli.js` asks, this answers. Only the commands in
 // `commands.js`, all of them read-only. It listens on a pipe of this PC, and a caller must know the key, which is new with
 // every start and lies in the user's own folder.
 const { definePlugin } = require('../_api');
@@ -10,7 +10,7 @@ const same = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.
 
 module.exports = definePlugin({
   name: 'Door',
-  description: 'Lets the command line ask the running Claude where its memory goes. Numbers only, no chat texts.',
+  description: 'Lets the command line ask the running Claude where its memory goes and what changes on its page. No chat texts.',
   defaultEnabled: true,
   start(ctx) {
     const key = crypto.randomBytes(24).toString('hex'), pipe = '\\\\.\\pipe\\venclave-door-' + crypto.randomBytes(8).toString('hex');
@@ -18,10 +18,11 @@ module.exports = definePlugin({
     const server = net.createServer(socket => {
       open.add(socket);
       let text = '';
+      const left = new AbortController();   // the caller hung up, or the plugin goes off
       socket.setEncoding('utf8');
       socket.setTimeout(60000, () => socket.destroy());
       socket.on('error', () => {});
-      socket.on('close', () => open.delete(socket));
+      socket.on('close', () => { open.delete(socket); left.abort(); });
       socket.on('data', async part => {
         if (text === null) return;
         text += part;
@@ -33,7 +34,7 @@ module.exports = definePlugin({
         if (!asked || typeof asked.key !== 'string' || !same(asked.key, key)) return socket.destroy();
         try {
           if (!Object.prototype.hasOwnProperty.call(commands, asked.command)) throw new Error('commands: ' + Object.keys(commands).join(', '));
-          answer = { ok: await commands[asked.command](ctx.electron) };
+          answer = { ok: await commands[asked.command](ctx.electron, asked.with, left.signal) };
         } catch (e) { answer = { error: String(e && e.message || e) }; }
         if (!socket.destroyed) socket.end(JSON.stringify(answer) + '\n');
       });

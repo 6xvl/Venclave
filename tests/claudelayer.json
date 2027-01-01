@@ -1,0 +1,17 @@
+{
+  "plugins/Door/tree.js": 2,
+  "plugins/Door/watch.js": 4,
+  "plugins/Limits/page.js": 5,
+  "plugins/PagePatches/index.js": 1,
+  "plugins/PluginsV2/ui.js": 4,
+  "plugins/SmoothSidebar/page.js": 5,
+  "plugins/ToThisPC/page.js": 1,
+  "plugins/TurnCost/page.js": 2,
+  "plugins/Undo/index.js": 1,
+  "plugins/_core/Notices/index.js": 1,
+  "plugins/_core/SettingsTab/page.js": 1,
+  "plugins/_core/Themes/page.js": 1,
+  "plugins/_core/icons.js": 1,
+  "plugins/_core/motion.js": 6,
+  "plugins/_core/stage.js": 2
+}

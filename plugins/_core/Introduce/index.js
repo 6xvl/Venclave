@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { definePlugin } = require('../../_api');
-const { engines, starters } = require('../engines');
+const { engines, starters } = require('../Claude/App/engines');
 const { title } = require('../titles');
 
 const intro = "This Claude app has Venclave, which adds the features below. When one fits what the person wants, use it, or mention it in one short line. Don't list them unasked, and don't repeat an offer the person passed over. Use ToolSearch first if needed. The Venclave panel in the sidebar is where the person switches plugins on and off.";
@@ -120,7 +120,7 @@ module.exports = definePlugin({
       }
       catch (e) { ctx.log(e.message); }
     };
-    const modules = ctx.modules || process.mainModule.require('module')._cache;
+    const modules = require('../Claude/App/modules').required(ctx);
     const detach = engines(starters(ctx.electron, modules), () => null, null, folder);
     active = { file, stateFile, detach, timer: setInterval(check, 250).unref() };
     check();

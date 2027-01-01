@@ -8,6 +8,7 @@ const core = path.join(home, 'core'), fixture = path.join(core, 'Themes');
 fs.mkdirSync(path.join(fixture, 'themes'), { recursive: true });
 fs.copyFileSync(path.join(T, '../icons.js'), path.join(core, 'icons.js'));
 fs.copyFileSync(path.join(T, 'page.js'), path.join(fixture, 'page.js'));
+for (const f of ['find.js', 'Page/answers.js']) fs.cpSync(path.join(T, '../Claude', f), path.join(core, 'Claude', f));
 const regular = ['ember', 'grove', 'midnight', 'nord', 'ocean'];
 for (const id of ['claude', 'iris', ...regular]) {
   fs.copyFileSync(path.join(T, 'themes', id + '.json'), path.join(fixture, 'themes', id + '.json'));
@@ -36,7 +37,7 @@ const claude = (cssDir ? fs.readdirSync(cssDir).filter(f => f.endsWith('.css')).
      .bg-surface-popover{background-color:var(--cds-surface-popover)}`)
   // A colour that nobody has heard of, a red, and one inside a layer and a width.
   + '\n:root{--brand-new:#191919;--brand-red:#e5484d;--brand-hsl:0 0% 9.8%}\n:root{--x-mud:#d97757;--x-mud-deep:#ba5b3c;--x-fill-brand:var(--x-mud-deep);--x-fill-brand-hover:var(--x-mud);--x-fill-brand-off:var(--brand-red);--x-on-brand:#fff;--x-tint-orange:#d25f25}@layer later{@media (min-width:1px){.part{--deep:#1f1f1f}}}';
-const ui = '(function(){' + ['mark.js', 'themes.js', 'providers.js', 'ui.js'].map(f => fs.readFileSync(P + f, 'utf8')).join('\n') + '\n})();';
+const ui = '(function(){' + ['../_core/Claude/Page/sidebar.js', '../_core/Claude/Page/messagebox.js', 'mark.js', 'themes.js', 'providers.js', 'ui.js'].map(f => fs.readFileSync(P + f, 'utf8')).join('\n') + '\n})();';
 fs.writeFileSync(home + '/themes-tab.html', `<!doctype html><html class="cds-root" data-mode="dark"><meta charset=utf8><style id=claude>${claude}</style>
 <body style="margin:0;background:var(--cds-surface-1);color:var(--cds-text-primary);font-family:var(--cds-font-sans)"><div class="dframe-root" data-variant=web data-collapsed style="display:flex;height:100vh"><div class="dframe-sidebar" style="position:static;width:230px;background:var(--df-web-sidebar-bg)"><button>Plugins</button></div><p class="part" style="padding:30px">Some text</p><div id=menu class="bg-surface-popover">Menu</div></div><script>${ui}</script>`);
 
@@ -55,7 +56,7 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
     if (trace && d.method === 'Tracing.tracingComplete') trace.done();
   };
   const send = (method, params) => new Promise(r => { waits.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
-  const ev = async e => { const r = (await send('Runtime.evaluate', { expression: e, returnByValue: true })).result; if (r.exceptionDetails) throw new Error(e.slice(0, 200) + ': ' + r.exceptionDetails.exception.description); return r.result.value; };
+  const ev = async e => { const r = (await send('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true })).result; if (r.exceptionDetails) throw new Error(e.slice(0, 200) + ': ' + r.exceptionDetails.exception.description); return r.result.value; };
   const shot = async name => { if (shots) { await nap(250); fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from((await send('Page.captureScreenshot', {})).result.data, 'base64')); } };
   const click = async sel => {
     const p = await ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
@@ -68,7 +69,7 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
   let ears = 0;
   const page = { isDestroyed: () => false, getURL: () => 'https://claude.ai/x', on() { ears++; }, once() { ears++; }, removeListener() { ears--; }, executeJavaScript: code => ev(code).catch(e => { failed.push(e); }) };
   const ctx = {
-    pluginDir: fixture, userDir: home, venclave: { setting: async k => chosen[k] },
+    pluginDir: fixture, userDir: home, venclave: { setting: async k => chosen[k] }, log: t => { console.log('LOG', t); process.exitCode = 1; },
     electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [page] } },
   };
   const show = async answered => {

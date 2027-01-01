@@ -97,7 +97,8 @@ module.exports = {
   notice: {
     args: { about: 'any', id: 'any' }, listed: true,
     run(gate, about, id) {
-      const queue = require(path.join(globalThis.__claudePlugins.dir, '_core', 'Notices', 'queue.js'));   // it is updated with the plugins
+      const queue = globalThis.__claudePlugins.noticeQueue();
+      if (!queue) throw new Error('Notices unavailable');
       queue.show(about, { gate, answered: button => gate.emit('answer', { id, button }) });
       if (!gate.cleanups.has('notices')) gate.keep('notices', () => queue.leave(gate));
     },

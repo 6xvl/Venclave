@@ -25,7 +25,7 @@ function run(file, args, { cwd, env, ms = LONGEST } = {}) {
 }
 
 function claudeCode(userData) {
-  try { return require('../_core/claude-code').claudeCode(userData); }
+  try { return require('../_core/Claude/Files/claude-code').claudeCode(userData); }
   catch (e) { throw new Refused(e.message); }
 }
 

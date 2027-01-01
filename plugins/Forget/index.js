@@ -1,8 +1,9 @@
+const { configDir } = require('../_core/Claude/Files/claude-code');
 const fs = require('node:fs');
 const path = require('node:path');
 const { definePlugin } = require('../_api');
 const { bridge, attach } = require('../_core/bridge');
-const { manager } = require('../_core/chats');
+const { manager } = require('../_core/Claude/App/chats');
 const { live } = require('./live');
 const { cleanup } = require('./rows');
 
@@ -12,8 +13,8 @@ module.exports = definePlugin({
   description: 'List this local chat’s saved text and forget or restore it without changing the screen.',
   defaultEnabled: false,
   async start(ctx) {
-    const modules = ctx.modules || process.mainModule.require('module')._cache;
-    const home = process.env.CLAUDE_CONFIG_DIR || path.join(require('node:os').homedir(), '.claude');
+    const modules = require('../_core/Claude/App/modules').required(ctx);
+    const home = configDir();
     const data = path.join(ctx.userDir, 'data', 'Forget');
     const folder = path.join(data, 'engine');
     if (fs.existsSync(data)) cleanup(path.join(home, 'projects'), data);
@@ -28,8 +29,8 @@ module.exports = definePlugin({
     };
     const connect = () => {
       if (active !== state || state.live) return;
-      const app = manager(modules);
-      if (app) state.live = live(app, path.join(home, 'projects'), data, notify);
+      const app = manager(modules, ctx);
+      if (app) state.live = live(app, path.join(home, 'projects'), data, notify, undefined, undefined, ctx);
       else state.timer = setTimeout(connect, 1000);
     };
     const server = state.server = bridge(async (url, res) => {

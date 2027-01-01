@@ -5,7 +5,7 @@ const VenclaveBots = (() => {
   .b-page{grid-column:1/-1;display:grid;grid-template-columns:284px minmax(0,1fr);gap:18px;align-items:start;font-size:14px;line-height:20px}
   .b-page button,.b-card button{cursor:pointer;color:inherit;font:inherit} .b-page :is(button,input,select):focus-visible,.b-card button:focus-visible{outline:2px solid var(--v-accent);outline-offset:2px}
   .b-home{display:flex;flex-direction:column;align-items:stretch;padding:0 16px 14px;border-radius:16px;box-shadow:inset 0 0 0 1px var(--v-line);background:linear-gradient(#ffffff0a,#ffffff03);overflow:hidden}
-  .b-face{display:block;align-self:center;width:206px;height:206px;margin:-10px 0 -24px} .b-letter{align-self:center;flex:none}
+  .b-face{display:block;align-self:center;width:206px;height:206px;margin:-10px 0 -24px}
   .b-home h2{margin:0;font-size:21px;line-height:27px;font-weight:650;letter-spacing:-.01em;text-align:center} .b-now{margin:2px 0 0;color:var(--v-dim);text-align:center;min-height:20px} .b-now.b-bad{color:#ff9d9d}
   .b-acts{display:flex;align-items:center;gap:12px;margin:14px 0 0} .b-btn{height:34px;padding:0 14px;border:0;border-radius:10px;font-weight:550!important;font-size:13.5px!important;background:var(--v-hover)} .b-btn:hover{filter:brightness(1.12)} .b-btn:disabled{opacity:.5;cursor:default}
   .b-go{background:var(--v-accent);color:var(--b-ink)!important} .b-acts .b-go{flex:1}
@@ -31,8 +31,8 @@ const VenclaveBots = (() => {
   .b-card{width:330px;padding:12px 14px 14px;border-radius:18px;font-size:13.5px;line-height:19px} .b-top{display:flex;align-items:center;gap:10px} .b-top .b-face{width:76px;height:76px;margin:-8px -4px -6px -8px} .b-top div{flex:1;min-width:0} .b-top b{display:block;font-size:15px} .b-top .b-now{text-align:left;font-size:13px;margin:0}
   .b-few{margin:10px 0 0;padding:4px 0;border-top:1px solid var(--v-line)} .b-few button{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;padding:7px 6px;border:0;border-radius:9px;background:none;text-align:left} .b-few button:hover{background:var(--v-hover)} .b-few span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .b-few time{font-size:12px;color:var(--v-dim)} .b-few .b-none{padding:9px 6px;color:var(--v-dim)} .b-feet{display:flex;gap:8px;margin-top:8px} .b-feet .b-btn{flex:1}
   @media(max-width:760px){.b-page{grid-template-columns:1fr}} @media(prefers-reduced-motion:reduce){.b-switch i,.b-switch i:before{transition:none}} }`;   // inside an id, or the panel's rule for plain buttons wins
-  const PATHS = { pr: 'M6 9v12M18 15V9a3 3 0 0 0-3-3h-4m0 0 3-3m-3 3 3 3M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm12 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', bad: 'M18 6 6 18M6 6l12 12', ok: 'M20 6 9 17l-5-5', issue: 'M12 8v4m0 4h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', plus: 'M5 12h14M12 5v14' };
-  const KINDS = { 'New PR': ['pr', '', 'New pull request'], 'New issue': ['issue', '', 'New issue'], 'Failed run': ['bad', 'b-bad', 'A check failed'] };
+  const PATHS = { pr: 'M6 9v12M18 15V9a3 3 0 0 0-3-3h-4m0 0 3-3m-3 3 3 3M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm12 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', bad: 'M18 6 6 18M6 6l12 12', ok: 'M20 6 9 17l-5-5', skip: 'm6 17 5-5-5-5M13 17l5-5-5-5', issue: 'M12 8v4m0 4h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', plus: 'M5 12h14M12 5v14' };
+  const KINDS = { 'New PR': ['pr', '', 'New pull request'], 'New issue': ['issue', '', 'New issue'], 'Failed run': ['bad', 'b-bad', 'A check failed'], Skipped: ['skip', 'b-quiet', 'Skipped'], 'PR activity': ['pr', 'b-quiet', 'PR activity'] };
   let choosing;
   const faces = new Map(); let frame = 0, open = '', sure = '', making = false, picked = new Set(), typed = '', draft = '', wrong = '', whole = '';
 
@@ -64,8 +64,8 @@ const VenclaveBots = (() => {
     if (!f || f.accent !== accent) {
       const canvas = h('canvas', 'b-face'); canvas.width = canvas.height = Math.round(size * Math.min(2, devicePixelRatio * 1.5)); canvas.setAttribute('aria-hidden', 'true');
       const rig = spiritOn(canvas, coloursOf(accent, (b.kind || 0) * 47), b.kind || 0, moodOf(b));
-      if (!rig) { const e = h('span', 'b-letter', b.name[0].toUpperCase()), d = size > 150 ? 84 : Math.round(size * .74); e.style.cssText = `width:${d}px;height:${d}px;font-size:${Math.round(d * .42)}px;margin:${size > 150 ? '28px 0 14px' : 0}`; return e; }
       f = { canvas, rig, accent, lively, drawn: false }; faces.set(key, f);
+      canvas.addEventListener('contextrestored', () => { f.drawn = false; run(kit); });   // the card was gone and took the picture along
     }
     f.lively = lively; f.rig.pose(moodOf(b)); f.fresh = true; if (!lively) f.drawn = false;
     return f.canvas;
@@ -240,5 +240,5 @@ const VenclaveBots = (() => {
       h('div', 'b-feet', '', lookNow(kit, b, 'b-btn b-go'), press('b-btn', status.bots.length > 1 ? 'All bots' : 'Show all', () => kit.send({ do: 'show' }))));
     run(kit); return it;
   }
-  return { CSS, briefed, parts, page, card, mini, first, saying, shown: () => open };
+  return { CSS, coloursOf, briefed, parts, page, card, mini, first, saying, shown: () => open };
 })();

@@ -1,3 +1,5 @@
+const { asked } = require('./marks');
+
 function repositories(repos) {
   const names = typeof repos === 'string' ? repos.split(',') : repos;
   const list = names.map(name => name.trim().toLowerCase()).filter(Boolean);
@@ -54,6 +56,7 @@ async function check(repos, before = {}, get, keep = () => true) {
 }
 
 function endpointOK(endpoint) {
+  if (endpoint.startsWith('look?')) return !!asked(endpoint);
   const project = '[a-z0-9]+(?:-[a-z0-9]+)*/(?!\\.{1,2}(?:/|$))[a-z0-9_.-]+';
   const root = new RegExp(`^repos/${project}$`, 'i');
   if (endpoint === 'user' || endpoint === 'user/repos?affiliation=owner&sort=pushed&per_page=6' || root.test(endpoint)) return true;
@@ -68,7 +71,7 @@ function endpointOK(endpoint) {
   if (tail === '/issues') return query === 'state=open&sort=created&per_page=100';
   if (tail === '/actions/runs') return /^per_page=10&branch=[a-z0-9_.!~*'%()-]+$/i.test(query);
   if (tail === '/pulls') return /^state=(?:open|closed&sort=updated&direction=desc)&per_page=100&page=(?:[1-9]|10)$/.test(query);
-  if (/^\/pulls\/[1-9]\d*$/.test(tail)) return !query;
+  if (/^\/(?:pulls|issues)\/[1-9]\d*$/.test(tail)) return !query;
   if (/^\/pulls\/[1-9]\d*\/reviews$/.test(tail)) return /^per_page=100&page=(?:[1-9]|10)$/.test(query);
   if (/^\/pulls\/[1-9]\d*\/(commits|files)$/.test(tail) || /^\/commits\/[a-f0-9]{40}\/status$/i.test(tail)) return query === 'per_page=100';
   if (/^\/(pulls|issues)\/[1-9]\d*\/comments$/.test(tail)) return  /^per_page=100&sort=created&direction=desc&page=(?:[1-9]|10)$/.test(query);

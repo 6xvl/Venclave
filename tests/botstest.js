@@ -157,8 +157,8 @@ async function test(root) {
   let killed = 0, logs = 0;
   const plugin = makePlugin((program, args, opts, cb) => {
     assert.equal(program, 'gh');
-    assert.deepEqual(args.slice(0, -1), ['api', '--method', 'GET', '--hostname', 'github.com']);
-    assert.deepEqual(opts, { shell: false, windowsHide: true, timeout: 20000, maxBuffer: 32 * 1024 * 1024 });
+    assert.deepEqual(args.slice(0, -1), ['api', '--hostname', 'github.com', '--method', 'GET']);
+    assert.deepEqual(opts, { env: { ...process.env, GH_TELEMETRY: 'false' }, shell: false, windowsHide: true, timeout: 20000, maxBuffer: 32 * 1024 * 1024 });
     assert.equal(pending.length, 0);
     pending.push({ cb, endpoint: args.at(-1) });
     return { kill() { killed++; } };

@@ -12,7 +12,7 @@ const edge = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe
   const send = (method, params) => new Promise(r => { waits.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
   const ev = async expression => { const r = (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result; if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception.description); return r.result.value; };
   while (await ev(`location.protocol!=='file:'||document.readyState!=='complete'`)) await nap(50);
-  await ev(`(()=>{${['_core/motion.js', 'Providers/slashmenu.js'].map(f => fs.readFileSync(plugins + f, 'utf8')).join('\n')}\nwindow.S=slashMenu();window.M=Motion})();0`);
+  await ev(`(()=>{${['_core/motion.js', '_core/Claude/Page/messagebox.js', '_core/Claude/Page/slashmenu.js', 'Providers/slashmenu.js'].map(f => fs.readFileSync(plugins + f, 'utf8')).join('\n')}\nwindow.S=slashMenu();window.M=Motion})();0`);
   // As Claude does it: in the page at once, hidden until it has a place, and out again at once.
   await ev(`window.row=(n,on)=>'<div role="menuitem" style="height:30px"'+(on?' data-highlighted=""':'')+'><span>'+n+'</span></div>';
     window.put=(place,rows)=>{const h=document.createElement('div');h.innerHTML='<div class="cds-root"><div role="menu" id="real" data-positioning="floating" data-placement="'+place+'" style="position:absolute;visibility:hidden;top:-900px;left:40px;width:260px"><div class="cds-menu-scroller" style="max-height:300px;overflow:auto"><div>'+rows+'</div></div></div></div>';document.body.append(h);

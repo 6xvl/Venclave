@@ -1,7 +1,7 @@
 // The panel for @ and # in the message box. Claude's own list is there but not to be seen: it still has the keys and puts in
 // what is picked. This shows its rows the way the model menu looks and moves, and a press goes to Claude's row.
 function pingPanel(agents, senders) {
-  var LIST = '[data-cds="MentionDropdown"]', ROW = '[role="option"]', WIDE = 440, TALL = 380, GAP = 8;
+  var ROW = MENTION_ROW, WIDE = 440, TALL = 380, GAP = 8;
   var shown = null, watch = null, claude = '';
 
   var sheet = document.createElement('style');
@@ -46,13 +46,12 @@ function pingPanel(agents, senders) {
   function lit(e) { return e && e.hasAttribute('data-highlighted'); }
 
   function open(list) {
-    var box = document.activeElement && document.activeElement.closest('.ProseMirror') || document.querySelector('.ProseMirror');
-    var card = box && (box.closest('[data-cds="ChatComposer"]') || box), theirs = list.closest('.cds-root[data-cds-portal]'), root = theirs ? theirs.cloneNode(false) : el('');
+    var card = messageCard(), theirs = mentionRoot(list), root = theirs ? theirs.cloneNode(false) : el('');
     var panel = el('ven-ping'), rows = el('ven-ping-list');
     panel.setAttribute('aria-hidden', 'true');   // a screen reader has Claude's list
     panel.appendChild(rows);
     root.appendChild(panel);
-    (document.getElementById('portal-root') || document.body).appendChild(root);
+    (mentionPortal() || document.body).appendChild(root);
     var now = shown = { list: list, root: root, panel: panel, rows: rows, card: card || list, side: '', theirs: [], html: '', glide: null, seen: null };
     place(now);
 
@@ -67,10 +66,10 @@ function pingPanel(agents, senders) {
     fill(now);
     Motion.enter(panel, now.side);
     now.glide = Motion.glide(rows, ROW);
-    popupOf(list).setAttribute('data-ven-muted', '');   // last: only when ours is there
+    mentionPopup(list).setAttribute('data-ven-muted', '');   // last: only when ours is there
   }
 
-  function popupOf(list) { return list.closest('[data-testid="mention-dropdown"]') || list; }
+
 
   // Over the message box, or under it when there is more room. The box can grow while this is open.
   function place(now) {
@@ -134,17 +133,17 @@ function pingPanel(agents, senders) {
 
   // Without rows Claude's list has something else to say, like that it still looks. Then that is what shows.
   function look() {
-    var list = document.querySelector(LIST), closing = list && list.closest('[data-closed],[data-ending-style]'), ready = list && !closing && list.querySelector(ROW);
+    var list = mentionList(), closing = list && mentionClosing(list), ready = list && !closing && list.querySelector(ROW);
     if (shown && (!ready || shown.list !== list)) close(shown);
     if (ready && !shown) {
       try { open(list); } catch (e) { if (shown) close(shown); console.error('Providers', e); }
     }
-    if (list && !closing && !shown) popupOf(list).removeAttribute('data-ven-muted');
+    if (list && !closing && !shown) mentionPopup(list).removeAttribute('data-ven-muted');
   }
 
   // Claude makes the place for its popups with the first one.
   function begin() {
-    var place = document.getElementById('portal-root');
+    var place = mentionPortal();
     watch.disconnect();
     if (place) watch.observe(place, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-closed', 'data-ending-style'] });
     else watch.observe(document.body, { childList: true });
@@ -158,7 +157,7 @@ function pingPanel(agents, senders) {
   return { leave: function () {
     watch.disconnect();
     PRESSES.forEach(function (n) { window.removeEventListener(n, press, true); });
-    if (shown) { popupOf(shown.list).removeAttribute('data-ven-muted'); close(shown); }
+    if (shown) { mentionPopup(shown.list).removeAttribute('data-ven-muted'); close(shown); }
     sheet.remove();
   } };
 }

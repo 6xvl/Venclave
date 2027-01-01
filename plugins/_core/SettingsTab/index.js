@@ -3,13 +3,14 @@
 // the page's promise gives back what the person pressed.
 const fs = require('fs');
 const path = require('path');
+const { windows, run: execute } = require('../Claude/App/pages');
+const { listen, owned } = require('../Claude/report');
 const { definePlugin } = require('../../_api');
 const { watch } = require('../updating');
 
 let active = null;
 
-const claude = wc => { try { return !wc.isDestroyed() && new URL(wc.getURL()).origin === 'https://claude.ai'; } catch (e) { return false; } };
-async function run(wc, code) { try { return claude(wc) ? await wc.executeJavaScript(code, true) : null; } catch (e) { return null; } }
+const run = (wc, code) => execute(wc, code).catch(() => null);
 
 function updates() {
   const host = globalThis.__claudePlugins, entry = host && host.entries.get('Updates');
@@ -39,41 +40,27 @@ module.exports = definePlugin({
   description: 'The Venclave entry in Claude\'s own settings, with its version and updates.',
   defaultEnabled: true,
   start(ctx) {
-    const { app, webContents, shell } = ctx.electron;
-    const files = ['../../PluginsV2/mark.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8'));
-    const st = active = { app, pages: new Map(), log: ctx.log, open: url => shell.openExternal(url), missing: false };
+    const { shell } = ctx.electron;
+    const files = ['../../PluginsV2/mark.js', '../Claude/find.js', '../Claude/Page/settings.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8'));
+    const st = active = { log: ctx.log, open: url => shell.openExternal(url), missing: false };
     const script = `(function () {${files.join('\n')}\n})();`;
-    const listen = async (wc, page) => {
-      const turn = ++page.turn;
-      await run(wc, script + show(now()));
-      while (active === st && page.turn === turn) {
+    const { pages, stop } = windows(ctx, async (wc, signal) => {
+      await run(wc, owned(ctx, script + show(now())));
+      if (!signal.aborted) listen(ctx, code => signal.aborted ? undefined : execute(wc, code));
+      while (!signal.aborted) {
         const said = await run(wc, 'window.__VenclaveTab ? window.__VenclaveTab.next() : null');
         if (!said) return;
-        if (active === st) press(st, wc, said);
+        if (!signal.aborted) press(st, wc, said);
       }
-    };
-    const track = wc => {
-      if (st.pages.has(wc)) return;
-      const page = { turn: 0 };
-      page.on = { 'dom-ready': () => { if (claude(wc)) listen(wc, page); }, destroyed: () => st.pages.delete(wc) };
-      for (const [event, fn] of Object.entries(page.on)) wc.on(event, fn);
-      st.pages.set(wc, page);
-      page.on['dom-ready']();
-    };
-    st.made = (_e, wc) => track(wc);
-    app.on('web-contents-created', st.made);
-    webContents.getAllWebContents().forEach(track);
-    st.quiet = watch(status => { for (const wc of st.pages.keys()) run(wc, show(status)); });
+    }, wc => run(wc, 'window.__VenclaveTab && window.__VenclaveTab.leave();0'));
+    st.leave = stop;
+    st.quiet = watch(status => { for (const wc of pages.keys()) run(wc, show(status)); });
   },
   stop() {
     const st = active;
     active = null;
     if (!st) return;
     st.quiet();
-    st.app.removeListener('web-contents-created', st.made);
-    for (const [wc, { on }] of st.pages) {
-      for (const [event, fn] of Object.entries(on)) try { wc.removeListener(event, fn); } catch (e) {}
-      run(wc, 'window.__VenclaveTab && window.__VenclaveTab.leave();0');
-    }
+    st.leave();
   },
 });

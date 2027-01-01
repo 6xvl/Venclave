@@ -5,7 +5,7 @@ const oldSource = file => execFileSync('git', ['show', `2b24041:plugins/Provider
 const source = file => process.argv.includes('--old')
   ? oldSource(file)
   : fs.readFileSync(`${__dirname}/../plugins/Providers/${file}`, 'utf8');
-const voice = source('voice.js'), index = source('index.js');
+const voice = (process.argv.includes('--old') ? '' : source('../_core/Claude/Page/voicebutton.js')) + source('voice.js'), index = source('index.js');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const settle = async () => { for (let i = 0; i < 5; i++) await tick(); };
 const user = (text, id = text) => ({ type: 'agent_chat_line', data: { speaker: 'user', text, message_uuid: id } });
@@ -54,7 +54,7 @@ async function test() {
     speak(text, { onstate }) { window.speechState = onstate; const entry = { text, stopped: false }; window.spoken.push(entry); return { stop() { entry.stopped = true; } }; },
     leave() { if (window.spoken.length) window.spoken.at(-1).stopped = true; delete window.__VenclaveSpeech; }
   };`;
-  const pages = new Function('fs', 'path', 'AbortSignal', `${index.slice(start, end)}; return pages;`)({ readFileSync: f => f.endsWith('voice.js') ? voice : f.endsWith('speech.js') ? speaker : '' }, require('node:path'), signals);
+  const pages = new Function('fs', 'path', 'AbortSignal', '{ windows, run, install }', `${index.slice(start, end)}; return pages;`)({ readFileSync: f => f.endsWith('voice.js') ? voice : f.endsWith('speech.js') ? speaker : '' }, require('node:path'), signals, require('../plugins/_core/Claude/App/pages'));
   const ctx = { pluginDir: '', electron: { app, webContents: { getAllWebContents: () => [a.wc, b.wc] } } };
   let models = [{ name: 'One', id: 'one' }, { name: 'Two', id: 'two' }];
   const ask = (model, messages, signal) => new Promise((resolve, reject) => asks.push({ model, messages: JSON.parse(JSON.stringify(messages)), signal, resolve, reject }));

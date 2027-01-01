@@ -2,14 +2,23 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { randomBytes } = require('node:crypto');
-const { engines, starters } = require('./engines');
+const { engines, starters } = require('./Claude/App/engines');
+
+const BODY = 512 * 1024;
 
 function bridge(handle) {
   const token = randomBytes(32).toString('hex');
-  let file, stopped = false;
+  const files = new Set();
+  let stopped = false;
   const server = http.createServer(async (req, res) => {
     if (req.method !== 'POST' || req.headers.authorization !== `Bearer ${token}`) { res.writeHead(404).end(); return; }
-    try { await handle(new URL(req.url, 'http://127.0.0.1'), res); }
+    try {
+      const parts = [];
+      let size = 0;
+      for await (const part of req) if ((size += part.length) <= BODY) parts.push(part);
+      if (size > BODY) return void res.writeHead(413).end();
+      await handle(new URL(req.url, 'http://127.0.0.1'), res, Buffer.concat(parts).toString());
+    }
     catch { res.writeHead(503).end(); }
   });
   return {
@@ -22,12 +31,12 @@ function bridge(handle) {
       fs.mkdirSync(folder, { recursive: true });
       fs.writeFileSync(target + '.new', JSON.stringify({ port: server.address().port, token }), { mode: 0o600 });
       fs.renameSync(target + '.new', target);
-      file = target;
+      files.add(target);
     },
     stop() {
       stopped = true;
       // Another one may have taken this place meanwhile: its address stays.
-      try { if (file && JSON.parse(fs.readFileSync(file, 'utf8')).token === token) fs.rmSync(file, { force: true }); } catch {}
+      for (const file of files) try { if (JSON.parse(fs.readFileSync(file, 'utf8')).token === token) fs.rmSync(file, { force: true }); } catch {}
       server.close();
       server.closeAllConnections();
     },

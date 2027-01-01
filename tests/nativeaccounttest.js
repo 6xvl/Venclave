@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict'), net = require('node:net'), cp = require('node:child_process');
 const { once } = require('node:events');
-const { engines } = require('../plugins/_core/engines');
+const { engines } = require('../plugins/_core/Claude/App/engines');
 const { protect } = require('../plugins/Providers/account-stream');
 const program = 'C:/claude-code/1/abc/claude.exe';
 const start = model => ({program, commandLine:`${program} --model ${model} --input-format stream-json --settings "{\\"permissions\\":{}}"`, environment:['VENCLAVE_TEST_START=this one']});

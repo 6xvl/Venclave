@@ -2,8 +2,8 @@
 // or was deleted. Their engines are sent here instead. This passes on what Providers can answer, and else says what to do.
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { definePlugin } = require('../../_api');
-const { manager, reload } = require('../chats');
-const { chats, engines, starters } = require('../engines');
+const { manager, reload } = require('../Claude/App/chats');
+const { chats, engines, starters } = require('../Claude/App/engines');
 const { known: knownIn } = require('../known');
 
 const kept = globalThis[Symbol.for('venclave.Providers')] ||= {};   // the router's port and key
@@ -24,7 +24,7 @@ module.exports = definePlugin({
   description: 'Keeps chats with other providers away from Claude, also while the Providers plugin is off.',
   async start(ctx) {
     const turn = active = { undo: [] }, data = path.join(ctx.userDir, 'data');
-    const modules = ctx.modules || process.mainModule.require('module')._cache;
+    const modules = require('../Claude/App/modules').required(ctx);
     let before = {};
     try { before = JSON.parse(fs.readFileSync(path.join(data, 'Providers/providers.json'), 'utf8')); } catch (e) {}
     fs.mkdirSync(data, { recursive: true });
@@ -55,7 +55,7 @@ module.exports = definePlugin({
     kept.guard = server.address().port;
 
     const look = left => {
-      const app = manager(modules);
+      const app = manager(modules, ctx);
       if (app && !turn.app) {
         turn.app = app;
         known.seed([...app.sessions.values()].map(c => c.model));

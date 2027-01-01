@@ -8,7 +8,7 @@ const nap = ms => new Promise(r => setTimeout(r, ms));
 const until = async (what, fn, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await nap(30)) { const v = await fn(); if (v) return v; } throw new Error('never: ' + what); };
 const put = (p, t) => { fs.mkdirSync(path.dirname(at(p)), { recursive: true }); fs.writeFileSync(at(p), t); };
 
-for (const [from, to] of [['src/tools', 'tools'], ['plugins/_core/Notices', 'plugins/_core/Notices'], ['plugins/_core/motion.js', 'plugins/_core/motion.js'], ['plugins/_core/titles.js', 'plugins/_core/titles.js'], ['plugins/_core/stage.js', 'plugins/_core/stage.js'], ['plugins/_core/sprites.js', 'plugins/_core/sprites.js'], ['plugins/_core/icons.js', 'plugins/_core/icons.js'], ['plugins/_core/plugin-actions.js', 'plugins/_core/plugin-actions.js'], ['plugins/PluginsV2', 'plugins/PluginsV2'], ['plugins/_api.js', 'plugins/_api.js'], ['examples/HelloNotices', 'plugins/HelloNotices']]) fs.cpSync(path.join(REPO, from), at(to), { recursive: true });
+for (const [from, to] of [['plugins/_core/Claude', 'plugins/_core/Claude'], ['src/tools', 'tools'], ['plugins/_core/Notices', 'plugins/_core/Notices'], ['plugins/_core/motion.js', 'plugins/_core/motion.js'], ['plugins/_core/titles.js', 'plugins/_core/titles.js'], ['plugins/_core/stage.js', 'plugins/_core/stage.js'], ['plugins/_core/sprites.js', 'plugins/_core/sprites.js'], ['plugins/_core/icons.js', 'plugins/_core/icons.js'], ['plugins/_core/plugin-actions.js', 'plugins/_core/plugin-actions.js'], ['plugins/PluginsV2', 'plugins/PluginsV2'], ['plugins/_api.js', 'plugins/_api.js'], ['examples/HelloNotices', 'plugins/HelloNotices']]) fs.cpSync(path.join(REPO, from), at(to), { recursive: true });
 fs.mkdirSync(at('loader'));
 let blood = null;
 try { blood = JSON.parse(fs.readFileSync(process.env.APPDATA + '/Venclave/config.json', 'utf8')).blood; } catch (e) {}
@@ -198,6 +198,15 @@ const tests = {
   async 'a page reload brings questions and problems back, answered once'() {
     const a = await speaker('Weather'); await a.say('question', 'Still?', { buttons: ['No', 'Yes'] }); await a.say('problem', 'Broken'); await shows(['Still?', 'Broken']);
     await reloaded(); await shows(['Still?', 'Broken']); await press('Still?', 'Yes'); await shows(['Broken']); await reloaded(); await shows(['Broken']); assert.deepEqual(a.heard, ['Still?: Yes']); await clear();
+  },
+
+  async 'a question before Notices starts still gets its answer'() {
+    const a = await speaker('Weather');
+    await host()._end('Notices');
+    await a.say('question', 'Early?', { buttons: ['Yes'] });
+    await host().reload('Notices');
+    await shows(['Early?']); await press('Early?', 'Yes'); await until('answered', () => a.heard.length);
+    assert.deepEqual(a.heard, ['Early?: Yes']);
   },
 
   async 'a hot reload of the notices loses none and answers none'() {

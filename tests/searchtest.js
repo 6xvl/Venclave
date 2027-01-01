@@ -43,7 +43,7 @@ async function main() {
   } finally { store.close(); }
 
   const html = JSON.parse(fs.readFileSync(fixture, 'utf8')).empty;
-  const script = fs.readFileSync(path.join(plugin, 'page.js'), 'utf8');
+  const script = ['../_core/Claude/find.js', '../_core/Claude/Page/search.js', 'page.js'].map(f => fs.readFileSync(path.join(plugin, f), 'utf8')).join('\n');
   const page = await edge(`<meta charset="utf-8"><style>${css ? fs.readFileSync(css, 'utf8') : ''}</style>${html}<script>${script}</script>`, { shots });
   const field = 'document.querySelector("#command-palette-input")';
   const group = 'document.querySelector("[data-chat-search]")';

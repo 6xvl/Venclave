@@ -137,10 +137,12 @@ function rigOf(pose, seed = 0) {
 }
 
 // One program on the graphics card draws every spirit, into a picture that is then copied to where it belongs: a page may
-// have only so many WebGL canvases. `spiritOn(canvas, colours, kind, pose)` gives { draw(t), pose, play }, or null without one.
-let shared;
+// have only so many WebGL canvases. `spiritOn(canvas, colours, kind, pose)` gives { draw(t), pose, play }.
+// Without a graphics card, or when it stops, the plain brush of flat.js draws the same bones.
+let shared, again = 0;   // a card that comes back is found half a minute later
 function painter() {
-  if (shared !== undefined) return shared;
+  if (shared || shared === null && performance.now() < again) return shared;
+  again = performance.now() + 30000;
   const canvas = document.createElement('canvas'), gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'low-power', failIfMajorPerformanceCaveat: true });
   if (!gl) return shared = null;
   const p = gl.createProgram();
@@ -159,14 +161,14 @@ function painter() {
   return shared = { canvas, gl, check, set: (n, ...v) => gl['uniform' + v.length + 'f'](at[n] ??= gl.getUniformLocation(p, n), ...v) };
 }
 function spiritOn(canvas, colours, kind, pose) {
-  if (!painter()) return null;
   const rig = rigOf(pose, kind), ctx = canvas.getContext('2d'); let last = 0;
   const draw = t => {
-    const it = painter(); if (!it || !it.check()) return false;
-    const { gl, set } = it, size = canvas.width;
+    const it = painter(), size = canvas.width; if (it && !it.check() && shared) return false;
     const steps = last ? Math.min(8, Math.max(0, Math.round((t - last) * 60))) : 1; for (let i = 0; i < steps; i++) rig.step(); if (steps || !last) last = last ? last + steps / 60 : t; if (Math.abs(t - last) > .2) last = t;
     const n = rig.now, { body, swing, high: hop } = n, breath = Math.sin(t * 1.7), cut = v => Math.max(0, Math.min(1, v));
-    if (it.canvas.width < size) it.canvas.width = it.canvas.height = size;
+    if (!it || !shared) { flatSpirit(ctx, size, n, colours, t); return true; }
+    const { gl, set } = it;
+    if (it.canvas.height < size) it.canvas.width = it.canvas.height = size;
     gl.viewport(0, 0, size, size); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     set('col', ...colours.col); set('deep', ...colours.deep); set('leaf', ...colours.leaf); set('t', t); set('light', n.light); set('look', n.look); set('hop', hop);
     set('body', body, n.lean + Math.sin(t * .8) * .02, n.squash - breath * .008); set('head', n.yaw - body, n.pitch + breath * .012, n.roll); set('bloom', swing[0] * 1.3 + Math.sin(t * .9) * .014 - hop * .3, swing[1] * 1.3 + Math.sin(t * 1.1) * .012, breath);

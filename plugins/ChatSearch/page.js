@@ -29,12 +29,12 @@
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
   }
   function render() {
-    const list = dialog?.querySelector('#command-palette-results[role=listbox]');
-    const native = list?.querySelector('[role=group]:not([data-chat-search]) > [role=presentation] > button[role=option]');
+    const list = dialog && findAll(SEARCH_RESULTS)[0];
+    const native = list && findAll(SEARCH_NATIVE)[0];
     if (native) {
       // Claude's list has headings only until something is typed, so that of before stays.
       const wrapper = native.parentElement, heading = wrapper.parentElement.firstElementChild;
-      const icon = list.querySelector('[data-item-type=session] [data-cds=Icon], [data-item-type=conversation] [data-cds=Icon]');
+      const icon = list.querySelector(SEARCH_ICON);
       style = { ...style, wrapper: wrapper.className, row: native.className, detail: native.lastElementChild?.className || '' };
       if (heading !== wrapper) style.heading = heading.className;
       if (icon) style.icon = icon;
@@ -80,9 +80,9 @@
     list.append(group);
   }
   function sync() {
-    const next = document.querySelector('[data-command-palette][data-open]');
-    const field = next?.querySelector('textarea#command-palette-input');
-    const mode = next?.querySelector('[data-palette-tab][aria-selected=true]')?.dataset.paletteTab;
+    const next = findAll(SEARCH_WINDOW)[0];
+    const field = next && findAll(SEARCH_FIELD)[0];
+    const mode = next && findAll(SEARCH_MODE)[0]?.dataset.paletteTab;
     const text = field?.value.trim();
     if (field === input && text === query && mode === tab && next === dialog) { render(); return; }
     const opened = next && next !== dialog;
@@ -99,19 +99,19 @@
     if (!group?.isConnected || e.target !== input || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if (active < 0) {
       if (e.key !== 'ArrowDown') return;
-      const options = dialog.querySelectorAll('#command-palette-results [role=option]:not([data-chat-search] *)');
+      const options = dialog.querySelectorAll(SEARCH_ROW + ':not([data-chat-search] *)');
       if (options.length && options[options.length - 1].getAttribute('aria-selected') !== 'true') return;
       select(0);
     } else if (e.key === 'ArrowDown') select(Math.min(active + 1, rows.length - 1));
     else if (e.key === 'ArrowUp') {
       select(active - 1);
-      if (active < 0) dialog.querySelector('#command-palette-results [role=option][aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
+      if (active < 0) dialog.querySelector(SEARCH_ROW + '[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
     } else if (e.key === 'Enter') open(rows[active]);
     else return;
     e.preventDefault(); e.stopImmediatePropagation();
   }
   // Claude's own rows and ours: only one of them is chosen, the last one touched.
-  const theirs = node => node.closest?.('#command-palette-results [role=option]') && !group?.contains(node);
+  const theirs = node => node.closest?.(SEARCH_ROW) && !group?.contains(node);
   const over = e => { if (active >= 0 && theirs(e.target)) select(-1); };
   const observer = new MutationObserver(records => {
     if (active >= 0 && records.some(r => r.attributeName === 'aria-selected' && theirs(r.target) && r.target.getAttribute('aria-selected') === 'true')) select(-1);
@@ -120,6 +120,7 @@
     sync();
   });
   observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-selected', 'data-open'] });
+  const unwatch = watchPoints([SEARCH_WINDOW, SEARCH_FIELD, SEARCH_MODE, SEARCH_RESULTS, SEARCH_NATIVE]);
   document.addEventListener('input', sync);
   window.addEventListener('keydown', key, true);
   document.addEventListener('pointermove', over);
@@ -127,7 +128,7 @@
     next() { if (queued) { const value = queued; queued = null; return value; } return new Promise(resolve => { waiter = resolve; }); },
     show(turn, result) { if (turn === id) { rows = result; clear(); render(); } },
     leave() {
-      clearTimeout(timer); observer.disconnect(); clear();
+      clearTimeout(timer); observer.disconnect(); unwatch(); clear();
       document.removeEventListener('input', sync); window.removeEventListener('keydown', key, true); document.removeEventListener('pointermove', over);
       waiter?.(null); delete window.__VenclaveChatSearch;
     },

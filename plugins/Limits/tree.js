@@ -8,13 +8,13 @@
 //   tree.set(rows)   other numbers or places; what is open stays open      tree.at(seconds)   one moment, for tests
 //   tree.stop()
 const LimitsTree = (() => {
-  const { sheet, wood, random } = VenclaveSprites, CELL = 256, FALL = 2, ease = x => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+  const { sheet, wood, random, KEPT } = VenclaveSprites, CELL = 256, FALL = 2, ease = x => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 
   // One petal, standing on 0,0. Five of them, each in its own light.
   function petals(map, px) {
     return [1.08, 1, .86, .8, .94].map(light => {
       const e = document.createElement('canvas'), k = 46 * px / 103; e.width = 40 * px; e.height = 56 * px;
-      const c = e.getContext('2d'); c.shadowColor = 'rgba(30,4,6,.5)'; c.shadowBlur = 3 * px; c.shadowOffsetY = px; c.filter = `brightness(${light})`;
+      const c = e.getContext('2d', KEPT); c.shadowColor = 'rgba(30,4,6,.5)'; c.shadowBlur = 3 * px; c.shadowOffsetY = px; c.filter = `brightness(${light})`;
       c.drawImage(map, 2 * CELL, CELL, CELL, CELL, 20 * px - 128 * k, 51 * px - 179.6 * k, CELL * k, CELL * k);
       return e;
     });

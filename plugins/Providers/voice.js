@@ -180,9 +180,8 @@
     }
   }
 
-  function modelId(label) {
-    if (!label) return null;
-    var name = label.replace(/^Model:\s*/, '');
+  function modelId(name) {
+    if (!name) return null;
     var list = state.models || [], best = null;
     for (var i = 0; i < list.length; i++) {
       var model = list[i];
@@ -192,17 +191,9 @@
     return best ? best.id : null;
   }
 
-  function targetFromButton(button) {
-    var pane = button.closest('[data-session-id]') || button.closest('.epitaxy-prompt');
-    var selector = pane && pane.querySelector('[data-testid=epitaxy-cds-model-selector]');
-    return selector ? modelId(selector.getAttribute('aria-label')) : null;
-  }
-
   function rememberTarget(event) {
-    var node = event.target;
-    var button = node && node.closest ? node.closest('button') : null;
-    if (!button || (button.getAttribute('aria-label') || '') !== 'Talk to Claude') return;
-    state.target = targetFromButton(button);
+    var button = voiceButton(event.target);
+    if (button) state.target = modelId(voiceLabel(button));
   }
 
   function emitNative(ws, message) {

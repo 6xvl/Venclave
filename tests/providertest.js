@@ -5,7 +5,7 @@ const { spawn } = require('child_process');
 const { open, signed } = require('../plugins/Providers/router.js');
 const { keyIn, look, shortNames, calledBy, senders, helpers, writeAgents } = require('../plugins/Providers/index.js'), logoFor = require('../plugins/_core/logos');
 const { mostUsed, untitled, titleModule } = require('../plugins/Providers/app.js');
-const { chats, engines } = require('../plugins/_core/engines');
+const { chats, engines } = require('../plugins/_core/Claude/App/engines');
 
 const LONG_NAME = 'mcp__' + 'x'.repeat(80);
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'providertest-'));

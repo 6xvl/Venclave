@@ -17,7 +17,7 @@ const lock = require('./lock');
 const ask = require('./ask');
 const renew = require('./renew');
 const { run } = require('../updating');
-const { manager } = require('../chats');
+const { manager } = require('../Claude/App/chats');
 
 const FIRST = 5000, EVERY = 10 * 60 * 1000;
 let active = null;
@@ -138,7 +138,7 @@ module.exports = definePlugin({
   async start(ctx) {
     const st = {
       root: ctx.userDir, dir: path.join(ctx.userDir, 'updates'), log: ctx.log, open: url => ctx.electron.shell.openExternal(url), auto: await ctx.venclave.setting('auto'), install: await ctx.venclave.setting('install'), state: null,
-      modules: ctx.modules || process.mainModule.require('module')._cache, place: await lock.attend(ctx.userDir), installed: installed(ctx.userDir),
+      modules: require('../Claude/App/modules').required(ctx), place: await lock.attend(ctx.userDir), installed: installed(ctx.userDir),
       stop: new AbortController(), work: Promise.resolve(), click: null, timer: null, locked: false,
       busy: null, offer: null, failed: '', quiet: false, unfinished: swap.unfinished(ctx.userDir),
     };

@@ -1,7 +1,22 @@
 // For scripts in Claude's page: a button in the title bar of every chat that `shows(id)` says yes to, also in split view.
-// It is made like the button next to it, so it follows Claude's look and themes. Needs chatof.js and icons.js.
+// It is made like the button next to it, so it follows Claude's look and themes. Needs find.js, chatof.js and icons.js.
 //   titleButton({ name, shows(id), press(id), looks(id) }) gives { look, leave }; looks(id) is { label, icon, busy,
 //   text, news }, with Claude's name for the icon. `text` stands beside the button. picture() can give an element for the icon
+var ICON_BUTTON = 'button[data-cds-icon-only]';
+var TITLE_BAR = {
+  name: 'the title bar buttons', many: true, tell: true,   // one in each pane
+  when: OPEN_CHAT,
+  ways: ['.epitaxy-titlebar-end', function () { return Array.from(document.querySelectorAll('.epitaxy-titlebar [data-titlebar-share-slot]'), function (b) { return b.parentElement; }); }],
+  right: function (bar) { return !!chatOf(bar) && !!bar.querySelector(ICON_BUTTON); },
+  without: 'the Bots, Reload and Continue on this PC buttons',
+};
+var TITLE_ICON = {
+  name: 'the icons in the title bar', many: true,
+  when: '.dframe-pane .epitaxy-titlebar-end ' + ICON_BUTTON + ':not([data-ven-button],[data-venclave-pc])',
+  ways: [ICON_BUTTON + ':not([data-ven-button]) [data-cds="Icon"]'],
+  right: function (icon) { return !!icon.closest('.epitaxy-titlebar-end'); },
+  without: 'the Bots and Reload buttons',
+};
 function titleButton(o) {
   var buttons = new Map(), left = false, mark = 'data-ven-' + o.name;
   var style = document.createElement('style');
@@ -30,7 +45,7 @@ function titleButton(o) {
 
   function look() {
     if (left || document.hidden) return;
-    var bars = Array.from(document.getElementsByClassName('epitaxy-titlebar-end'));
+    var bars = findAll(TITLE_BAR);
     buttons.forEach(function (b, bar) { if (bars.indexOf(bar) < 0) { drop(b); buttons.delete(bar); } });
     bars.forEach(function (bar) {
       var id = chatOf(bar), b = buttons.get(bar);
@@ -51,7 +66,7 @@ function titleButton(o) {
       iconLetter(now.icon).then(function (letter) { if (b.venNow === key && letter) icon.textContent = letter; });
     });
   }
-  var timer = setInterval(look, 1000);
+  var timer = setInterval(look, 1000), unwatch = watchPoints([TITLE_BAR, TITLE_ICON, CHAT_OF], look);
   look();
-  return { look: look, leave: function () { left = true; clearInterval(timer); buttons.forEach(drop); style.remove(); } };
+  return { look: look, leave: function () { left = true; clearInterval(timer); unwatch(); buttons.forEach(drop); style.remove(); } };
 }

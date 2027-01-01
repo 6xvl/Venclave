@@ -6,6 +6,7 @@ module.exports = {
   name: 'Codex',
   url: 'https://chatgpt.com/backend-api/codex/responses',
   shape: 'responses',
+  keeps: 'session-id',   // requests that name the same one here reach the computer that has read the chat before; else each call pays for all of it again
   tools: ['Read', 'Edit', 'Write', 'Grep', 'Glob', 'Bash', 'PowerShell'],   // all its agent gets: every tool of a chat is sent along with each request
   headers() {
     let tokens;

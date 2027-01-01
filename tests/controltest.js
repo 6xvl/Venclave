@@ -32,7 +32,7 @@ async function main() {
   fs.mkdirSync(dir, { recursive: true });
   fs.cpSync(path.join(repo, 'src/tools'), at('tools'), { recursive: true });
   fs.writeFileSync(at('developer.json'), JSON.stringify({ source: root }));
-  for (const f of ['_api.js', '_core/Control', '_core/Introduce', '_core/Notices', '_core/Themes', '_core/bridge.js', '_core/plugin-actions.js', '_core/engines.js', '_core/titles.js', '_core/chats.js', '_core/recall.js', '_core/motion.js', '_core/icons.js', 'PluginsV2/mark.js']) copy(f);
+  for (const f of ['_api.js', '_core/Control', '_core/Introduce', '_core/Notices', '_core/Themes', '_core/bridge.js', '_core/plugin-actions.js', '_core/titles.js', '_core/Claude', '_core/recall.js', '_core/motion.js', '_core/icons.js', 'PluginsV2/mark.js']) copy(f);
   put('Sample', `{ description: 'One line\u005cnSecond line', settings: {
     flag: { type: 'switch', public: true }, apiKey: { type: 'text', default: 'do-not-return-this' },
     colour: { type: 'color', public: true }, mode: { type: 'choice', public: true, options: ['Quiet', 'Loud'] },

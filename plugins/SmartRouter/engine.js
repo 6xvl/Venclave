@@ -1,3 +1,4 @@
+const { run } = require('../_core/Claude/App/pages');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -15,7 +16,7 @@ async function nativeCatalog(electron) {
   const pages = electron?.webContents?.getAllWebContents?.() ?? [];
   const reads = pages.filter(wc => !wc.isDestroyed() && /^https:\/\/claude\.ai(?:\/|$)/.test(wc.getURL())).map(async wc => {
     try {
-      const data = await wc.executeJavaScript('window.__VenclaveProviders?.nativeModels?.()');
+      const data = await run(wc, 'window.__VenclaveProviders?.nativeModels?.()', false);
       if (typeof data?.model === 'string' && Array.isArray(data.models) && data.models.includes(data.model)) return { ...data, id: 'claude' };
     } catch {}
     throw new Error('No native model catalog');

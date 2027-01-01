@@ -1,17 +1,20 @@
-const { engines, starters } = require('../_core/engines');
+const { engines, starters } = require('../_core/Claude/App/engines');
 const { endpointOK } = require('./core/github');
+const { asked, question } = require('./core/marks');
 const { refresh } = require('./core/code');
 const { redact } = require('./core/worker');
 const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { bridge, attach } = require('../_core/bridge');
-const { onPages } = require('../_core/pages');
-const { manager } = require('../_core/chats');
+const { onPages } = require('../_core/Claude/App/pages');
+const { manager } = require('../_core/Claude/App/chats');
 const { bots } = require('./core/bots');
+const { crews } = require('./core/crews');
+const modules = require('../_core/Claude/App/modules'), openchat = require('../_core/Claude/App/openchat');
 const { tool, off } = require('./core/tool');
 
-const PAGE = ['../_core/chatof.js', '../_core/icons.js', '../_core/titlebar.js', 'page/spirits.js', 'page/sounds.js', 'page/view.js', 'page/main.js'];
+const PAGE = ['../_core/Claude/find.js', '../_core/Claude/Page/chatof.js', '../_core/Claude/Page/messagebox.js', '../_core/icons.js', '../_core/Claude/Page/titlebar.js', 'page/flat.js', 'page/spirits.js', 'page/sounds.js', 'page/view.js', 'page/map.js', 'page/main.js'];
 const SOON = 2000;
 
 function failure(code, message) { return Object.assign(new Error(message), { code }); }
@@ -38,8 +41,11 @@ function plugin(exec = execFile, timers = globalThis) {
       const get = (endpoint, signal, bot) => new Promise((resolve, reject) => {
         if (!endpointOK(endpoint)) return reject(new Error('That GitHub path is not allowed.'));
         const abort = () => child.kill();
-        const child = exec('gh', ['api', '--method', 'GET', '--hostname', 'github.com', endpoint], {
-          shell: false, windowsHide: true, timeout: 20000, maxBuffer: 32 * 1024 * 1024,
+        const many = asked(endpoint);
+        const args = many ? ['graphql', '-f', `query=${question(many)}`] : ['--method', 'GET', endpoint];
+        // gh sends its usage statistics through a program of its own, and that one opens a window.
+        const child = exec('gh', ['api', '--hostname', 'github.com', ...args], {
+          env: { ...process.env, GH_TELEMETRY: 'false' }, shell: false, windowsHide: true, timeout: 20000, maxBuffer: 32 * 1024 * 1024,
         }, (err, stdout, stderr) => {
           signal.removeEventListener('abort', abort);
           if (signal.aborted) return reject(failure('STOPPED', 'The bot stopped.'));
@@ -47,7 +53,8 @@ function plugin(exec = execFile, timers = globalThis) {
           if (err && /gh auth login|HTTP 401|bad credentials|not logged in/i.test(stderr || '')) {
             return reject(failure('GH_LOGIN', `Run gh auth login to sign in to GitHub for ${bot.name}.`));
           }
-          if (err) return reject(new Error(err.killed ? 'GitHub check timed out.' : 'Could not check GitHub.'));
+          // One pull request that is gone makes gh fail, and the others are in the answer all the same.
+          if (err && !(many && !err.killed && stdout)) return reject(new Error(err.killed ? 'GitHub check timed out.' : 'Could not check GitHub.'));
           try { resolve(JSON.parse(stdout)); } catch { reject(new Error('GitHub returned invalid JSON.')); }
         });
         signal.addEventListener('abort', abort, { once: true });
@@ -74,10 +81,11 @@ function plugin(exec = execFile, timers = globalThis) {
         } else if (!problem && !errors.length) warned.delete(id);
       };
       // Claude asks before it works in a new folder. The bots' own one is asked about once, for all of them.
-      const api = bots({ dir, notice: (title, text) => ctx.venclave.notice({ type: 'note', title, text: redact(text) }).catch(() => {}), get, refresh, modules: ctx.modules || require('module')._cache, tell, timers, soon: SOON, app: () => manager(ctx.modules || require('module')._cache) });
+      const api = bots({ ctx, dir, notice: (title, text) => ctx.venclave.notice({ type: 'note', title, text: redact(text) }).catch(() => {}), get, refresh, modules: modules.local(ctx), tell, timers, soon: SOON, app: () => manager(modules.local(ctx), ctx) });
       const open = url => { const it = githubUrl(url); if (it && api.list().some(b => b.found.some(f => f.url === url))) ctx.electron.shell.openExternal(it); };
       const onShow = async () => !!await state.pages?.one("(__ClaudePluginsV2.open('bots'), true)");
-      const gateway = bridge(async (url, res) => {
+      const gateway = bridge(async (url, res, body) => {
+        if (url.pathname === '/crew' && active === state && state.crews) return res.writeHead(state.crews.take(body) ? 204 : 400).end();
         if (url.pathname !== '/bots') return res.writeHead(404).end();
         let input;
         try { input = JSON.parse(url.searchParams.get('input')); }
@@ -113,21 +121,48 @@ function plugin(exec = execFile, timers = globalThis) {
         if (active !== state) return;
         fs.cpSync(path.join(__dirname, 'engine'), dir, { recursive: true });
         gateway.publish(dir);
-        if (await ctx.venclave.setting?.('crews') === true && active === state && ctx.electron.MessageChannelMain) {
-          state.uncrew = engines(starters(ctx.electron, ctx.modules || require('module')._cache), () => null, null,
-            path.join(ctx.pluginDir || __dirname, 'crew'), { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' });
+        if (await ctx.venclave.setting?.('crews') === true && active === state) {
+          state.crews = crews(path.join(dir, 'crews'));
+          // Outside the plugin's own folder, where writing the address would reload it.
+          const guide = path.join(ctx.userDir, 'data', 'BotsCrew');
+          fs.cpSync(path.join(ctx.pluginDir || __dirname, 'crew'), guide, { recursive: true });
+          gateway.publish(guide);
+          if (ctx.electron.MessageChannelMain) state.uncrew = engines(starters(ctx.electron, modules.local(ctx)), () => null, null,
+            guide, { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '1' });
         }
         if (!ctx.electron.app) return;   // a test without windows
-        state.detach = attach(ctx.electron, ctx.modules || process.mainModule.require('module')._cache, dir);
-        const sounds = await ctx.venclave.setting('sounds'), now = () => JSON.stringify({ bots: api.list(), mine: state.mine, chats: api.chats(), places: api.places(), sounds: sounds !== false });
+        const loaded = () => modules(ctx), toChat = openchat(loaded, ctx);
+        state.detach = attach(ctx.electron, loaded(), dir);
+        let app;
+        const found = () => app ||= manager(loaded(), ctx);
+        const seen = () => state.crews?.list(found());
+        const watching = new WeakMap();   // window > the chat whose crew it shows
+        const take = (...args) => `__VenclaveBots.take(${args.map(a => JSON.stringify(a)).join(', ')})`;
+        const go = (wc, chat) => { const id = state.crews.local(found(), chat); if (id) toChat(wc, id); };
+        const sounds = await ctx.venclave.setting('sounds'), now = () => JSON.stringify({ bots: api.list(), mine: state.mine, chats: api.chats(), places: api.places(), sounds: sounds !== false, crews: seen() });
         if (active !== state) return;
-        state.pages = onPages(ctx, PAGE.map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n'), '__VenclaveBots', async command => {
+        state.pages = onPages(ctx, PAGE.map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join('\n'), '__VenclaveBots', async (command, wc) => {
+          if (command.do === 'crew' || command.do === 'chat') {
+            if (!state.crews) return;
+            if (command.do === 'chat') return void go(wc, String(command.id));
+            watching.set(wc, String(command.id));
+            return take({ crews: seen(), crew: state.crews.one(found(), watching.get(wc)) }, { n: command.n });
+          }
           let id, error;
           try { id = await run(command); } catch (err) { error = command.do === 'mine' ? '' : command.do === 'write' ? err.message : 'That bot command could not be completed.'; }
           return `__VenclaveBots.take(${now()}, ${JSON.stringify({ n: command.n, id, error })})`;
-        }, () => `__VenclaveBots.take(${now()})`);
-        let told = api.rev();
-        state.watch = setInterval(() => { if (api.rev() !== told) { told = api.rev(); state.pages.all(`__VenclaveBots.take(${now()})`); } }, 300);
+        }, wc => { watching.delete(wc); return `__VenclaveBots.take(${now()})`; });
+        const marks = list => new Map(list?.map(c => [c.chat, [state.crews.rev(c.chat), c.live, c.title].join()]));
+        let told = api.rev(), had = marks(seen());
+        state.watch = setInterval(() => {
+          if (api.rev() !== told) { told = api.rev(); state.pages.all(`__VenclaveBots.take(${now()})`); }
+          if (!state.crews) return;
+          const crews = seen(), has = marks(crews);
+          const changed = new Set([...had.keys(), ...has.keys()].filter(chat => had.get(chat) !== has.get(chat)));
+          if (!changed.size) return;
+          had = has;
+          state.pages.all(wc => take({ crews, ...(changed.has(watching.get(wc)) && { crew: state.crews.one(found(), watching.get(wc)) }) }));
+        }, 300);
         state.watch.unref?.();
       } catch (err) {
         if (active === state) this.stop();

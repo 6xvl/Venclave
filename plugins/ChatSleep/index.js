@@ -5,8 +5,7 @@
 // under Remote Control. One on screen also stays awake while something is typed.
 const { definePlugin } = require('../_api');
 
-const TIMER = ['getTimeoutMs', 'startIdleTimeout', 'onTurnComplete', 'onVisibilityChange', 'onQueryInstalled', 'noteUsed', 'isArmed'];
-const CARDS = ['hold', 'read', 'respond', 'clear', 'tellChanged'];   // the cards with buttons that Claude's own check leaves out
+const sleep = require('../_core/Claude/App/sleep');
 const MINUTE = 60 * 1000, LONG = 30 * MINUTE;   // Claude gives more than LONG only to chats that are to stay, like a scheduled one under Remote Control
 const TRIES = 24, AGAIN = 5000;
 const AS_CHECKED = { unused: true, unusedByTypingPastCap: true, consecutiveDeclinedPauses: 0 };
@@ -14,21 +13,6 @@ let active = null;
 // Claude's own objects of these classes, kept over a new start of the plugin: they can't be looked up.
 const known = globalThis[Symbol.for('venclave.ChatSleep')] ||= new Set();
 const stores = globalThis[Symbol.for('venclave.ChatSleep.cards')] ||= new Set();
-
-// A class of Claude's, known by what it can do: its name is another one with every update.
-function find(modules, names) {
-  for (const m of Object.values(modules)) {
-    let all;
-    try { all = m.exports; } catch (e) { continue; }
-    if (!all || (typeof all !== 'object' && typeof all !== 'function')) continue;
-    for (const key of Object.getOwnPropertyNames(all)) {
-      let v;
-      try { v = all[key]; } catch (e) { continue; }
-      if (typeof v === 'function' && v.prototype && names.every(n => typeof v.prototype[n] === 'function')) return v.prototype;
-    }
-  }
-  return null;
-}
 
 module.exports = definePlugin({
   name: 'ChatSleep',
@@ -42,13 +26,13 @@ module.exports = definePlugin({
     if (active !== turn) return;
     if (!(limit > 0)) throw new Error('the minutes could not be read');
     // Claude loads this part when it needs it, which can be after the plugins.
-    const modules = ctx.modules || process.mainModule.require('module')._cache;
+    const modules = require('../_core/Claude/App/modules').required(ctx);
     let left = TRIES;
     const look = () => {
-      const timer = find(modules, TIMER), cards = timer && find(modules, CARDS);
+      const timer = sleep.find(modules, sleep.timer), cards = timer && sleep.find(modules, sleep.cards);
       if (cards) return patch(ctx, turn, timer, cards, limit);
       if (--left) turn.timer = setTimeout(look, AGAIN);
-      else ctx.log('Claude puts its chats to sleep in another way now, so nothing is changed');
+      else (timer ? sleep.cards : sleep.timer).check(ctx, null);
     };
     look();
   },

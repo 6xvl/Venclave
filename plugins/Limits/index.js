@@ -1,8 +1,8 @@
 // The limits of all AIs in one popup. rows.js sorts the numbers, page.js shows them, tree.js draws the branch.
 const fs = require('node:fs'), path = require('node:path');
 const { definePlugin } = require('../_api');
-const { manager } = require('../_core/chats');
-const { onPages } = require('../_core/pages');
+const { manager } = require('../_core/Claude/App/chats');
+const { onPages } = require('../_core/Claude/App/pages');
 const { carried, rowsOf } = require('./rows');
 const logoFor = require('../_core/logos');
 const limits = require('../_core/ai-limits');
@@ -15,14 +15,14 @@ module.exports = definePlugin({
   name: 'Limits',
   start(ctx) {
     leave?.();
-    const main = process.mainModule, modules = ctx.modules || main?.require('module')._cache || {}, file = path.join(ctx.userDir, 'data', 'Limits.json');
+    const modules = require('../_core/Claude/App/modules')(ctx), file = path.join(ctx.userDir, 'data', 'Limits.json');
     let from = null, providers = () => [], read = async () => [{ id: 'claude', name: 'Claude', windows: [], why: 'unknown' }];
     const ready = () => {   // the router's folder may be loaded after this one, or again
       const it = limits.get();
       if (!it || it === from) return;
       try { providers = it.connected(ctx.userDir); } catch (error) { ctx.log('The other AIs could not be listed: ' + error.message); return; }
       from = it;
-      const plan = it.planReader(modules, f => main.require(f));
+      const plan = it.planReader(modules, undefined, ctx);
       read = it.reader(() => it.sources(plan, providers, path.join(ctx.userDir, 'data')), 9000);
     };
     const modelOf = chat => app?.sessions.get(chat)?.model;
@@ -46,7 +46,7 @@ module.exports = definePlugin({
     };
     const changed = () => pages.all('window.__VenclaveLimits.changed()');
     const look = () => {
-      if (!app && (app = manager(modules))) app.on('event', hear);
+      if (!app && (app = manager(modules, ctx))) app.on('event', hear);
       if (![...shown].some(([chat, model]) => modelOf(chat) !== model)) return;   // a chat was given another one
       shown.clear(); changed();
     };
@@ -60,7 +60,7 @@ module.exports = definePlugin({
       shown.set(chat, modelOf(chat));
       return `window.__VenclaveLimits.load(${JSON.stringify({ ticket, here, rows: rowsOf({ accounts: further(), seen, read: last ?? [{ id: 'claude', name: 'Claude', windows: [], reading: true }, ...waiting()], readAt: lastAt, here, model, logo }) })})`;
     };
-    const script = ['../_core/chatof.js', '../_core/icons.js', '../_core/motion.js', '../_core/sprites.js', 'tree.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
+    const script = ['../_core/Claude/find.js', '../_core/Claude/Page/chatof.js', '../_core/Claude/Page/sidebar.js', '../_core/Claude/Page/ring.js', '../_core/icons.js', '../_core/Claude/Page/messagebox.js', '../_core/motion.js', '../_core/sprites.js', 'tree.js', 'page.js'].map(f => fs.readFileSync(path.join(ctx.pluginDir, f), 'utf8')).join('\n');
     // { chat, ticket, read }: what is known comes at once, and what has to be asked for when it is there.
     pages = onPages(ctx, script, '__VenclaveLimits', ({ chat, ticket, read: ask }) => {
       ready();

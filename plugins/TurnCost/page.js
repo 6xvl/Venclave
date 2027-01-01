@@ -1,8 +1,5 @@
 window.__VenclaveTurnCost?.leave();
 window.__VenclaveTurnCost = (() => {
-  const row = '[data-testid="assistant-message"][data-turn-key]';
-  // While it runs an answer shows its time there, and when it is done how long ago that was, beside its buttons.
-  const status = '[data-cds="TurnStatus"][data-state="busy"]', footer = '[data-testid="message-actions"] time';
   const labels = new Map(), prices = new Map();
   let frame = 0, timer, pause, ran, waiting, pending, signature, latest, stopped = false;
   const dollars = n => n > 0 && n < .01 ? '<$0.01' : '$' + n.toFixed(2);
@@ -11,14 +8,13 @@ window.__VenclaveTurnCost = (() => {
     frame = 0;
     const sessions = new Map(), seen = new Set();
     let busy = false;
-    for (const line of document.querySelectorAll(`${row} ${status}, ${row} ${footer}`)) {
+    for (const line of document.querySelectorAll(ANSWER_TIMES)) {
       const running = line.dataset.state === 'busy';
-      const time = !running ? line : [...line.querySelectorAll('[data-cds-row] span > span')].find(e =>
-        e.childElementCount === 0 && /^(?:\d+h\s*)?(?:\d+m\s*)?\d+s$|^\d+m$/.test(e.textContent.trim()));
+      const time = running ? runningTime(line) : line;
       if (!time) continue;
       if (running && doneOnly) continue;
-      const root = line.closest(row), id = chatOf(root), key = root.dataset.turnKey;
-      if (!id) continue;
+      const id = chatOf(line), key = answerOf(line);
+      if (!id || !key) continue;
       busy ||= running;
       if (!sessions.has(id)) sessions.set(id, new Set());
       sessions.get(id).add(key);
@@ -69,12 +65,13 @@ window.__VenclaveTurnCost = (() => {
     if (changes.some(m => !own(m.target) && (m.type !== 'childList' || [...m.addedNodes, ...m.removedNodes].some(n => !own(n))))) schedule();
   });
   observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-turn-key', 'data-state'] });
+  const unwatch = watchPoints([ANSWER_ROWS, ANSWER_AGES]);
   schedule();
   return {
     next() { if (pending) { const request = pending; pending = null; return request; } return new Promise(resolve => { waiting = resolve; }); },
     load(rows) { for (const [id, values] of rows) prices.set(id, values); schedule(); },
     leave() {
-      stopped = true; observer.disconnect(); cancelAnimationFrame(frame); clearTimeout(timer);
+      stopped = true; observer.disconnect(); unwatch(); cancelAnimationFrame(frame); clearTimeout(timer);
       for (const label of labels.values()) label.remove();
       send(null);
       delete window.__VenclaveTurnCost;

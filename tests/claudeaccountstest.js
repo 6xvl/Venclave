@@ -1,5 +1,5 @@
 const fs = require('fs'), path = require('path'), assert = require('node:assert/strict');
-const { engines } = require('../plugins/_core/engines');
+const { engines } = require('../plugins/_core/Claude/App/engines');
 const { accounts } = require('../plugins/Providers/claude-accounts');
 const { records } = require('../plugins/Providers/records');
 const home = fs.mkdtempSync(path.join(require('os').tmpdir(), 'claude-accounts-'));
@@ -12,7 +12,7 @@ const {CLAUDE_CONFIG_DIR:configDirectory, CLAUDE_SECURESTORAGE_CONFIG_DIR:secure
 if (secure && process.argv.includes('auth') && path.basename(process.cwd())!=='nested') process.exit(1);
 const mode = secure && fs.existsSync(path.join(secure,'mode')) && fs.readFileSync(path.join(secure,'mode'),'utf8');
 console.log(JSON.stringify({ loggedIn: !configDirectory || fs.existsSync(path.join(configDirectory,'yes')), configDirectory,
-  orgId:configDirectory?'second':'first', authMethod:'claude.ai', storedLoginOrganizationUuid: !secure || mode==='ignored' ? 'first' : mode==='missing' ? undefined : mode || 'second',
+  orgId: configDirectory || fs.existsSync(${JSON.stringify(path.join(home,'label'))}) ? 'second' : 'first', authMethod:'claude.ai', storedLoginOrganizationUuid: configDirectory ? 'second' : !secure || mode==='ignored' ? 'first' : mode==='missing' ? undefined : mode || 'second',
   email:'sample@example.test', secret:'not for display', names:Object.keys(process.env) }));`);
 const store = records(path.join(home, 'records'), () => false);
 const command = file => [file && file !== program ? 'missing' : process.execPath, fake];
@@ -177,7 +177,12 @@ for (const name of names) Object.defineProperty(env, name, { enumerable: true, g
     fs.writeFileSync(mode,value);
     const bad = start(opts,right); await bad.closed; assert.equal(bad.got,'');
   }
+  // A run on this account leaves its organisation's name in the settings both accounts share. The logins decide, not that name.
+  fs.writeFileSync(path.join(home,'label'),'');
+  const mixed = start(opts,right); await mixed.closed; assert.equal(mixed.got,'','the wrong login is still refused');
   fs.unlinkSync(mode);
+  const named = start(opts,right); await Promise.race([require('events').once(named.stdout,'data'), named.closed]); assert.equal(named.got,'{"type":"user"}\n','a wrong name in the shared settings stops nothing');
+  named.stdin.end(); await named.closed; fs.unlinkSync(path.join(home,'label'));
   const later = start(opts,right); await require('events').once(later.stdout,'data');
   fs.writeFileSync(mode,'ignored');
   later.stdin.write('{"type":"update_environment_variables","variables":{"CLAUDE_CODE_OAUTH_TOKEN":"fake"}}\n{"type":"user"}\n');
@@ -191,7 +196,7 @@ for (const name of names) Object.defineProperty(env, name, { enumerable: true, g
     }, null, { model: id + ':opus', sessionId: 'spare' }));
     assert.match(await refused, /Cannot check the desktop login/, 'an engine nobody vouched for does not start');
   }
-  assert.equal(told.length, 6);
+  assert.equal(told.length, 7);
   offFresh(); unwatch();
   const again = accounts(home, store, command);
   assert.throws(() => desktop.start(id, launch.map(x => x === 'stream-json' ? 'text' : x), env), /desktop login/);

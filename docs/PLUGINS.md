@@ -308,7 +308,7 @@ for about 0.15 s. Every cleanup is in the log with the size before and after. `n
 
 A button in the title bar of every chat on this PC. It starts the engine of that one chat anew with the same conversation, so new
 plugins, agents and settings work without restarting the app. While the chat answers or runs something in the background it waits, and says so beside it;
-a second press calls it off. The restart is Claude's own (`_core/chats.js`). `_core/titlebar.js` puts any other button there.
+a second press calls it off. The restart is Claude's own (`_core/Claude/App/chats.js`). `_core/Claude/Page/titlebar.js` puts any other button there.
 `node tests/reloadtest.js` checks the waiting.
 
 ## Motion
@@ -347,7 +347,7 @@ with a line for each family of models and its versions, newest first. A chat kee
   - "Share of side jobs" is for SmartRouter: 0 is never.
 - **A chat never falls back to Claude.** `_core\known.js` remembers every model that was ever ours in `data\ProviderModels.json`; anything else is Claude's.
   Removed, switched off or without its model, the provider's chats still go to `router.js`, which sends nothing and says what to do. The core
-  plugin `ProviderGuard` always runs and does the same while this plugin starts, is off or was deleted. `node tests/goneprovidertest.js` tries all of it.
+  plugin `ProviderGuard` always runs and does the same while this plugin starts, is off or was deleted. `_core/Claude/App/engines.js` handles engine starts and model changes for both. `node tests/goneprovidertest.js` tries all of it.
 - **Adding a provider in code** is one file in `providers`. One that speaks Claude's format needs nothing else:
 
   ```js
@@ -390,6 +390,7 @@ Off by default. Enable alongside Providers, then open a new chat; Opus stays in 
 A chat's helpers run on its own Claude account. So for a chat on a further account that account's limits count, as the Limits plugin keeps them.
 Small work stays in the chat, because a handoff costs more than a few steps. Reviews always go to a helper, and small work does too once Claude's usage reaches the `orchestrate` setting.
 Qwen is only suggested for large reads with spare GPU capacity; DeepSeek shows its wallet by currency and is suggested only with an available positive balance, fresh subscription limits, and a share above zero. A provider you added follows the same rules with the share from its page in the Providers tab, and is marked as paid.
+Given a `folder` and up to five `names` a change touches, it counts the files that mention them (`git grep`, at most two seconds, while the limits are read) and treats the work as bigger when needed: over 1 file small, over 3 medium, over 15 large. The size never goes down. `failed` asks for a stronger AI after a try that went wrong.
 At 80% Claude and 90% Codex usage, SmartRouter advises waiting, regardless of your settings.
 
 The core Control plugin adds one `venclave` tool for listing plugins and themes, inspecting supported settings, switching plugins on or off, and choosing a theme for light mode, dark mode or both. It uses the same saved choices as the panel. Settings stay in the panel unless explicitly listed for chat or marked `public: true` in their definition; never mark sensitive settings public. Unrestricted text stays panel-only. Claude applies the calling chat’s permission mode; Control does not ask for a second confirmation. Core plugins cannot be changed by chat except for theme selection. Its `version` and `update` commands use Venclave’s updater; the tool never runs an installer or restarts Claude.
