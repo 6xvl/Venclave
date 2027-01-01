@@ -59,7 +59,7 @@ window.__VenclaveLimits = (() => {
       if (!rows) { native(b); if (chat && ![...asked.values()].includes(chat)) ask(chat); continue; }
       const here = rows.find(r => r.here), left = here && tight(here)?.left;
       // The app itself keeps the first account's number fresh in the ring's name.
-      const own = here?.id === 'claude' ? ringUsed(b) ?? claudeUsed() : null, value = own === null ? left ?? null : 100 - own;
+      const own = here?.id === 'claude' ? ringUsed(b) : null, value = own === null ? left ?? null : 100 - own;
       let mine = b.querySelector('.vl-ring');
       if (!mine) { mine = el('span', 'vl-ring'); ringDrawing(b).after(mine); }
       if (mine.dataset.left !== String(value)) { mine.dataset.left = value; mine.innerHTML = blossom(value); }
@@ -117,9 +117,9 @@ window.__VenclaveLimits = (() => {
     const box = el('div', 'vl-pop vl-box'), canvas = el('canvas'), list = el('div'), foot = el('div', 'vl-foot'), swap = el('button', '', "Claude's view");
     canvas.setAttribute('aria-hidden', 'true'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'What is left of your limits'); box.tabIndex = -1; swap.type = 'button';
     keepsSidebar(box);
-    if (claudesRing(ring)) foot.append(swap); box.append(list, foot, canvas); document.body.append(box);
+    foot.append(swap); box.append(list, foot, canvas); document.body.append(box);
     const o = open = { ring, chat, box, canvas, list, tree: null, text: '', timer: setInterval(() => ask(chat, true), 60000) };
-    swap.onclick = () => { close(); pass = true; try { claudesRing(ring)?.click(); } finally { pass = false; } };
+    swap.onclick = () => { close(); pass = true; try { ring.click(); } finally { pass = false; } };
     fill(o, known.get(chat));
     Motion.enter(box, 'bottom');
     box.focus({ preventScroll: true });

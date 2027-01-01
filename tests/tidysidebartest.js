@@ -2,7 +2,7 @@
 const path = require('path'), assert = require('assert/strict'), edge = require('./edge');
 const DIR = path.join(__dirname, '../plugins/SmoothSidebar');
 const row = (attr, text) => `<ul><li><button data-row-main-button ${attr}><span class=sb-row-title><span data-row-label>${text}<kbd data-cds=Shortcut>Ctrl</kbd></span><i>+</i></span></button></li></ul>`;
-const foot = '<div class=df-footer-row><div style=flex:1><button data-testid=user-menu-button>6ix<i class=df-user-menu-caret>v</i></button></div><button id=ring aria-haspopup=dialog>98%</button></div>';
+const foot = '<div class=df-footer-row><div style=flex:1><button data-testid=user-menu-button>6ix<i class=df-user-menu-caret>v</i></button></div><button id=ring>98%</button></div>';
 const html = `<!doctype html><meta charset=utf8><style>body{margin:0;background:#111;color:#eee;font:14px system-ui}ul{margin:0;padding:0;list-style:none}.dframe-sidebar{width:288px}.sb-row-title{display:flex}.df-footer-row{display:flex;gap:8px;padding:8px}</style>
 <div class=dframe-root><div class=dframe-chrome-bar><button data-app-menu-trigger>menu</button><button id=toggle>side</button><span data-chrome-history>back</span><span data-chrome-switcher><a data-mode=cowork>Home</a><a data-mode=code data-checked>Code</a></span></div>
 <aside class=dframe-sidebar><div class=dframe-sidebar-body><nav class=dframe-nav-scroll><div id=top><div>${row('data-new-row=page', 'New')}</div>${row('data-action=search', 'Search')}<div aria-hidden=true style=height:4px></div></div>
@@ -22,13 +22,12 @@ const html = `<!doctype html><meta charset=utf8><style>body{margin:0;background:
     plugin.start(ctx); await nap(400);
     assert.equal(await seen(), TIDY); await page.shot('tidy');
     const order = []; for (const s of ['[data-action=search]', '[data-new-row]']) order.push(await x(s)); assert(order[0] < order[1], 'New stands after Search');
-    const low = []; for (const s of ['[data-testid=user-menu-button]', '#ring', '[data-ven-seats] [aria-label="Venclave CC"]', '[data-ven-seats] [aria-label=Settings]']) low.push(await x(s)); assert.deepEqual(low, [...low].sort((a, b) => a - b), 'account, usage, Venclave, settings');
-    // Without Claude's usage ours stands there, once Limits has drawn on it.
-    const usage = () => ev(`[...document.querySelectorAll('#ring,[data-ven-usage]')].filter(e=>e.getClientRects().length).map(e=>e.id||'ours').join()`);
-    await ev(`document.querySelector('[data-ven-usage]').classList.add('vl-on');0`); assert.equal(await usage(), 'ring', 'never two');
-    await ev(`window.spare=ring;ring.remove();0`); assert.equal(await usage(), 'ours'); assert(await x('[data-ven-usage]') < await x('[data-ven-seats] [aria-label="Venclave CC"]'));
-    await ev(`document.querySelector('[data-ven-usage]').classList.remove('vl-on');0`); assert.equal(await usage(), '', 'not without Limits');
-    await ev(`document.querySelector('.df-footer-row').insertBefore(spare,document.querySelector('[data-ven-seats]'));0`); assert.equal(await usage(), 'ring');
+    const ROW = ['[data-testid=user-menu-button]', '#ring', '[data-ven-seats] [aria-label="Venclave CC"]', '[data-ven-seats] [aria-label=Settings]'];
+    const ordered = async why => { const at = []; for (const s of ROW) at.push(await x(s)); assert.deepEqual(at, [...at].sort((a, b) => a - b), why); };
+    await ordered('account, usage, Venclave, settings');
+    // Docked, Claude has its usage in a box, which can come later than our buttons.
+    await ev(`{const r=ring,b=document.createElement('div');b.dataset.sharedSeat='';r.replaceWith(b);b.append(r)}`); await ordered('the same in its box');
+    await ev(`{const b=ring.parentElement;b.parentElement.append(b)}`); await ordered('and when it comes later'); await ev(`ring.parentElement.replaceWith(ring)`);
     await page.click('[data-ven-seats] [aria-label="Venclave CC"]'); assert.equal(await ev('opened'), 1);
     await page.click('[data-ven-seats] [aria-label=Settings]'); assert.equal(await ev('location.hash'), '#settings/general');
 
