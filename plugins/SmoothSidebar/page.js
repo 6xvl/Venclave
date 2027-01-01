@@ -107,11 +107,12 @@ page.observe(document.documentElement, { childList: true, subtree: true });
 function press(e) { if (e.type === 'pointerdown' || e.ctrlKey || e.metaKey) remember(); }
 ['pointerdown', 'keydown'].forEach(function (n) { window.addEventListener(n, press, true); });
 find();
-var unwatch = watchPoints([SIDEBAR_FRAME]);
+var tidy = TIDY ? tidySidebar() : null;
+var unwatch = watchPoints([SIDEBAR_FRAME].concat(tidy ? tidy.points : []), tidy && tidy.look);
 
 window.__VenclaveSmooth = {
   leave: function () {
-    stop(); watch.disconnect(); page.disconnect(); sheet.remove(); unwatch();
+    stop(); watch.disconnect(); page.disconnect(); sheet.remove(); unwatch(); if (tidy) tidy.leave();
     if (root) root.style.removeProperty('--ven-side');
     ['pointerdown', 'keydown'].forEach(function (n) { window.removeEventListener(n, press, true); });
     delete window.__VenclaveSmooth;

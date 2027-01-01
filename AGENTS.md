@@ -87,7 +87,6 @@ Send a pull request to Venclave on GitHub to share a plugin. To try your own, ru
 | `launcher/`, `src/hook/`, `src/door.js` | how Venclave gets into Claude's window; the installer packs them |
 | `src/tools/t.js` | a tool for local testing of the Claude window |
 | `installer/` | the installer's window and the moving logo |
-| `harness/` | a separate app for coding agents, in the making. See `harness/README.md` |
 | `docs/`, `examples/`, `tests/`, `scripts/` | guides, sample plugins, checks, and the commands below |
 
 `src/` is copied to `%APPDATA%\Venclave` exactly as it is here.

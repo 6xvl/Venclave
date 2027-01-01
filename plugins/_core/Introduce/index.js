@@ -4,7 +4,7 @@ const { definePlugin } = require('../../_api');
 const { engines, starters } = require('../Claude/App/engines');
 const { title } = require('../titles');
 
-const intro = "This Claude app has Venclave, which adds the features below. When one fits what the person wants, use it, or mention it in one short line. Don't list them unasked, and don't repeat an offer the person passed over. Use ToolSearch first if needed. The Venclave panel in the sidebar is where the person switches plugins on and off.";
+const intro = "This Claude app has Venclave CC (Venclave for short), which adds the features below. When one fits what the person wants, use it, or mention it in one short line. Don't list them unasked, and don't repeat an offer the person passed over. Use ToolSearch first if needed. The Venclave panel in the sidebar is where the person switches plugins on and off.";
 let active;
 
 const MOST = 1200, ALL = 7000;   // characters of one how-to, and of everything a chat is told

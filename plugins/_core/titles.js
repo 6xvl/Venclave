@@ -15,7 +15,7 @@ const TITLES = {
   PluginsV2: 'Venclave panel',
   ReloadChat: 'Reload a chat',
   SmartRouter: 'Smart Router',
-  SmoothSidebar: 'Sliding sidebar',
+  SmoothSidebar: 'Sidebar',
   ToThisPC: 'Continue on this PC',
   TurnCost: 'Answer costs',
   Undo: 'Undo edits',

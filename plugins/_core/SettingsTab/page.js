@@ -7,7 +7,7 @@
 // Claude's panel, which is hidden meanwhile. An animation on the search field, which both forms have, tells when a list is
 // new: nobody has to watch the page for that.
 if (!window.__VenclaveTab) {
-  const NAME = 'Venclave', OURS = 'data-venclave-entry', OPEN = 'data-venclave-open';
+  const NAME = 'Venclave CC', OURS = 'data-venclave-entry', OPEN = 'data-venclave-open';
   const MARKS = ['class', 'aria-current', 'aria-selected', 'data-active'];   // how Claude shows which one is open
   const CSS = `
     @keyframes venclave-settings{to{--venclave-settings:1}}

@@ -1,12 +1,12 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/header-dark.webp">
-    <img src="assets/header-light.webp" width="900" alt="Venclave. Make Claude yours. The logo between cherry branches, with falling petals.">
+    <img src="assets/header-light.webp" width="900" alt="Venclave CC. Make Claude yours. The logo between cherry branches, with falling petals.">
   </picture>
 </p>
 
 <p align="center">
-  Plugins, themes and other AIs inside the Claude desktop app for Windows.<br>
+  <b>Venclave CC</b>: plugins, themes and other AIs inside the Claude desktop app for Windows.<br>
   Free and open source.
 </p>
 

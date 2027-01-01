@@ -90,7 +90,7 @@ const tests = {
     const a = await speaker('Venclave'), html = '<img src=x onerror=errors.push(1)><b>x</b>';
     await a.say('question', html, { text: html, buttons: ['<i>ok</i>'] }); queue().show({ type: 'note', title: 'Mine' });
     await shows([html, 'Mine']);
-    assert.deepEqual(await page.ev(`[...document.querySelectorAll('${N} .n-card')].map(c=>[c.querySelector('.n-from').innerText.replace(/\\s+/g,' '),!!c.querySelector('.n-icon'),c.querySelectorAll('img,b,i').length])`), [['Venclave plugin', true, 0], ['Venclave', false, 0]]);
+    assert.deepEqual(await page.ev(`[...document.querySelectorAll('${N} .n-card')].map(c=>[c.querySelector('.n-from').innerText.replace(/\\s+/g,' '),!!c.querySelector('.n-icon'),c.querySelectorAll('img,b,i').length])`), [['Venclave plugin', true, 0], ['Venclave CC', false, 0]]);
     await press(html, '<i>ok</i>'); await until('answered', () => a.heard.length); await clear(); await off('Venclave');
     put('plugins/Shy/index.js', "module.exports = { uses: [], start: ({ venclave }) => venclave.notice({ type: 'note', title: 'x' }) };"); await host().setEnabled('Shy', true); assert.match(host().list().find(p => p.name === 'Shy').error, /notice is not in this plugin's "uses"/); await off('Shy');
   },

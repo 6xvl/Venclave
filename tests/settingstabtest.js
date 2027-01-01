@@ -37,7 +37,7 @@ const current = () => page.ev(`[...document.querySelectorAll('[aria-current=page
 const claudes = () => page.ev(`(p=>!!p&&p.checkVisibility())(document.querySelector('[data-perf-region=settings_panel]'))`);
 const opened = async () => { await page.ev('Claude.open();0'); await until('the entry', () => count(ENTRY)); };
 const ours = async () => { await page.click(ENTRY); await until('our page', () => count(TAB)); };
-const both = async (name, why) => { assert.equal(await current(), name, why); assert.equal(await claudes(), name !== 'Venclave', why); assert.equal(await count(TAB), name === 'Venclave' ? 1 : 0, why); };
+const both = async (name, why) => { assert.equal(await current(), name, why); assert.equal(await claudes(), name !== 'Venclave CC', why); assert.equal(await count(TAB), name === 'Venclave CC' ? 1 : 0, why); };
 
 const tests = {
   async 'loaded anew together with Updates it is there, and says what Updates tells it later'() {
@@ -52,7 +52,7 @@ const tests = {
       const own = `[...document.querySelectorAll('nav li:not(:has(${ENTRY}))')].map(e=>e.outerHTML).join()`;
       await page.ev('Claude.open();window.was=' + own + ';0'); await until('the entry', () => count(ENTRY));
       assert.equal(await page.ev(own + '===was'), true);
-      assert.deepEqual(await page.ev(`[...document.querySelectorAll('nav button')].map(b=>b.textContent).slice(-2)`), ['Code', 'Venclave']);
+      assert.deepEqual(await page.ev(`[...document.querySelectorAll('nav button')].map(b=>b.textContent).slice(-2)`), ['Code', 'Venclave CC']);
       assert.equal(await page.ev(`document.querySelector('${ENTRY}').className===document.querySelector('nav button:not([aria-current])').className`), true);
       assert.equal(await count(`nav ${ENTRY} [data-cds=Icon] svg`), 1); assert.equal(await count('nav [data-testid=settings-nav-row]'), 11, 'it does not pass for one of Claude\'s');
     });
@@ -60,8 +60,8 @@ const tests = {
 
   async 'which one is open is right in both directions'() {
     await on('dark', async () => {
-      await opened(); await both('Appearance'); await ours(); await both('Venclave');
-      await press('Usage'); await both('Usage'); await ours(); await both('Venclave', 'again');
+      await opened(); await both('Appearance'); await ours(); await both('Venclave CC');
+      await press('Usage'); await both('Usage'); await ours(); await both('Venclave CC', 'again');
       await press('Usage'); await both('Usage', 'the one that was open before'); assert.equal(await page.ev(`document.querySelector('${ENTRY}').className.includes('current-nav-row')`), false);
       await ours(); await page.ev(`Claude.go('Privacy');0`); await until('Claude opened another one', async () => await current() === 'Privacy'); await both('Privacy');
       await ours(); await page.ev(`(i=>{i.value='the';i.dispatchEvent(new Event('input',{bubbles:true}))})(document.querySelector('[data-settings-search]'));0`); await both('Privacy', 'a search is about Claude\'s pages');
@@ -89,7 +89,7 @@ const tests = {
     await on('dark', async () => {
       await opened(); await page.ev(`[...document.querySelectorAll('nav button')].at(-2).focus();0`);
       const at = () => page.ev(`(e=>e.getAttribute('aria-label')||e.textContent)(document.activeElement)`);
-      await page.key('Tab', 9); assert.equal(await at(), 'Venclave'); await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await both('Venclave');
+      await page.key('Tab', 9); assert.equal(await at(), 'Venclave CC'); await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await both('Venclave CC');
       const seen = []; for (let i = 0; i < 4; i++) { await page.key('Tab', 9); seen.push(await at()); }
       assert.deepEqual(seen, ['Close', 'Check now', 'Look for updates', 'Update automatically']);
       await page.key('Escape', 27); await until('Escape closes them', async () => !await count('[role=dialog]'));
@@ -113,7 +113,7 @@ const tests = {
         status = { ...START, ...more }; tell({}); await until(words, async () => words.test(await text(TAB + ' [role=status]')));
         assert.equal(await page.ev(`[...document.querySelectorAll('${TAB} section:first-of-type .t-buttons button')].map(b=>b.textContent+(b.getAttribute('aria-disabled')==='true'?' rests':'')).join()`), buttons, String(words));
       };
-      await opened(); await ours(); assert.match(await text(TAB), /Venclave 0\.1\.6/);
+      await opened(); await ours(); assert.match(await text(TAB), /Venclave CC 0\.1\.6/);
       await says({}, /^Up to date\. Last checked at/, 'Check now');
       await press('Check now'); await until('it looks', () => asked.includes('check')); assert.equal(await page.ev('document.activeElement.textContent'), 'Check now');
       await says({ busy: 'check' }, /Looking on GitHub/, 'Check now rests'); assert.equal(await page.ev('document.activeElement.textContent'), 'Check now', 'the button keeps the focus');
@@ -141,7 +141,7 @@ const tests = {
   async 'in a narrow window it is a tab'() {
     await on('light', async () => {
       await page.ev('Claude.narrow(true);0'); await opened(); assert.equal(await page.ev(`document.querySelector('${ENTRY}').getAttribute('role')`), 'tab');
-      await ours(); await both('Venclave'); assert.equal(await page.ev(`document.querySelector('${TAB}').scrollWidth<=document.querySelector('${TAB}').clientWidth`), true);
+      await ours(); await both('Venclave CC'); assert.equal(await page.ev(`document.querySelector('${TAB}').scrollWidth<=document.querySelector('${TAB}').clientWidth`), true);
       assert(await page.ev(`(r=>r.left>=0&&r.right<=innerWidth)(document.querySelector('${ENTRY}').getBoundingClientRect())`), 'it is in sight');
       await press('Privacy'); await both('Privacy'); await ours(); await page.ev('Claude.narrow(false);0'); await until('a row again', () => count('nav ' + ENTRY)); assert.equal(await count(ENTRY), 1); await both('Privacy');
     }, { width: 520, height: 760 });

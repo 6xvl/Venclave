@@ -447,7 +447,7 @@ const tests = {
     const said = await start();
     assert(status().done.alone); assert.equal(read('plugins/Beta/index.js'), ONE['plugins/Beta/index.js']); assert.equal(read('door.js'), 'door 1\n', 'what runs is not changed under it');
     assert(!ran.includes('Alpha 2 on'));
-    assert.deepEqual(said.map(n => [n.type, n.title]), [['note', 'Venclave 0.2.0 is installed']]); assert.deepEqual(noticed(), ['Venclave 0.2.0 is installed'], 'and it stays until its time is over');
+    assert.deepEqual(said.map(n => [n.type, n.title]), [['note', 'Venclave CC 0.2.0 is installed']]); assert.deepEqual(noticed(), ['Venclave CC 0.2.0 is installed'], 'and it stays until its time is over');
     assert.equal(status().version, '0.2.0');
     await quit(); assert.deepEqual(await start(), []); assert.equal(read('door.js'), 'door 2\n'); await quit();
   },
@@ -455,7 +455,7 @@ const tests = {
   async 'alone: a release found later waits for the next start, or for a click'() {
     releases(ONE); const said = await start(); hub.tags['v0.2.0'] = hub.main = commit(TWO);
     await mod().check(); await nap(100); intact(ONE); assert(status().atStart);
-    assert.deepEqual(said.map(n => [n.title, n.text, n.buttons]), [['Venclave 0.2.0 is out', 'It installs itself at the next start of Claude.', ['Later', 'Update now']]]);
+    assert.deepEqual(said.map(n => [n.title, n.text, n.buttons]), [['Venclave CC 0.2.0 is out', 'It installs itself at the next start of Claude.', ['Later', 'Update now']]]);
     await host().reload('Updates'); await until('it knows', () => status().offer); await nap(100); intact(ONE);
     await quit(); await start(); assert(status().done.alone); await quit();
     releases(ONE); await start(); hub.tags['v0.2.0'] = hub.main = commit(TWO); await mod().check(); await mod().update(); assert.equal(status().done.alone, false); await quit();
@@ -481,7 +481,7 @@ const tests = {
     releases(ONE, TWO); hub.spoil = (n, t) => n === 'plugins/Beta/index.js' ? String(t).replace('Beta', 'Evil') : t;
     let said = await start(); assert.deepEqual(said.map(n => n.title), ['The update did not work']); intact(ONE);
     hub.asked.length = 0; await mod().check(); assert.equal(said.length, 1); assert(!hub.asked.some(a => a.url.includes('raw.')), 'not tried again'); await quit();
-    hub.spoil = null; said = await start(); assert.deepEqual(said.map(n => n.title), ['Venclave 0.2.0 is out']); intact(ONE); assert(!status().atStart);
+    hub.spoil = null; said = await start(); assert.deepEqual(said.map(n => n.title), ['Venclave CC 0.2.0 is out']); intact(ONE); assert(!status().atStart);
     // The next release has its own try.
     hub.tags['v0.3.0'] = hub.main = commit({ ...TWO, 'src/door.js': 'door 3\n' }); await quit(); await start(); assert.equal(status().done.version, '0.3.0'); assert(status().done.alone); await quit();
   },
@@ -490,12 +490,12 @@ const tests = {
     // Every release brings its list, which waits for the next start with all its files.
     releases(ONE); const told = await start(); hub.tags['v0.2.0'] = hub.main = commit(TWO); await mod().check(); await mod().update(); assert(status().done.restart); assert.equal(status().newer, '');
     hub.tags['v0.3.0'] = hub.main = commit({ ...TWO, 'src/door.js': 'door 3\n' }); await mod().check(); assert.equal(status().newer, '0.3.0'); assert.equal(status().offer, null);
-    assert.equal(told.at(-1).title, 'Venclave 0.3.0 is out'); assert.match(told.at(-1).text, /Restart Claude first/);
+    assert.equal(told.at(-1).title, 'Venclave CC 0.3.0 is out'); assert.match(told.at(-1).text, /Restart Claude first/);
     const count = told.length; mod().later(); assert(status().later); await mod().check(); assert.equal(told.length, count); await quit();
     await start(); assert.equal(status().newer, ''); assert.equal(status().version, '0.3.0'); await quit();
     // Taken off GitHub again while it is told: the notice goes too, also after an update that came by itself.
     for (const left of [['v0.1.0', 'v0.2.0'], []]) {
-      releases(ONE, TWO); const seen = await start(); assert(status().done.alone && status().done.restart); hub.tags['v0.3.0'] = hub.main = commit({ ...TWO, 'src/door.js': 'door 3\n' }); await mod().check(); assert.equal(seen.at(-1).title, 'Venclave 0.3.0 is out');
+      releases(ONE, TWO); const seen = await start(); assert(status().done.alone && status().done.restart); hub.tags['v0.3.0'] = hub.main = commit({ ...TWO, 'src/door.js': 'door 3\n' }); await mod().check(); assert.equal(seen.at(-1).title, 'Venclave CC 0.3.0 is out');
       hub.tags = Object.fromEntries(Object.entries(hub.tags).filter(([t]) => left.includes(t))); await mod().check(); assert.equal(status().newer, ''); assert.deepEqual(noticed(), [], 'still told: ' + left); await quit();
     }
   },
@@ -504,9 +504,9 @@ const tests = {
     releases(ONE, TWO); await start(); await quit();
     const rename = fs.renameSync; fs.renameSync = (a, b) => { if (String(a).endsWith(path.join('stage', 'hook', 'a.dll'))) throw new Error('EPERM'); return rename(a, b); };
     let said; try { said = await start(); } finally { fs.renameSync = rename; }
-    assert.equal(read('door.js'), 'door 1\n'); assert.deepEqual(said.map(n => n.title), ['Venclave 0.2.0 is out']); assert.equal(status().version, ''); await quit();
+    assert.equal(read('door.js'), 'door 1\n'); assert.deepEqual(said.map(n => n.title), ['Venclave CC 0.2.0 is out']); assert.equal(status().version, ''); await quit();
     releases(TWO, TWO); hub.tags['v0.1.0'] = commit(ONE); await start(); await quit(); put('plugins/Beta/index.js', ONE['plugins/Beta/index.js']);
-    said = await start(); assert.equal(read('plugins/Beta/index.js'), ONE['plugins/Beta/index.js']); assert.deepEqual(said.map(n => n.title), ['Venclave 0.2.0 is out']); await quit();
+    said = await start(); assert.equal(read('plugins/Beta/index.js'), ONE['plugins/Beta/index.js']); assert.deepEqual(said.map(n => n.title), ['Venclave CC 0.2.0 is out']); await quit();
   },
 
   async 'alone: without network nothing is said or tried, and closing Claude in the middle is no failure'() {
@@ -522,8 +522,8 @@ const tests = {
   },
 
   async 'switched off it asks, and without looking there is no installing'() {
-    releases(ONE, TWO); const said = await start({ install: false }); assert.deepEqual(said.map(n => [n.title, n.buttons]), [['Venclave 0.2.0 is out', ['Later', 'Update']]]); assert(!status().atStart); intact(ONE); await quit();
-    put('data/Updates.settings.json', '{"auto":false}'); hub.asked.length = 0; await boot(); await nap(300); assert.equal(hub.asked.length, 0); await mod().check(); assert(!status().atStart); assert.deepEqual(noticed(), ['Venclave 0.2.0 is out']); intact(ONE); await quit();
+    releases(ONE, TWO); const said = await start({ install: false }); assert.deepEqual(said.map(n => [n.title, n.buttons]), [['Venclave CC 0.2.0 is out', ['Later', 'Update']]]); assert(!status().atStart); intact(ONE); await quit();
+    put('data/Updates.settings.json', '{"auto":false}'); hub.asked.length = 0; await boot(); await nap(300); assert.equal(hub.asked.length, 0); await mod().check(); assert(!status().atStart); assert.deepEqual(noticed(), ['Venclave CC 0.2.0 is out']); intact(ONE); await quit();
   },
 
   async 'a linked plugins folder is left alone'() {

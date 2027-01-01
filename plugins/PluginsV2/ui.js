@@ -3,7 +3,7 @@
 
   // PluginsV2 is this plugin's id in plugins.json. People only ever see TITLE.
   var SELF = 'PluginsV2';
-  var TITLE = 'Venclave';
+  var TITLE = 'Venclave CC';
   var THEMES = 'Themes';   // it has a tab of its own instead of a card
   var PROVIDERS = 'Providers';   // it has both: the card switches all of it
   var KEY = 'data-plugins-v2';
@@ -359,18 +359,18 @@
     line.hidden = !u || view !== 'plugins';
     if (line.hidden) return;
     var said = [], buttons = [];
-    if (u.busy === 'update') said.push('Updating Venclave.');
+    if (u.busy === 'update') said.push('Updating Venclave CC.');
     else if (u.done) {
-      said.push('Venclave ' + u.done.version + ' is installed.' + (u.done.restart ? ' It works from the next start of Claude.' + CUTS : ''));
+      said.push('Venclave CC ' + u.done.version + ' is installed.' + (u.done.restart ? ' It works from the next start of Claude.' + CUTS : ''));
       if (u.done.restart) buttons.push(['Finish now', 'finish']);
       if (u.done.installer) buttons.push(['Open release page', 'page']);
     } else if (u.unfinished) { said.push('An update is waiting for the next start of Claude.' + CUTS); buttons.push(['Finish now', 'finish']); }
     else if (u.offer) {
-      said.push('Venclave ' + u.offer.version + ' is out.');
+      said.push('Venclave CC ' + u.offer.version + ' is out.');
       if (u.offer.files) buttons.push(['Update', 'update']);
       if (u.offer.installer) buttons.push(['Open release page', 'page']);
     }
-    if (u.newer) said.push('Venclave ' + u.newer + ' is out too. Restart Claude to get it.');
+    if (u.newer) said.push('Venclave CC ' + u.newer + ' is out too. Restart Claude to get it.');
     if (u.failed) said.push('The update did not work: ' + u.failed);
     if (u.busy === 'check') said.push('Looking on GitHub.');
     else if (u.busy !== 'update') {

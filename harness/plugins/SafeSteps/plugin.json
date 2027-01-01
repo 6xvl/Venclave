@@ -1,1 +1,0 @@
-{ "description": "Stops commands that can destroy a lot, like a forced push or a hard reset.", "defaultEnabled": true, "uses": ["before"] }

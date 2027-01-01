@@ -1,4 +1,4 @@
-# Venclave plugins
+# Venclave CC plugins
 
 Venclave plugins are local extensions for the Claude desktop app. They are distributed as part of Venclave, remain
 local to your PC, and are not affiliated with or supported by Anthropic.
@@ -203,7 +203,7 @@ Shows Claude's chats as an inbox, in the sidebar where Claude's own list is. The
 - The second line shows the current AI first, followed by earlier AIs: three logos at most, then a count.
   Inbox keeps only session IDs, model metadata and transcript offsets locally. It streams older transcripts in a worker.
 - Settling isn't Claude's Archive: nothing in Claude changes. It is kept in `%APPDATA%\Venclave\data\Inbox.json`.
-- `rules.js` has the rules (the harness has the same in `harness/src/schema/inbox.rs`), `page.js` reads the chats from what
+- `rules.js` has the rules, `page.js` reads the chats from what
   Claude gave its sidebar to draw. If an update changes that, Claude's own list shows again.
 
 ## SmoothSidebar
@@ -211,6 +211,13 @@ Shows Claude's chats as an inbox, in the sidebar where Claude's own list is. The
 The sidebar slides open and shut, and the chat moves with its edge. It changes nothing about when Claude shows the sidebar:
 `page.js` sees that it did and moves the same elements from the old place to the new one. Without motion for those who have
 turned that off in Windows or Claude.
+
+Search and New stand on top of Claude's sidebar, and settings, Venclave and the usage at the bottom. Claude's menu button, Back
+and Forward are out of sight, and in Code mode also Plugins and More. In Home mode these rows stay, because they are the way to
+the projects there. The switch on the plugin's card brings them back.
+
+- Claude's own buttons are only moved or hidden with a style sheet. Only the two buttons at the bottom are added.
+- Nothing is hidden while one of the two places is missing, so after an update of Claude its own sidebar shows again.
 
 ## PdfOnDemand
 
