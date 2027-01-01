@@ -68,7 +68,7 @@ const plugin = require('../plugins/_core/Introduce');
     const text = read();
     assert(text.startsWith('This Claude app has Venclave CC (Venclave for short),'));
     assert(text.includes('## AOn (on)\nFirst'));
-    assert(text.includes('Also on: Missing, Sliding sidebar.'));
+    assert(text.includes('Also on: Missing, Sidebar.'));
     assert(text.includes('- Bots > Crews: helpers that hand work on')); assert(!/How a crew works|Sounds/.test(text));
     assert(text.includes('- Off: Does one thing.'));
     assert(text.includes('- Failed (on, but it did not start): Does one thing.'));

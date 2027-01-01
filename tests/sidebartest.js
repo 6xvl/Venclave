@@ -27,7 +27,7 @@ const html = `<!doctype html><meta charset=utf8><style>
 (async () => {
   const page = await edge(html, { width: 1000, height: 600, shots }), { ev, nap } = page, made = [];
   const wc = { isDestroyed: () => false, getURL: () => 'https://claude.ai/x', on: () => made.push(1), once: () => made.push(1), removeListener: () => made.pop(), executeJavaScript: c => ev(c.replaceAll('SURE = 5000', 'SURE = 700')) };
-  const logs = [], ctx = { pluginDir: DIR, log: t => logs.push(t), electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
+  const logs = [], ctx = { pluginDir: DIR, venclave: { setting: async () => false }, log: t => logs.push(t), electron: { app: { on() {}, removeListener() {} }, webContents: { getAllWebContents: () => [wc] } } };
   const plugin = require(DIR);
   // Where the visible edge of the sidebar and the chat's room are, at a part of the way.
   const at = part => ev(`(()=>{document.getAnimations().forEach(a=>{a.pause();a.currentTime=240*${part}});const b=document.querySelector('.dframe-sidebar-body'),s=getComputedStyle(b);
