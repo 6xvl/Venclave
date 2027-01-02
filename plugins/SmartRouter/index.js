@@ -5,6 +5,7 @@ const { randomBytes } = require('node:crypto');
 const { bridge, attach } = require('../_core/bridge');
 const { definePlugin } = require('../_api');
 const { legacyModel } = require('./legacy');
+const { weigh } = require('./weights');
 const { selectModel } = require('./models');
 const { choose, sizes, jobs, defaults, pressure } = require('./choose');
 const { wallet, reader, claude, further, planReader, codex, codexLimits, loaded, gpu, gpuReady } = require('./limits');
@@ -86,15 +87,14 @@ function withAccounts(input) {
     const strip = m => m?.replace(`${l.id}:`, '');
     const source = { ...l, id: 'codex', own: false, model: strip(l.model), models: l.models?.map(strip) };
     const model = kind ? selectModel(source, tier) : legacyModel(size, job, failed);
-    const { raw } = pressure(source, model, Date.now());
+    const { raw, time: { reset, pace } } = pressure(source, model, Date.now());
     const tight = [...l.windows, ...(l.modelWindows?.[model] || [])].find(w => w.used === raw);
-    return { l, source, raw, tight, eligible: l.ready && l.windows.length && raw < 100 && source.models?.includes(model) };
+    return { l, source, raw, tight, score: weigh({ room: 1 - raw / 100, reset, pace }, shares).score, eligible: l.ready && l.windows.length && raw < 100 && source.models?.includes(model) };
   });
   const first = rows.find(r => !extra(r.l));
   const usable = rows.filter(r => r.eligible && r.l.staleAt == null);
   const lowest = Math.min(...usable.map(r => r.raw));
-  const reset = r => Date.parse(r.tight?.resets) || Infinity;
-  const roomy = usable.filter(r => r.raw <= lowest + 3 && (lowest >= 90 || r.raw < 90)).sort((a, b) => reset(a) - reset(b) || a.raw - b.raw)[0];
+  const roomy = usable.filter(r => lowest >= 90 || r.raw < 90).sort((a, b) => b.score - a.score)[0];
   const pick = shares?.accounts && roomy || first;
   const result = choose({ ...input, limits: limits.filter(l => !extra(l) && l.id !== 'codex').concat(pick ? [pick.source] : []) });
   for (const route of [result.best, result.next]) {

@@ -58,10 +58,11 @@ const server = http.createServer(async (req, res) => {
     assert.equal(seen.length, 2); assert(fs.existsSync(path.join(work, 'codex-2', 'auth.json')));
   } finally { router.close(); }
   const inventory = () => [{ id: 'codex', name: 'Codex', model, models: [model] }, { id: 'codex-2', provider: 'codex', name: 'Work', model: 'codex-2:' + model, models: ['codex-2:' + model] }];
-  const ask = (accounts, used, kind) => advise('medium', 'code', async () => inventory().map((p, i) => ({ ...p, ready: true, windows: [{ label: 'Weekly', used: i ? 20 : used, resets: new Date(Date.now() + (3-i)*3600000).toISOString() }] })), { accounts }, inventory, kind);
+  const ask = (accounts, used, kind, other = 20, first = 3, second = 2) => advise('medium', 'code', async () => inventory().map((p, i) => ({ ...p, ready: true, windows: [{ label: 'Weekly', used: i ? other : used, resets: new Date(Date.now() + (i ? second : first)*3600000).toISOString() }] })), { accounts }, inventory, kind);
   assert.match(await ask(false, 95), /Best: none.*Work.*providers:codex-2/);
   assert.match(await ask(true, 100), /Best: providers:codex-2/);
-  assert.match(await ask(true, 19, 'code'), /Work.*providers:codex-2/);
+  assert.match(await ask(true, 19, 'code', 20, 30), /Work.*providers:codex-2/);
   assert.match(await ask(true, 2), /Best: providers:codex /);
+  for (const kind of ['code', undefined]) { assert.match(await ask(true, 0, kind, 60, 150, 1), /providers:codex-2/, 'a week that ends in an hour goes first'); assert.doesNotMatch(await ask(true, 0, kind, 60, 150, 140), /codex-2/); }
   console.log('accountstest ok');
 })().finally(() => { server.close(); fs.rmSync(work, { recursive: true, force: true }); });

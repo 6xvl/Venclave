@@ -341,7 +341,7 @@ const pick = (data, size = 'medium', job = 'code', shares) => choose({ limits: d
   const at = h => new Date(now + h * 3600000).toISOString(), soon = (five, week, left = 76, codex = 167) => { const l = limits(0, 0); l[0].windows = [{ label: '5-hour limit', used: five, resets: at(3.5) }, { label: 'Weekly · all models', used: week, resets: at(left) }]; l[1].windows = [{ label: 'weekly', used: 0, resets: at(codex) }]; return l; };
   for (const kind of ['code', undefined]) {
     const go = (l, more) => choose({ size: 'medium', job: 'code', kind, now, limits: l, ...more });
-    const today = go(soon(4, 46)); assert.equal(today.best.agent, 'general-purpose'); assert.match(today.why, /96% of its 5-hour limit is unused and would be lost at the reset in 4 h/);
+    const today = go(soon(4, 46)); assert.equal(today.best.agent, 'general-purpose'); assert.match(today.why, /54% of its weekly limit is unused and would be lost at the reset in 3 days/);
     assert.equal(go(soon(4, 70)).best.agent, 'providers:codex');
     assert.equal(go(soon(97, 46)).best.agent, 'providers:codex');
     assert.match(go(soon(4, 46, 76, 2)).best.agent, /codex/);
@@ -349,10 +349,16 @@ const pick = (data, size = 'medium', job = 'code', shares) => choose({ limits: d
   assert.equal(choose({ size: 'medium', job: 'code', kind: 'code', now, limits: soon(4, 46), preferences: { code: 'Codex — clearly' } }).best.agent, 'providers:codex');
   const wish = soon(80, 50, 80, 4); wish[1].windows[0].used = 5; assert.equal(choose({ size: 'medium', job: 'code', kind: 'ui', now, limits: wish, preferences: { ui: 'Claude — clearly' } }).best.agent, 'general-purpose');
   for (const kind of ['code', undefined]) { const open = soon(4, 90); open[0].windows[1].resets = null; open[1].windows[0].used = 20; assert.equal(choose({ size: 'medium', job: 'code', kind, now, limits: open }).best.agent, 'providers:codex'); }
+  // A week that ends within the hour goes before a full one that ends next week, whatever the 5-hour limits do. Those start anew all the time and decide nothing.
+  for (const kind of ['code', undefined]) {
+    const pair = (five, back, week, left) => { const l = soon(five, week, left, 150); l[0].windows[0].resets = at(back); l[1].windows.unshift({ label: '300 min', used: 0, resets: at(4.5) }); return choose({ size: 'medium', job: 'code', kind, now, limits: l }); };
+    for (const x of [[20, 2, 60, 1], [5, 1, 10, 1], [20, 2, 78, 1], [70, 4.5, 10, 1]]) { assert.equal(pair(...x).best.agent, 'general-purpose', x.join()); assert.match(pair(...x).why, /weekly limit is unused and would be lost at the reset in 1 h/); }
+    for (const x of [[10, 1, 10, 140], [20, 2, 50, 100]]) assert.equal(pair(...x).best.agent, 'providers:codex', x.join());
+  }
   // Each factor adds its part, and the person sets how much. What would be lost counts less when the week leaves little of it.
   const { weights, limitsOf } = require('../plugins/SmartRouter/weights'), set = (shares, l = soon(4, 46)) => choose({ size: 'medium', job: 'code', kind: 'code', now, limits: l, shares }).best.agent;
   assert.equal(set({ reset: 0 }), 'providers:codex'); assert.equal(set({ split: 0, reset: 0, room: 0 }), 'providers:codex'); assert.equal(set({ split: 200 }), 'providers:codex');
-  assert.ok(limitsOf(soon(4, 46)[0].windows, now).reset > 4 * limitsOf(soon(4, 90)[0].windows, now).reset); assert.ok(limitsOf(soon(4, 70)[0].windows, now).pace < 0);
+  assert.ok(limitsOf(soon(4, 46)[0].windows, now).reset > 1.9 * limitsOf(soon(4, 90)[0].windows, now).reset); assert.ok(limitsOf(soon(4, 70)[0].windows, now).pace < 0);
   assert.deepEqual(limitsOf([{ label: 'odd', used: 5, resets: 'never' }], now), { reset: 0, pace: 0, soonest: undefined });
   for (const key of Object.keys(weights)) assert.equal(require('../plugins/SmartRouter/plugin.json').settings[key].default, weights[key], key);
   // Time never makes a paid helper come first.
